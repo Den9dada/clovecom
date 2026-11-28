@@ -402,6 +402,7 @@ ThemeData _createDesktopTheme(TerminalColorScheme active) {
       scrolledUnderElevation: 0,
     ),
     tooltipTheme: TooltipThemeData(
+      waitDuration: const Duration(milliseconds: 500),
       decoration: BoxDecoration(
         color: tooltipBg,
         borderRadius: BorderRadius.circular(4),

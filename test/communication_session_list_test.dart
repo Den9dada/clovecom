@@ -197,8 +197,13 @@ void main() {
     );
     await _mount(tester, runtime);
 
-    await tester.tap(find.byTooltip('新建会话'));
+    await tester.tapAt(
+      tester.getCenter(_key('session-list-body')),
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
     await tester.pumpAndSettle();
+    await _choose(tester, '新建会话');
     final dialog = _key('session-configuration-dialog');
     final serialBounds = tester.getRect(dialog);
     final baud = _key('connection-baud');

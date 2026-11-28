@@ -2,6 +2,17 @@
 
 ## 2026-11-28
 
+### perf: 重构右侧边栏多窗口多标签架构、修复 AXTree 异常并优化会话面板交互性能
+
+- **右侧边栏多窗口多标签架构重构**：重构 `lib/widgets/workspace_right_sidebar.dart`，移除多余二级标题栏，将「面板选项」齿轮移至折叠按钮左侧；「面板选项」改为勾选本窗口独立显示的标签页集合，各窗口互不干扰；「拆分」将当前激活标签页迁出至新窗口而非复制标签页；在 `lib/widgets/communication_session_list.dart` 将「新建会话」调整为右键菜单首项。
+- **修复快捷指令列表悬停 `ui::AXTree` 错误**：在 `lib/ui/desktop_theme.dart` 全局 `TooltipThemeData` 增加 500ms 延迟，并为 `lib/widgets/quick_command_panel.dart` 高密度行内 `Tooltip` 设置 `excludeFromSemantics: true`，消除 Windows 桌面端鼠标滑过时的无障碍树更新异常。
+- **会话面板与工作区交互性能优化**：
+  - `lib/widgets/communication_session_workspace.dart`：将侧边栏宽度 `_listWidth` 改为 `ValueNotifier<double>`，拖拽调宽不再重建左侧会话视口与右侧边栏；移除侧边栏外层 `ValueListenableBuilder<String?>` 改为透传 `selectedSessionIdListenable`，并为工作区、侧边栏及标签栏补充 `RepaintBoundary`。
+  - `lib/widgets/workspace_right_sidebar.dart`：每个窗口采用 `IndexedStack` + `TickerMode` 缓存可见标签页，切换标签零重建并保留筛选与滚动状态；拆分比例 `_weights` 改为 `ValueNotifier<List<double>>` 并复用窗口子树实例，拖拽上下分隔条零重建流畅缩放。
+  - `lib/widgets/communication_session_list.dart`：抽出 `_SessionListRow` 独立订阅选中与悬停态，点击切换选中仅重绘受影响的两行；移除每行 `InkWell` 水波纹开销，为 `ListView.builder` 启用 `itemExtent: 30`、`addAutomaticKeepAlives: false` 与 `RepaintBoundary`。
+  - `lib/widgets/session/session_toolbar.dart`：对高频收发包统计刷新引入 100ms 前后沿节流，模式切换与首包即时响应、突发流量自动合并刷新。
+- **测试更新**：更新 `test/widgets/workspace_right_sidebar_test.dart`、`test/communication_session_list_test.dart`、`test/widgets/session_pane_shell_test.dart`、`test/services/serial/serial_connection_button_test.dart`，新增多窗口独立标签勾选、标签状态保留、拆分调高与高频统计节流测试（12/12 通过）。
+
 ### refactor: 会话区双模式架构统一、libghostty 集成加固与对称控制器重构
 
 - **共享会话壳层与交互统一（#01）**：新增 `lib/widgets/session/session_pane_shell.dart`、`session_toolbar.dart`、`session_context_menu.dart`、`session_search_bar.dart`。顶部 32px 工具栏精简为「连接/断开 + 调试|终端 + RX/TX 字节与实时速率」；调试模式暂停/回到最新统一为右下角悬浮胶囊，历史/溢出异常改走 `DsToast`；双模式右键菜单统一分区骨架与桌面紧凑行高（30px），任意位置可配置左边距栏、字号缩放、串口文件传输与导出；彻底移除会话内固件升级入口并删除 `lib/views/serial_port/session_firmware_upgrade.dart`；统一 `Ctrl+Shift+M/F`、`Ctrl+±0` 与 `Ctrl+滚轮` 缩放，修复窄分屏下发送栏横向溢出。

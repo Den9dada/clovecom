@@ -78,10 +78,16 @@ void main() {
     expect(find.text('已暂停'), findsNothing);
     expect(find.text('回到最新'), findsNothing);
 
-    // 接收字节并触发统计刷新
+    // 接收字节并触发统计刷新（首包前沿立即刷新，连续突发包按 100ms 节流合并后准确更新）
     transport.input.add(TransportInput(Uint8List.fromList([0x41, 0x42, 0x43])));
     await tester.pump(const Duration(milliseconds: 60));
     expect(find.textContaining('RX 3 B'), findsOneWidget);
+
+    for (var i = 0; i < 10; i++) {
+      transport.input.add(TransportInput(Uint8List.fromList([0x44, 0x45])));
+    }
+    await tester.pump(const Duration(milliseconds: 160));
+    expect(find.textContaining('RX 23 B'), findsOneWidget);
 
     // Ctrl+Shift+M 切换模式
     focusNode.requestFocus();

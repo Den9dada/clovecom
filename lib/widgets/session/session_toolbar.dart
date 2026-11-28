@@ -30,7 +30,12 @@ class SessionToolbar extends StatefulWidget {
 }
 
 class _SessionToolbarState extends State<SessionToolbar> {
+  static const _statsThrottleInterval = Duration(milliseconds: 100);
+
   Timer? _rateTimer;
+  Timer? _statsThrottleTimer;
+  bool _pendingStatsUpdate = false;
+  SessionViewMode? _lastMode;
   int _lastSampleRx = 0;
   int _lastSampleTx = 0;
   double _rxRateBps = 0;
@@ -59,10 +64,15 @@ class _SessionToolbarState extends State<SessionToolbar> {
   void dispose() {
     session.removeListener(_onSessionChanged);
     _rateTimer?.cancel();
+    _statsThrottleTimer?.cancel();
     super.dispose();
   }
 
   void _resetSampler() {
+    _statsThrottleTimer?.cancel();
+    _statsThrottleTimer = null;
+    _pendingStatsUpdate = false;
+    _lastMode = session.display.mode;
     _lastSampleRx = session.receivedBytes;
     _lastSampleTx = session.sentBytes;
     _rxRateBps = 0;
@@ -70,7 +80,30 @@ class _SessionToolbarState extends State<SessionToolbar> {
   }
 
   void _onSessionChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    // 模式切换立即响应，高频字节统计按 100ms 前后沿节流合并，避免每包重绘工具栏
+    if (session.display.mode != _lastMode) {
+      _lastMode = session.display.mode;
+      _statsThrottleTimer?.cancel();
+      _statsThrottleTimer = null;
+      _pendingStatsUpdate = false;
+      setState(() {});
+      return;
+    }
+    if (_statsThrottleTimer == null) {
+      setState(() {});
+      _statsThrottleTimer = Timer(_statsThrottleInterval, _flushPendingStats);
+    } else {
+      _pendingStatsUpdate = true;
+    }
+  }
+
+  void _flushPendingStats() {
+    _statsThrottleTimer = null;
+    if (!mounted || !_pendingStatsUpdate) return;
+    _pendingStatsUpdate = false;
+    setState(() {});
+    _statsThrottleTimer = Timer(_statsThrottleInterval, _flushPendingStats);
   }
 
   void _sampleRate(Timer _) {

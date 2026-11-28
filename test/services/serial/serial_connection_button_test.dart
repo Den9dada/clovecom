@@ -20,7 +20,8 @@ void main() {
     expect(find.text('通信连接订阅'), findsNothing);
     expect(find.text('双击会话列表中的会话以打开'), findsOneWidget);
     expect(find.byTooltip('打开连接会话'), findsNothing);
-    expect(find.byTooltip('新建会话'), findsOneWidget);
+    expect(find.byKey(const ValueKey('right-sidebar-gear-top')), findsOneWidget);
+    expect(find.byTooltip('折叠会话列表'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

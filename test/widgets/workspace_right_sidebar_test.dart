@@ -59,8 +59,22 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 1. 新建并打开一个串口会话
-    await tester.tap(find.byTooltip('新建会话'));
+    // 面板选项齿轮按钮位于折叠会话列表按钮左侧
+    final gearRect = tester.getRect(
+      find.byKey(const ValueKey('right-sidebar-gear-top')),
+    );
+    final collapseRect = tester.getRect(find.byTooltip('折叠会话列表'));
+    expect(gearRect.right, lessThanOrEqualTo(collapseRect.left + 1));
+    expect(gearRect.center.dy, closeTo(collapseRect.center.dy, 2));
+
+    // 1. 通过会话列表右键菜单首项「新建会话」创建并打开一个串口会话
+    await tester.tapAt(
+      tester.getCenter(find.byKey(const ValueKey('session-list-body'))),
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新建会话'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('connection-serial-interface')));
     await tester.pumpAndSettle();
@@ -79,7 +93,26 @@ void main() {
     await tester.tap(find.text('打开会话'));
     await tester.pumpAndSettle();
 
-    // 2. 通过齿轮菜单纵向拆分，同时显示「会话」与「快捷指令」
+    // 2. 面板选项勾选/取消勾选本窗口显示的标签页
+    await tester.tap(find.byKey(const ValueKey('right-sidebar-gear-top')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('快捷指令').last);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('right-sidebar-tab-quickCommands')),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const ValueKey('right-sidebar-gear-top')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('快捷指令').last);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('right-sidebar-tab-quickCommands')),
+      findsOneWidget,
+    );
+    // 切回会话标签，再通过齿轮菜单将「会话」拆出到新窗口（原窗口保留「快捷指令」，新窗口独占「会话」）
+    await tester.tap(find.byKey(const ValueKey('right-sidebar-tab-sessions')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('right-sidebar-gear-top')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('拆分'));
@@ -87,6 +120,40 @@ void main() {
 
     expect(find.byKey(const ValueKey('communication-session-list')), findsOneWidget);
     expect(find.byKey(const ValueKey('quick-command-panel')), findsOneWidget);
+    expect(find.byKey(const ValueKey('right-sidebar-gear-1')), findsOneWidget);
+    // 拆分后「会话」已从首窗口迁出到第二窗口，不产生重复标签页
+    expect(find.byKey(const ValueKey('right-sidebar-tab-sessions')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('right-sidebar-tab-quickCommands')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('right-sidebar-pane-1-tab-sessions')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('right-sidebar-pane-1-tab-quickCommands')),
+      findsNothing,
+    );
+    // 在下方窗口勾选「快捷指令」，仅添加到下方窗口，不合并关闭上方窗口
+    await tester.tap(find.byKey(const ValueKey('right-sidebar-gear-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('快捷指令').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('right-sidebar-gear-1')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('right-sidebar-tab-quickCommands')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('right-sidebar-pane-1-tab-quickCommands')),
+      findsOneWidget,
+    );
+    // 切回下方窗口的「会话」标签，保持上方「快捷指令」供后续步骤测试
+    await tester.tap(
+      find.byKey(const ValueKey('right-sidebar-pane-1-tab-sessions')),
+    );
+    await tester.pumpAndSettle();
 
     // 3. 新建一条 HEX 快捷指令并点击发送（内嵌编辑器展开，无弹窗）
     await tester.tap(find.byKey(const ValueKey('quick-command-empty-add')));
@@ -218,8 +285,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 打开一个串口会话
-    await tester.tap(find.byTooltip('新建会话'));
+    // 通过会话列表右键菜单新建并打开一个串口会话
+    await tester.tapAt(
+      tester.getCenter(find.byKey(const ValueKey('session-list-body'))),
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新建会话'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('connection-serial-interface')));
     await tester.pumpAndSettle();
@@ -248,8 +321,22 @@ void main() {
       required String delay,
       required String repeat,
     }) async {
-      await tester.tap(find.byKey(const ValueKey('quick-command-add-top')));
-      await tester.pumpAndSettle();
+      final emptyAdd = find.byKey(const ValueKey('quick-command-empty-add'));
+      if (emptyAdd.evaluate().isNotEmpty) {
+        await tester.tap(emptyAdd);
+        await tester.pumpAndSettle();
+      } else {
+        await tester.tapAt(
+          tester.getRect(find.byKey(const ValueKey('quick-command-panel'))).center,
+          buttons: kSecondaryMouseButton,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('quick-cmd-menu-new')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('quick-cmd-menu-new-text')));
+        await tester.pumpAndSettle();
+      }
       await tester.enterText(
         find.byKey(const ValueKey('quick-command-payload-input')),
         payload,
@@ -414,5 +501,66 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('demo.bin'), findsOneWidget);
+  });
+
+  testWidgets('右侧边栏切换标签保留会话筛选状态，拖拽调宽与拆分调高顺畅生效', (tester) async {
+    tester.view.physicalSize = const Size(1280, 820);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final runtime = CommunicationRuntime(
+      transportFactory: (_) async => _RecordingTransport(),
+      interfaceScanner: () async =>
+          const InterfaceScanResult(serialPorts: [], nics: []),
+    );
+    addTearDown(runtime.dispose);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<CommunicationRuntime>.value(
+        value: runtime,
+        child: const MaterialApp(home: Scaffold(body: SerialPortView())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 在会话面板输入筛选词，切到「快捷指令」再切回「会话」，筛选文本保持不丢失
+    await tester.enterText(
+      find.byKey(const ValueKey('session-list-filter')),
+      'COM9',
+    );
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const ValueKey('right-sidebar-tab-quickCommands')),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('right-sidebar-tab-sessions')));
+    await tester.pump();
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('session-list-filter')))
+          .controller!
+          .text,
+      'COM9',
+    );
+
+    // 拆分后拖拽上下分隔条，上下窗口高度比例实时变化
+    await tester.tap(find.byKey(const ValueKey('right-sidebar-gear-top')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('拆分'));
+    await tester.pumpAndSettle();
+
+    final topPaneBefore = tester.getSize(
+      find.byKey(const ValueKey('right-sidebar-pane-0')),
+    );
+    await tester.drag(
+      find.byKey(const ValueKey('right-sidebar-split-resize-0')),
+      const Offset(0, 80),
+    );
+    await tester.pump();
+    final topPaneAfter = tester.getSize(
+      find.byKey(const ValueKey('right-sidebar-pane-0')),
+    );
+    expect(topPaneAfter.height, greaterThan(topPaneBefore.height + 50));
   });
 }

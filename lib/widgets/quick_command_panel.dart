@@ -1297,6 +1297,8 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                                       width: typeW,
                                                       child: Center(
                                                         child: Tooltip(
+                                                          excludeFromSemantics:
+                                                              true,
                                                           message:
                                                               '${cmd.kind.code} · ${cmd.kind.label}',
                                                           child:
@@ -1315,6 +1317,8 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                                       SizedBox(
                                                         width: delayW,
                                                         child: Tooltip(
+                                                          excludeFromSemantics:
+                                                              true,
                                                           message:
                                                               '发送后延迟 ${cmd.delayMs} ms（双击编辑）',
                                                           child: Center(
@@ -1343,6 +1347,8 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                                       SizedBox(
                                                         width: repeatW,
                                                         child: Tooltip(
+                                                          excludeFromSemantics:
+                                                              true,
                                                           message:
                                                               '重复 ${cmd.repeatCount} 次（双击编辑）',
                                                           child: Center(
@@ -1377,6 +1383,8 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                                               horizontal: 5,
                                                             ),
                                                         child: Tooltip(
+                                                          excludeFromSemantics:
+                                                              true,
                                                           message:
                                                               _formatTooltip(
                                                                 index,
@@ -1419,6 +1427,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                                     horizontal: 3,
                                                   ),
                                               child: Tooltip(
+                                                excludeFromSemantics: true,
                                                 message: !hasSelectedTarget
                                                     ? '请先在底部选择至少一个可用接口'
                                                     : (trimmedName.isNotEmpty

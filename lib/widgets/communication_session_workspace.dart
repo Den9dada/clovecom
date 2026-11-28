@@ -41,11 +41,12 @@ class _CommunicationSessionWorkspaceState
   static const _minPaneWidth = 360.0;
   static const _minPaneHeight = 180.0;
   bool _listExpanded = true;
-  double _listWidth = 248;
+  final _listWidth = ValueNotifier<double>(248);
   final _selectedSessionId = ValueNotifier<String?>(null);
 
   @override
   void dispose() {
+    _listWidth.dispose();
     _selectedSessionId.dispose();
     super.dispose();
   }
@@ -69,24 +70,25 @@ class _CommunicationSessionWorkspaceState
       _minListWidth,
       _maxListWidth,
     );
-    final listWidth = _listWidth.clamp(_minListWidth, maxWidth);
     final colors = Theme.of(context).colorScheme;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(child: _buildNode(context, sessions.layout)),
+        Expanded(
+          child: RepaintBoundary(child: _buildNode(context, sessions.layout)),
+        ),
         if (_listExpanded) ...[
           MouseRegion(
             cursor: SystemMouseCursors.resizeLeftRight,
             child: GestureDetector(
               key: const ValueKey('session-list-resize'),
               behavior: HitTestBehavior.opaque,
-              onHorizontalDragUpdate: (details) => setState(() {
-                _listWidth =
-                    (_listWidth.clamp(_minListWidth, maxWidth) -
+              onHorizontalDragUpdate: (details) {
+                _listWidth.value =
+                    (_listWidth.value.clamp(_minListWidth, maxWidth) -
                             details.delta.dx)
                         .clamp(_minListWidth, maxWidth);
-              }),
+              },
               child: Center(
                 child: SizedBox(
                   width: 6,
@@ -98,17 +100,20 @@ class _CommunicationSessionWorkspaceState
               ),
             ),
           ),
-          SizedBox(
-            width: listWidth,
-            child: ValueListenableBuilder<String?>(
-              valueListenable: _selectedSessionId,
-              builder: (context, selectedId, _) => WorkspaceRightSidebar(
+          ValueListenableBuilder<double>(
+            valueListenable: _listWidth,
+            child: RepaintBoundary(
+              child: WorkspaceRightSidebar(
                 sessions: sessions,
                 protocolLibrary: widget.protocolLibrary,
                 onCollapse: _toggleList,
-                selectedSessionId: selectedId,
+                selectedSessionIdListenable: _selectedSessionId,
                 onSelectSession: (id) => _selectedSessionId.value = id,
               ),
+            ),
+            builder: (context, rawWidth, child) => SizedBox(
+              width: rawWidth.clamp(_minListWidth, maxWidth),
+              child: child,
             ),
           ),
         ] else
@@ -228,22 +233,24 @@ class _GroupView extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (constraints.maxHeight >= 32)
-              DragTarget<String>(
-                onAcceptWithDetails: (details) =>
-                    sessions.move(details.data, group, SessionDrop.tabs),
-                builder: (context, candidates, _) => ColoredBox(
-                  color: candidates.isEmpty
-                      ? colors.surfaceContainer
-                      : colors.primaryContainer,
-                  child: SizedBox(
-                    height: 30,
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          for (final id in group.tabs) _tab(context, id),
-                        ],
+              RepaintBoundary(
+                child: DragTarget<String>(
+                  onAcceptWithDetails: (details) =>
+                      sessions.move(details.data, group, SessionDrop.tabs),
+                  builder: (context, candidates, _) => ColoredBox(
+                    color: candidates.isEmpty
+                        ? colors.surfaceContainer
+                        : colors.primaryContainer,
+                    child: SizedBox(
+                      height: 30,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (final id in group.tabs) _tab(context, id),
+                          ],
+                        ),
                       ),
                     ),
                   ),

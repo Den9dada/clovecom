@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart'
     show kDoubleTapSlop, kDoubleTapTimeout, kSecondaryMouseButton;
 import 'package:material_ui/material_ui.dart';
@@ -20,7 +21,8 @@ class CommunicationSessionList extends StatefulWidget {
     super.key,
     required this.sessions,
     required this.onCollapse,
-    required this.selectedId,
+    this.selectedId,
+    this.selectedIdListenable,
     required this.onSelect,
     this.showHeader = true,
   });
@@ -28,6 +30,7 @@ class CommunicationSessionList extends StatefulWidget {
   final CommunicationSessions sessions;
   final VoidCallback onCollapse;
   final String? selectedId;
+  final ValueListenable<String?>? selectedIdListenable;
   final ValueChanged<String> onSelect;
   final bool showHeader;
 
@@ -172,92 +175,31 @@ class CommunicationSessionListState extends State<CommunicationSessionList> {
                   behavior: ScrollConfiguration.of(
                     context,
                   ).copyWith(scrollbars: false),
-                  child: ListView.builder(
-                    key: const PageStorageKey('session-list-scroll'),
-                    controller: _scrollController,
-                    primary: false,
-                    padding: const EdgeInsets.fromLTRB(0, 4, 10, 4),
-                    itemCount: savedSessions.length,
-                itemBuilder: (context, index) {
-                  final connection = savedSessions[index];
-                  final selected = selectedId == connection.id;
-                  return Material(
-                    key: ValueKey('session-list-${connection.id}'),
-                    animationDuration: Duration.zero,
-                    color: selected
-                        ? colors.secondaryContainer
-                        : colors.surfaceContainerLow,
-                    child: Semantics(
-                      selected: selected,
-                      onTap: () => onSelect(connection.id),
-                      child: Listener(
-                        behavior: HitTestBehavior.translucent,
-                        onPointerDown: (event) =>
-                            _handlePointerDown(event, connection.id),
-                        child: InkWell(
-                          onTap: () {},
-                          onSecondaryTapUp: (event) => _showMenu(
-                            context,
-                            event.globalPosition,
-                            connection,
-                          ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          child: SizedBox(
-                            height: 30,
-                            child: Row(
-                              children: [
-                                SizedBox.square(
-                                  dimension: 14,
-                                  child: Center(
-                                    child:
-                                        sessions.tagIcon(connection.id) ==
-                                            CommunicationSessions.defaultTagIcon
-                                        ? SizedBox.square(
-                                            dimension: 7,
-                                            child: ColoredBox(
-                                              key: ValueKey(
-                                                'session-list-label-${connection.id}',
-                                              ),
-                                              color: Color(
-                                                sessions.tagColor(
-                                                  connection.id,
-                                                ),
-                                              ),
-                                            ),
-                                          )
-                                        : Icon(
-                                            sessionTagIconData(
-                                              sessions.tagIcon(connection.id),
-                                            ),
-                                            key: ValueKey(
-                                              'session-list-label-${connection.id}',
-                                            ),
-                                            size: 13,
-                                            color: Color(
-                                              sessions.tagColor(connection.id),
-                                            ),
-                                          ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    connection.name,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodySmall,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
+                  child: RepaintBoundary(
+                    child: ListView.builder(
+                      key: const PageStorageKey('session-list-scroll'),
+                      controller: _scrollController,
+                      primary: false,
+                      itemExtent: 30,
+                      addAutomaticKeepAlives: false,
+                      padding: const EdgeInsets.fromLTRB(0, 4, 10, 4),
+                      itemCount: savedSessions.length,
+                      itemBuilder: (context, index) {
+                        final connection = savedSessions[index];
+                        return _SessionListRow(
+                          key: ValueKey('session-list-row-${connection.id}'),
+                          connection: connection,
+                          sessions: sessions,
+                          selectedId: selectedId,
+                          selectedIdListenable: widget.selectedIdListenable,
+                          onSelect: onSelect,
+                          onPointerDown: _handlePointerDown,
+                          onSecondaryTapUp: (pos, conn) =>
+                              _showMenu(context, pos, conn),
+                        );
+                      },
                     ),
                   ),
-                );
-                },
-              ),
                 ),
               ),
             ),
@@ -290,6 +232,7 @@ class CommunicationSessionListState extends State<CommunicationSessionList> {
       context: context,
       position: RelativeRect.fromSize(anchor & const Size(1, 1), overlay.size),
       items: [
+        const PopupMenuItem(value: _SessionAction.create, child: Text('新建会话')),
         if (connection != null) ...[
           const PopupMenuItem(value: _SessionAction.open, child: Text('打开会话')),
           const PopupMenuItem(
@@ -304,13 +247,11 @@ class CommunicationSessionListState extends State<CommunicationSessionList> {
               child: const Text('删除会话'),
             ),
           ),
-        ],
-        const PopupMenuItem(value: _SessionAction.create, child: Text('新建会话')),
-        if (connection != null)
           const PopupMenuItem(
             value: _SessionAction.configure,
             child: Text('会话配置'),
           ),
+        ],
       ],
     );
     if (!context.mounted || action == null) return;
@@ -582,5 +523,157 @@ class CommunicationSessionListState extends State<CommunicationSessionList> {
     } catch (error) {
       showDsToast('$error', kind: DsToastKind.error);
     }
+  }
+}
+
+/// 单行会话项：独立订阅选中状态与悬停态，点击切换选中时仅重绘受影响的两行。
+class _SessionListRow extends StatefulWidget {
+  const _SessionListRow({
+    super.key,
+    required this.connection,
+    required this.sessions,
+    required this.selectedId,
+    required this.selectedIdListenable,
+    required this.onSelect,
+    required this.onPointerDown,
+    required this.onSecondaryTapUp,
+  });
+
+  final ConnectionSnapshot connection;
+  final CommunicationSessions sessions;
+  final String? selectedId;
+  final ValueListenable<String?>? selectedIdListenable;
+  final ValueChanged<String> onSelect;
+  final void Function(PointerDownEvent event, String id) onPointerDown;
+  final void Function(Offset globalPosition, ConnectionSnapshot connection)
+  onSecondaryTapUp;
+
+  @override
+  State<_SessionListRow> createState() => _SessionListRowState();
+}
+
+class _SessionListRowState extends State<_SessionListRow> {
+  bool _selected = false;
+  bool _hovered = false;
+
+  bool _resolveSelected() {
+    final current =
+        widget.selectedIdListenable != null
+            ? widget.selectedIdListenable!.value
+            : widget.selectedId;
+    return current == widget.connection.id;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _selected = _resolveSelected();
+    widget.selectedIdListenable?.addListener(_onSelectionChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _SessionListRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedIdListenable != widget.selectedIdListenable) {
+      oldWidget.selectedIdListenable?.removeListener(_onSelectionChanged);
+      widget.selectedIdListenable?.addListener(_onSelectionChanged);
+    }
+    _selected = _resolveSelected();
+  }
+
+  @override
+  void dispose() {
+    widget.selectedIdListenable?.removeListener(_onSelectionChanged);
+    super.dispose();
+  }
+
+  void _onSelectionChanged() {
+    final next = _resolveSelected();
+    if (next != _selected && mounted) {
+      setState(() => _selected = next);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final connection = widget.connection;
+    final sessions = widget.sessions;
+    final tagIcon = sessions.tagIcon(connection.id);
+    final tagColor = Color(sessions.tagColor(connection.id));
+
+    return Material(
+      key: ValueKey('session-list-${connection.id}'),
+      animationDuration: Duration.zero,
+      color: _selected
+          ? colors.secondaryContainer
+          : _hovered
+          ? colors.surfaceContainerHighest.withValues(alpha: 0.45)
+          : colors.surfaceContainerLow,
+      child: Semantics(
+        selected: _selected,
+        onTap: () => widget.onSelect(connection.id),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (_) {
+            if (!_hovered) setState(() => _hovered = true);
+          },
+          onExit: (_) {
+            if (_hovered) setState(() => _hovered = false);
+          },
+          child: Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (event) => widget.onPointerDown(event, connection.id),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onSecondaryTapUp: (event) =>
+                  widget.onSecondaryTapUp(event.globalPosition, connection),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: SizedBox(
+                  height: 30,
+                  child: Row(
+                    children: [
+                      SizedBox.square(
+                        dimension: 14,
+                        child: Center(
+                          child: tagIcon == CommunicationSessions.defaultTagIcon
+                              ? SizedBox.square(
+                                  dimension: 7,
+                                  child: ColoredBox(
+                                    key: ValueKey(
+                                      'session-list-label-${connection.id}',
+                                    ),
+                                    color: tagColor,
+                                  ),
+                                )
+                              : Icon(
+                                  sessionTagIconData(tagIcon),
+                                  key: ValueKey(
+                                    'session-list-label-${connection.id}',
+                                  ),
+                                  size: 13,
+                                  color: tagColor,
+                                ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          connection.name,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
