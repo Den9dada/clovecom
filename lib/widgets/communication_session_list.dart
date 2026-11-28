@@ -22,22 +22,37 @@ class CommunicationSessionList extends StatefulWidget {
     required this.onCollapse,
     required this.selectedId,
     required this.onSelect,
+    this.showHeader = true,
   });
 
   final CommunicationSessions sessions;
   final VoidCallback onCollapse;
   final String? selectedId;
   final ValueChanged<String> onSelect;
+  final bool showHeader;
 
   @override
   State<CommunicationSessionList> createState() =>
-      _CommunicationSessionListState();
+      CommunicationSessionListState();
 }
 
-class _CommunicationSessionListState extends State<CommunicationSessionList> {
+class CommunicationSessionListState extends State<CommunicationSessionList> {
   String? _lastTapId;
   Duration _lastTapStamp = Duration.zero;
   Offset _lastTapPosition = Offset.zero;
+  final TextEditingController _filterController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
+  String _filter = '';
+
+  @override
+  void dispose() {
+    _filterController.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  /// 供外部侧边栏顶栏「+」按钮调起新建会话弹窗。
+  void openCreateDialog() => unawaited(_configure(context));
 
   CommunicationSessions get sessions => widget.sessions;
   VoidCallback get onCollapse => widget.onCollapse;
@@ -68,44 +83,101 @@ class _CommunicationSessionListState extends State<CommunicationSessionList> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final savedSessions = sessions.connections.values.toList();
+    final query = _filter.trim().toLowerCase();
+    final savedSessions = sessions.connections.values
+        .where((c) => query.isEmpty || c.name.toLowerCase().contains(query))
+        .toList();
     return Material(
       key: const ValueKey('communication-session-list'),
       color: colors.surfaceContainerLow,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            height: 34,
+          if (widget.showHeader) ...[
+            SizedBox(
+              height: 34,
+              child: Row(
+                children: [
+                  const SizedBox(width: 10),
+                  Expanded(child: Text('会话', style: theme.textTheme.labelLarge)),
+                  IconButton(
+                    tooltip: '新建会话',
+                    onPressed: () => _configure(context),
+                    icon: const Icon(Icons.add, size: 17),
+                  ),
+                  IconButton(
+                    tooltip: '折叠会话列表',
+                    onPressed: onCollapse,
+                    icon: const Icon(Icons.chevron_right, size: 18),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+          ],
+          // 筛选框（对齐图 1 风格）
+          Container(
+            height: 28,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: colors.outlineVariant.withValues(alpha: 0.5),
+                ),
+              ),
+            ),
             child: Row(
               children: [
-                const SizedBox(width: 10),
-                Expanded(child: Text('会话', style: theme.textTheme.labelLarge)),
-                IconButton(
-                  tooltip: '新建会话',
-                  onPressed: () => _configure(context),
-                  icon: const Icon(Icons.add, size: 17),
+                Expanded(
+                  child: TextField(
+                    key: const ValueKey('session-list-filter'),
+                    controller: _filterController,
+                    style: theme.textTheme.bodySmall,
+                    decoration: InputDecoration(
+                      hintText: '筛选',
+                      hintStyle: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant.withValues(alpha: 0.65),
+                      ),
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 6),
+                    ),
+                    onChanged: (v) => setState(() => _filter = v),
+                  ),
                 ),
-                IconButton(
-                  tooltip: '折叠会话列表',
-                  onPressed: onCollapse,
-                  icon: const Icon(Icons.chevron_right, size: 18),
-                ),
+                if (_filter.isNotEmpty)
+                  InkWell(
+                    onTap: () {
+                      _filterController.clear();
+                      setState(() => _filter = '');
+                    },
+                    child: Icon(
+                      Icons.close,
+                      size: 13,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
               ],
             ),
           ),
-          const Divider(height: 1),
           Expanded(
             child: GestureDetector(
               key: const ValueKey('session-list-body'),
               behavior: HitTestBehavior.opaque,
               onSecondaryTapUp: (event) =>
                   _showMenu(context, event.globalPosition),
-              child: ListView.builder(
-                key: const PageStorageKey('session-list-scroll'),
-                primary: false,
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                itemCount: savedSessions.length,
+              child: Scrollbar(
+                controller: _scrollController,
+                child: ScrollConfiguration(
+                  behavior: ScrollConfiguration.of(
+                    context,
+                  ).copyWith(scrollbars: false),
+                  child: ListView.builder(
+                    key: const PageStorageKey('session-list-scroll'),
+                    controller: _scrollController,
+                    primary: false,
+                    padding: const EdgeInsets.fromLTRB(0, 4, 10, 4),
+                    itemCount: savedSessions.length,
                 itemBuilder: (context, index) {
                   final connection = savedSessions[index];
                   final selected = selectedId == connection.id;
@@ -185,6 +257,8 @@ class _CommunicationSessionListState extends State<CommunicationSessionList> {
                   ),
                 );
                 },
+              ),
+                ),
               ),
             ),
           ),

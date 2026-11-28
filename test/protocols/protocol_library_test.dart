@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:clovecom/protocol_editor.dart';
 import 'package:clovecom/services/firmware_protocol_binding.dart';
 import 'package:clovecom/src/application/lua_runtime.dart';
+import 'package:clovecom/src/application/raw_binary_lua_source.dart';
 import 'package:clovecom/src/application/ymodem_lua_source.dart';
 
 class ControlledRuntime extends LuaRuntime {
@@ -37,13 +38,20 @@ void main() {
     final app = ProtocolLibrary();
     await app.initialize(file: file);
     expect(app.savedInteraction('custom')!.source, original.source);
-    expect(app.savedInteractions, hasLength(2));
+    expect(app.savedInteractions, hasLength(3));
     final ymodem = app.savedInteractions.singleWhere(
       (p) => p.source == ymodemLuaSource,
     );
+    final rawBinary = app.savedInteractions.singleWhere(
+      (p) => p.source == rawBinaryLuaSource,
+    );
     expect(ymodem.name, '标准 YMODEM—Lua 1');
-    expect(jsonDecode(await file.readAsString())['ymodemSeeded'], isTrue);
+    expect(rawBinary.name, rawBinaryProtocolName);
+    final persisted = jsonDecode(await file.readAsString());
+    expect(persisted['ymodemSeeded'], isTrue);
+    expect(persisted['rawBinarySeeded'], isTrue);
     await app.deleteInteraction(ymodem.id);
+    await app.deleteInteraction(rawBinary.id);
     final reopened = ProtocolLibrary();
     await reopened.initialize(file: file);
     expect(reopened.savedInteractions.single.id, 'custom');
@@ -59,13 +67,20 @@ void main() {
     final file = File('${dir.path}/library.json');
     final app = ProtocolLibrary();
     await app.initialize(file: file);
-    expect(app.savedInteractions, hasLength(1));
-    expect(app.savedInteractions.single.source, ymodemLuaSource);
-    await app.deleteInteraction(app.savedInteractions.single.id);
+    expect(app.savedInteractions, hasLength(2));
+    expect(
+      app.savedInteractions.map((p) => p.source),
+      containsAll([ymodemLuaSource, rawBinaryLuaSource]),
+    );
+    for (final item in app.savedInteractions.toList()) {
+      await app.deleteInteraction(item.id);
+    }
     final second = ProtocolLibrary();
     await second.initialize(file: file);
     expect(second.savedInteractions, isEmpty);
-    expect(jsonDecode(await file.readAsString())['ymodemSeeded'], isTrue);
+    final persisted = jsonDecode(await file.readAsString());
+    expect(persisted['ymodemSeeded'], isTrue);
+    expect(persisted['rawBinarySeeded'], isTrue);
     app.dispose();
     second.dispose();
   });

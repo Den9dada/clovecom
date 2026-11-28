@@ -1,0 +1,1236 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../src/application/communication_runtime.dart';
+import '../../src/application/communication_sessions.dart';
+import '../../src/terminal/ghostty_mouse_mapper.dart';
+import '../../src/terminal/terminal_engine.dart';
+import '../../src/terminal/terminal_session_controller.dart';
+import '../../ui/desktop_theme.dart';
+import '../../ui/theme/terminal_color_schemes.dart';
+import '../../ui/widgets/ds_toast.dart';
+import '../session/session_context_menu.dart';
+import '../session/session_pane_shell.dart';
+import '../session/session_search_bar.dart';
+import 'render_terminal.dart';
+
+/// 通信会话的终端模式视图。
+///
+/// 共享底层 `OpenCommunicationSession` 原始字节流与连接，由 `SessionPaneShell`
+/// 统一提供顶部工具栏、共享快捷键与串口文件传输能力；本视图专注：
+/// - `RenderTerminal` 高性能画布 + Windows TSF IME 候选框跟随；
+/// - 原生 `GhosttyKeyEncoder` / `GhosttyMouseEncoder` 键鼠协议编码；
+/// - 原生全回滚增量搜索、手势选区（双击选词/三击选行/Alt 块选/自动滚屏）、Formatter 复制与导出；
+/// - 视觉响铃反馈与清屏分级（清屏保留历史 vs 重置终端）。
+class TerminalSessionView extends StatefulWidget {
+  const TerminalSessionView({
+    super.key,
+    required this.session,
+    required this.connection,
+    required this.saveDisplay,
+    required this.layoutMenu,
+    this.commands,
+    this.fileTransferMenu,
+    this.onZoomDelta,
+    this.engineFactory,
+    this.onSwitchToDebug,
+  });
+
+  final OpenCommunicationSession session;
+  final ConnectionSnapshot connection;
+  final VoidCallback saveDisplay;
+  final List<Widget> layoutMenu;
+  final SessionPaneCommandBus? commands;
+  final List<Widget> Function()? fileTransferMenu;
+  final ValueChanged<double>? onZoomDelta;
+  final TerminalEngineFactory? engineFactory;
+  final VoidCallback? onSwitchToDebug;
+
+  @override
+  State<TerminalSessionView> createState() => _TerminalSessionViewState();
+}
+
+class _TerminalSessionViewState extends State<TerminalSessionView> {
+  TerminalSessionController? _controllerOrNull;
+  TerminalSessionController get _controller => _controllerOrNull!;
+  Object? _initError;
+  final GlobalKey _renderKey = GlobalKey();
+  final FocusNode _focusNode = FocusNode(debugLabel: 'TerminalSessionFocus');
+
+  // 原生选区手势与自动滚屏
+  bool _selecting = false;
+  Offset _lastDragPosition = Offset.zero;
+  Timer? _autoscrollTimer;
+
+  // 鼠标上报活动按钮
+  TerminalMouseButton? _activeMouseButton;
+
+  // 视觉响铃闪烁
+  int _lastBellCount = 0;
+  bool _bellFlash = false;
+  Timer? _bellTimer;
+
+  // IME
+  TextInputConnection? _imeConnection;
+  String _composingText = '';
+  Rect? _lastCaretLocalRect;
+
+  // 查找条
+  bool _searchVisible = false;
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocus = FocusNode(debugLabel: 'TerminalSearchFocus');
+
+  // 右键菜单
+  final MenuController _contextMenu = MenuController();
+  Offset _menuPosition = Offset.zero;
+  int _lastSearchTrigger = 0;
+  int _lastFontSizeTrigger = 0;
+
+  SessionDisplay get display => widget.session.display;
+  bool get _hasActiveTask =>
+      widget.session.runtime.taskFor(widget.session.id) != null;
+
+  bool get _isMouseReportingActive =>
+      (_controllerOrNull?.isMouseTracking ?? false) &&
+      !HardwareKeyboard.instance.isShiftPressed;
+
+  @override
+  void initState() {
+    super.initState();
+    _attachController();
+    widget.session.addListener(_onSessionStatsChanged);
+    _lastSearchTrigger = widget.commands?.searchTrigger ?? 0;
+    _lastFontSizeTrigger = widget.commands?.fontSizeTrigger ?? 0;
+    widget.commands?.addListener(_onShellCommand);
+    _focusNode.addListener(_onFocusChanged);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncCurrentColorScheme();
+  }
+
+  void _syncCurrentColorScheme() {
+    final controller = _controllerOrNull;
+    if (controller == null) return;
+    final scheme =
+        Theme.of(context).extension<TerminalThemeExtension>()?.scheme ??
+        defaultTerminalColorScheme;
+    controller.syncColorScheme(scheme);
+  }
+
+  void _attachController() {
+    _controllerOrNull?.removeListener(_onTerminalChanged);
+    _controllerOrNull = null;
+    _initError = null;
+    try {
+      final controller = TerminalSessionController.of(
+        widget.session,
+        engineFactory: widget.engineFactory,
+      );
+      _controllerOrNull = controller;
+      _lastBellCount = controller.bellCount;
+      controller.addListener(_onTerminalChanged);
+      controller.syncIfNeeded();
+    } catch (error) {
+      _initError = error;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant TerminalSessionView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.commands, widget.commands)) {
+      oldWidget.commands?.removeListener(_onShellCommand);
+      _lastSearchTrigger = widget.commands?.searchTrigger ?? 0;
+      _lastFontSizeTrigger = widget.commands?.fontSizeTrigger ?? 0;
+      widget.commands?.addListener(_onShellCommand);
+    }
+    if (!identical(oldWidget.session, widget.session) ||
+        !identical(oldWidget.engineFactory, widget.engineFactory)) {
+      _stopAutoscroll();
+      oldWidget.session.removeListener(_onSessionStatsChanged);
+      _attachController();
+      widget.session.addListener(_onSessionStatsChanged);
+      _selecting = false;
+      _activeMouseButton = null;
+      _syncCurrentColorScheme();
+      if (_controllerOrNull != null &&
+          _searchVisible &&
+          _searchController.text.isNotEmpty) {
+        _controller.setSearchQuery(_searchController.text);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _stopAutoscroll();
+    _bellTimer?.cancel();
+    _closeIme();
+    widget.commands?.removeListener(_onShellCommand);
+    _controllerOrNull?.removeListener(_onTerminalChanged);
+    widget.session.removeListener(_onSessionStatsChanged);
+    _focusNode.removeListener(_onFocusChanged);
+    _focusNode.dispose();
+    _searchController.dispose();
+    _searchFocus.dispose();
+    super.dispose();
+  }
+
+  void _onShellCommand() {
+    final commands = widget.commands;
+    if (!mounted || commands == null) return;
+    if (commands.searchTrigger != _lastSearchTrigger) {
+      _lastSearchTrigger = commands.searchTrigger;
+      if (_searchVisible) {
+        _closeSearch();
+      } else {
+        _openSearch();
+      }
+    }
+    if (commands.fontSizeTrigger != _lastFontSizeTrigger) {
+      _lastFontSizeTrigger = commands.fontSizeTrigger;
+      setState(() {});
+    }
+  }
+
+  void _onTerminalChanged() {
+    if (!mounted) return;
+    if (_controller.bellCount != _lastBellCount) {
+      _lastBellCount = _controller.bellCount;
+      _triggerBellFlash();
+    }
+    setState(() {});
+  }
+
+  void _triggerBellFlash() {
+    _bellTimer?.cancel();
+    _bellFlash = true;
+    _bellTimer = Timer(const Duration(milliseconds: 180), () {
+      if (!mounted) return;
+      setState(() => _bellFlash = false);
+    });
+  }
+
+  void _onSessionStatsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _onFocusChanged() {
+    if (_focusNode.hasFocus) {
+      _openIme();
+    } else {
+      _closeIme();
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _openIme() {
+    if (_imeConnection != null && _imeConnection!.attached) return;
+    final view = View.maybeOf(context);
+    if (view == null) return;
+    _imeConnection = TextInput.attach(
+      _SessionImeClient(
+        onComposingChanged: _handleImeComposingChanged,
+        onCommitText: _handleImeCommitText,
+      ),
+      TextInputConfiguration(
+        viewId: view.viewId,
+        inputType: TextInputType.multiline,
+        inputAction: TextInputAction.newline,
+        enableSuggestions: false,
+        autocorrect: false,
+        enableDeltaModel: true,
+      ),
+    );
+    _imeConnection!
+      ..setEditingState(TextEditingValue.empty)
+      ..show();
+    _syncImeGeometry();
+  }
+
+  void _closeIme() {
+    _imeConnection?.close();
+    _imeConnection = null;
+    if (_composingText.isNotEmpty && mounted) {
+      setState(() => _composingText = '');
+    }
+  }
+
+  void _syncImeGeometry() {
+    final conn = _imeConnection;
+    final caret = _lastCaretLocalRect;
+    if (conn == null || !conn.attached || caret == null) return;
+    final ro = _renderKey.currentContext?.findRenderObject();
+    if (ro is! RenderTerminalBox || !ro.attached) return;
+    final transform = ro.getTransformTo(null);
+    conn
+      ..setEditableSizeAndTransform(ro.size, transform)
+      ..setCaretRect(caret)
+      ..setComposingRect(caret);
+  }
+
+  void _handleImeComposingChanged(String composing) {
+    if (_composingText != composing && mounted) {
+      setState(() => _composingText = composing);
+    }
+    _syncImeGeometry();
+  }
+
+  void _handleImeCommitText(String committed) {
+    _composingText = '';
+    _imeConnection?.setEditingState(TextEditingValue.empty);
+    if (committed.isNotEmpty) {
+      unawaited(_sendBytes(Uint8List.fromList(utf8.encode(committed))));
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _sendBytes(
+    Uint8List bytes, {
+    bool allowLocalEcho = true,
+    bool clearSelectionOnSend = true,
+  }) async {
+    if (bytes.isEmpty) return;
+    if (_hasActiveTask) {
+      showDsToast('当前有协议传输任务独占发送通道，终端暂为只读', kind: DsToastKind.warning);
+      return;
+    }
+    if (!widget.connection.connected) {
+      showDsToast('通信连接未打开，请先点击连接', kind: DsToastKind.warning);
+      return;
+    }
+    if (clearSelectionOnSend && _controller.engine.hasSelection) {
+      _controller.clearSelection();
+    }
+    final result = await _controller.sendInput(
+      bytes,
+      allowLocalEcho: allowLocalEcho,
+    );
+    if (!result.succeeded && mounted) {
+      showDsToast(result.reason ?? '发送失败', kind: DsToastKind.error);
+    }
+  }
+
+  // ===== 键盘事件治理（原生 GhosttyKeyEncoder） =====
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (_composingText.isNotEmpty) {
+      return KeyEventResult.ignored;
+    }
+
+    final logical = event.logicalKey;
+    final ctrl = HardwareKeyboard.instance.isControlPressed;
+    final shift = HardwareKeyboard.instance.isShiftPressed;
+    final alt = HardwareKeyboard.instance.isAltPressed;
+    final meta = HardwareKeyboard.instance.isMetaPressed;
+
+    // 仅保留应用级快捷键：工作区快捷键（Ctrl+Shift+M/F、Ctrl+±0）交由 SessionPaneShell 统一处理；
+    // 终端剪贴板快捷键（Ctrl+Shift+C/V）在本地执行。
+    if (event is KeyDownEvent || event is KeyRepeatEvent) {
+      if (ctrl && shift && !alt && !meta) {
+        if (logical == LogicalKeyboardKey.keyM ||
+            logical == LogicalKeyboardKey.keyF) {
+          if (widget.commands != null) return KeyEventResult.ignored;
+          if (logical == LogicalKeyboardKey.keyF) {
+            _openSearch();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        }
+        if (logical == LogicalKeyboardKey.keyC) {
+          unawaited(_copySelection());
+          return KeyEventResult.handled;
+        }
+        if (logical == LogicalKeyboardKey.keyV) {
+          unawaited(_pasteClipboard());
+          return KeyEventResult.handled;
+        }
+      }
+
+      if (ctrl && !shift && !alt && !meta) {
+        if (logical == LogicalKeyboardKey.keyC && _controller.hasSelection) {
+          unawaited(_copySelection());
+          _controller.clearSelection();
+          return KeyEventResult.handled;
+        }
+        if (logical == LogicalKeyboardKey.equal ||
+            logical == LogicalKeyboardKey.numpadAdd ||
+            logical == LogicalKeyboardKey.minus ||
+            logical == LogicalKeyboardKey.numpadSubtract ||
+            logical == LogicalKeyboardKey.digit0) {
+          if (widget.commands != null) return KeyEventResult.ignored;
+          if (logical == LogicalKeyboardKey.digit0) {
+            _setFontSize(13.0);
+          } else if (logical == LogicalKeyboardKey.equal ||
+              logical == LogicalKeyboardKey.numpadAdd) {
+            _setFontSize((display.fontSize + 1).clamp(8.0, 32.0));
+          } else {
+            _setFontSize((display.fontSize - 1).clamp(8.0, 32.0));
+          }
+          return KeyEventResult.handled;
+        }
+      }
+    }
+
+    // 当 Windows TSF IME 已挂载且为无 Ctrl/Alt/Meta 的普通可打印字符按键时，
+    // 交由 IME 处理（支持中文输入法起拼及单次上屏，避免双发）。
+    final imeAttached = _imeConnection != null && _imeConnection!.attached;
+    final ch = event.character;
+    final isPlainPrintable =
+        !ctrl &&
+        !alt &&
+        !meta &&
+        event is! KeyUpEvent &&
+        ch != null &&
+        ch.isNotEmpty &&
+        ch.runes.first >= 0x20 &&
+        ch.runes.first != 0x7F;
+    if (imeAttached && isPlainPrintable) {
+      return KeyEventResult.ignored;
+    }
+
+    final result = _controller.encodeFlutterKeyEvent(
+      event,
+      enterSequence: display.terminalEnterSequence,
+    );
+    if (result.bytes.isNotEmpty) {
+      unawaited(_sendBytes(result.bytes));
+      return KeyEventResult.handled;
+    }
+    return result.shouldConsume
+        ? KeyEventResult.handled
+        : KeyEventResult.ignored;
+  }
+
+  // ===== 鼠标追踪与原生选区手势 =====
+
+  void _sendMouseEncoded({
+    required TerminalMouseAction action,
+    required TerminalMouseButton? button,
+    required Offset localPosition,
+    required bool anyButtonPressed,
+  }) {
+    final encoded = _controller.encodeMouseEvent(
+      action: action,
+      button: button,
+      x: localPosition.dx,
+      y: localPosition.dy,
+      anyButtonPressed: anyButtonPressed,
+    );
+    if (encoded.isNotEmpty) {
+      unawaited(
+        _sendBytes(
+          encoded,
+          allowLocalEcho: false,
+          clearSelectionOnSend: false,
+        ),
+      );
+    }
+  }
+
+  void _handlePointerSignal(PointerSignalEvent signal) {
+    if (signal is! PointerScrollEvent) return;
+    if (HardwareKeyboard.instance.isControlPressed) {
+      // Ctrl+滚轮缩放交由 SessionPaneShell 统一处理。
+      return;
+    }
+    if (_isMouseReportingActive) {
+      final btn = GhosttyMouseMapper.wheelButton(signal.scrollDelta.dy);
+      if (btn != null) {
+        _sendMouseEncoded(
+          action: TerminalMouseAction.press,
+          button: btn,
+          localPosition: signal.localPosition,
+          anyButtonPressed: signal.buttons != 0,
+        );
+      }
+      return;
+    }
+    final lines = (signal.scrollDelta.dy / 36).round();
+    if (lines != 0) _controller.scrollDelta(lines);
+  }
+
+  void _handlePointerDown(PointerDownEvent event) {
+    if ((event.buttons & kSecondaryMouseButton) == 0) {
+      _contextMenu.close();
+    }
+    _focusNode.requestFocus();
+    if (_isMouseReportingActive) {
+      final btn = GhosttyMouseMapper.buttonFromMask(event.buttons);
+      _activeMouseButton = btn;
+      if (btn != null) {
+        _sendMouseEncoded(
+          action: TerminalMouseAction.press,
+          button: btn,
+          localPosition: event.localPosition,
+          anyButtonPressed: true,
+        );
+      }
+      return;
+    }
+
+    if ((event.buttons & kSecondaryMouseButton) != 0) {
+      _contextMenu.close();
+      setState(() => _menuPosition = event.localPosition);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _contextMenu.open();
+      });
+      return;
+    }
+
+    if ((event.buttons & kPrimaryMouseButton) != 0) {
+      final ro = _renderKey.currentContext?.findRenderObject();
+      if (ro is RenderTerminalBox) {
+        final cell = ro.hitTestCell(event.localPosition);
+        _selecting = true;
+        _lastDragPosition = event.localPosition;
+        _controller.handleSelectionPress(
+          col: cell.col,
+          row: cell.row,
+          x: event.localPosition.dx,
+          y: event.localPosition.dy,
+          timeNs: event.timeStamp.inMicroseconds * 1000,
+        );
+      }
+    }
+  }
+
+  void _handlePointerMove(PointerMoveEvent event) {
+    if (_isMouseReportingActive) {
+      _sendMouseEncoded(
+        action: TerminalMouseAction.motion,
+        button: _activeMouseButton,
+        localPosition: event.localPosition,
+        anyButtonPressed: event.buttons != 0,
+      );
+      return;
+    }
+    if (!_selecting) return;
+    final ro = _renderKey.currentContext?.findRenderObject();
+    if (ro is! RenderTerminalBox) return;
+    _lastDragPosition = event.localPosition;
+    final cell = ro.hitTestCell(event.localPosition);
+    _controller.handleSelectionDrag(
+      col: cell.col,
+      row: cell.row,
+      x: event.localPosition.dx,
+      y: event.localPosition.dy,
+      rectangle: HardwareKeyboard.instance.isAltPressed,
+      cellWidth: ro.cellWidth.round(),
+      paddingLeft: ro.contentLeft.round(),
+      screenHeight: ro.size.height.round(),
+    );
+    _syncAutoscrollTimer();
+  }
+
+  void _handlePointerHover(PointerHoverEvent event) {
+    if (!_isMouseReportingActive) return;
+    _sendMouseEncoded(
+      action: TerminalMouseAction.motion,
+      button: null,
+      localPosition: event.localPosition,
+      anyButtonPressed: false,
+    );
+  }
+
+  void _handlePointerUp(PointerEvent event) {
+    _stopAutoscroll();
+    if (_activeMouseButton != null) {
+      if (_isMouseReportingActive) {
+        _sendMouseEncoded(
+          action: TerminalMouseAction.release,
+          button: _activeMouseButton,
+          localPosition: event.localPosition,
+          anyButtonPressed: false,
+        );
+      }
+      _activeMouseButton = null;
+    }
+    if (_selecting) {
+      _selecting = false;
+      final ro = _renderKey.currentContext?.findRenderObject();
+      final cell = ro is RenderTerminalBox
+          ? ro.hitTestCell(event.localPosition)
+          : null;
+      _controller.handleSelectionRelease(col: cell?.col, row: cell?.row);
+    }
+  }
+
+  void _syncAutoscrollTimer() {
+    final dir = _controller.selectionAutoscroll;
+    if (dir == TerminalSelectionAutoscroll.none) {
+      _stopAutoscroll();
+      return;
+    }
+    _autoscrollTimer ??= Timer.periodic(const Duration(milliseconds: 50), (_) {
+      if (!mounted || !_selecting) {
+        _stopAutoscroll();
+        return;
+      }
+      final ro = _renderKey.currentContext?.findRenderObject();
+      if (ro is! RenderTerminalBox) {
+        _stopAutoscroll();
+        return;
+      }
+      final cell = ro.hitTestCell(_lastDragPosition);
+      final updated = _controller.handleSelectionAutoscrollTick(
+        col: cell.col,
+        row: cell.row,
+        x: _lastDragPosition.dx,
+        y: _lastDragPosition.dy,
+        rectangle: HardwareKeyboard.instance.isAltPressed,
+        cellWidth: ro.cellWidth.round(),
+        paddingLeft: ro.contentLeft.round(),
+        screenHeight: ro.size.height.round(),
+      );
+      if (!updated) {
+        _stopAutoscroll();
+      }
+    });
+  }
+
+  void _stopAutoscroll() {
+    _autoscrollTimer?.cancel();
+    _autoscrollTimer = null;
+  }
+
+  void _setFontSize(double size) {
+    display.fontSize = size;
+    widget.saveDisplay();
+    setState(() {});
+  }
+
+  Future<void> _copySelection() async {
+    final text = _controller.formatSelectionPlain();
+    if (text.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: text));
+    if (mounted) {
+      showDsToast('已复制 ${text.length} 字符', kind: DsToastKind.success);
+    }
+  }
+
+  Future<void> _pasteClipboard() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text;
+    if (text == null || text.isEmpty) return;
+
+    // 非括号粘贴模式下若含换行，二次确认防误执行多行命令
+    if (!_controller.effectiveBracketedPaste && !_controller.isPasteSafe(text)) {
+      if (!mounted) return;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('确认多行粘贴'),
+          content: Text(
+            '剪贴板包含换行符（共 ${text.length} 字符），在非括号粘贴模式下可能立即执行多条命令，是否继续粘贴？',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('继续粘贴'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+
+    final encoded = _controller.encodePaste(text);
+    await _sendBytes(encoded);
+  }
+
+  Future<void> _exportTerminal(TerminalExportFormat format) async {
+    final (ext, label) = switch (format) {
+      TerminalExportFormat.plain => ('txt', '纯文本'),
+      TerminalExportFormat.vt => ('log', 'ANSI/VT 日志'),
+      TerminalExportFormat.html => ('html', 'HTML 文档'),
+    };
+
+    final content = _controller.formatTerminal(format);
+    if (content.isEmpty) {
+      if (mounted) {
+        showDsToast('当前终端无可导出内容', kind: DsToastKind.warning);
+      }
+      return;
+    }
+
+    final location = await getSaveLocation(
+      suggestedName: 'terminal-${widget.session.id}.$ext',
+      acceptedTypeGroups: [XTypeGroup(label: label, extensions: [ext])],
+    );
+    if (location == null) return;
+    try {
+      await File(location.path).writeAsString(content);
+      if (mounted) {
+        showDsToast('已导出至 ${location.path}', kind: DsToastKind.success);
+      }
+    } catch (e) {
+      if (mounted) {
+        showDsToast('导出失败：$e', kind: DsToastKind.error);
+      }
+    }
+  }
+
+  // ===== 全回滚查找条 =====
+
+  void _openSearch() {
+    setState(() => _searchVisible = true);
+    if (_searchController.text.isNotEmpty) {
+      _controller.setSearchQuery(_searchController.text);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _searchFocus.requestFocus();
+    });
+  }
+
+  void _closeSearch() {
+    _controller.clearSearch();
+    setState(() => _searchVisible = false);
+    _focusNode.requestFocus();
+  }
+
+  void _runSearch(String query) {
+    _controller.setSearchQuery(query);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final scheme =
+        theme.extension<TerminalThemeExtension>()?.scheme ??
+        defaultTerminalColorScheme;
+
+    if (_initError != null || _controllerOrNull == null) {
+      final bg = scheme.background ?? colors.surface;
+      final fg = scheme.foreground ?? colors.onSurface;
+      return ColoredBox(
+        key: ValueKey('terminal-fallback-${widget.session.id}'),
+        color: bg,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.terminal, size: 36, color: colors.error),
+                  const SizedBox(height: 12),
+                  Text(
+                    '终端引擎初始化失败',
+                    style: theme.textTheme.titleMedium?.copyWith(color: fg),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '${_initError ?? '未知错误'}',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: fg.withValues(alpha: 0.72),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: () {
+                      final cb = widget.onSwitchToDebug;
+                      if (cb != null) {
+                        cb();
+                      } else {
+                        widget.session.display.mode = SessionViewMode.debug;
+                        widget.saveDisplay();
+                      }
+                    },
+                    icon: const Icon(Icons.bug_report_outlined, size: 16),
+                    label: const Text('切换回调试模式'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final dynamicColors = _controller.colors;
+    final bg = dynamicColors != null
+        ? Color(0xFF000000 | dynamicColors.backgroundRgb)
+        : (scheme.background ?? colors.surface);
+    final scrollbar = _controller.scrollbar;
+    final searchSnap = _controller.searchSnapshot;
+    final cursor = GhosttyMouseMapper.toFlutterCursor(_controller.mouseShape);
+
+    final searchCounter = searchSnap.totalMatches == 0
+        ? (searchSnap.complete ? '0/0' : '...')
+        : '${searchSnap.selectedIndex >= 0 ? searchSnap.selectedIndex + 1 : 0}/${searchSnap.totalMatches}${searchSnap.complete ? '' : '+'}';
+
+    return ColoredBox(
+      color: bg,
+      child: Stack(
+        children: [
+          Focus(
+            focusNode: _focusNode,
+            autofocus: true,
+            onKeyEvent: _handleKeyEvent,
+            child: Listener(
+              onPointerSignal: _handlePointerSignal,
+              onPointerDown: _handlePointerDown,
+              onPointerMove: _handlePointerMove,
+              onPointerHover: _handlePointerHover,
+              onPointerUp: _handlePointerUp,
+              onPointerCancel: _handlePointerUp,
+              child: MouseRegion(
+                cursor: cursor,
+                child: SizedBox.expand(
+                  child: RenderTerminal(
+                    key: _renderKey,
+                    engine: _controller.engine,
+                    scheme: scheme,
+                    fontSize: display.fontSize,
+                    repaintVersion: _controller.repaintVersion,
+                    hasFocus: _focusNode.hasFocus,
+                    fixedCols: display.terminalFixedCols,
+                    semanticHighlight: display.terminalSemanticHighlight,
+                    showLineNumbers: display.lineNumbers,
+                    showTimestamps: display.timestamps,
+                    timestampMillis: display.timestampMillis,
+                    gutterPadding: display.gutterPadding,
+                    wideGutterPadding: display.wideGutterPadding,
+                    searchMatches: searchSnap.viewportMatches,
+                    composingText: _composingText,
+                    padding: EdgeInsets.fromLTRB(
+                      10,
+                      8,
+                      scrollbar.total > scrollbar.len ? 18 : 10,
+                      8,
+                    ),
+                    onGridSizeChanged: (cols, rows, cw, ch) {
+                      _controller.resize(
+                        cols,
+                        rows,
+                        cellWidthPx: cw,
+                        cellHeightPx: ch,
+                      );
+                    },
+                    onCaretRectChanged: (rect) {
+                      _lastCaretLocalRect = rect;
+                      _syncImeGeometry();
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+          // 视觉响铃边缘闪烁
+          if (_bellFlash)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      color: (scheme.warning ?? DesktopTokens.warning)
+                          .withValues(alpha: 0.7),
+                      width: 2,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+          // 悬浮查找条（共享 SessionSearchBar）
+          if (_searchVisible)
+            Positioned(
+              right: 12,
+              top: 8,
+              child: SessionSearchBar(
+                controller: _searchController,
+                focusNode: _searchFocus,
+                hintText: '查找终端历史...',
+                counterText: searchCounter,
+                onChanged: _runSearch,
+                onSubmitted: (_) => _controller.selectNextMatch(),
+                onPrevious: _controller.selectNextMatch,
+                onNext: _controller.selectPrevMatch,
+                onClose: _closeSearch,
+                canStep: searchSnap.totalMatches > 0,
+                previousTooltip: '上一处（向历史方向）',
+                nextTooltip: '下一处（向最新方向）',
+                inputWidth: 180,
+              ),
+            ),
+
+          // 右侧原生回滚滚动条（支持拖拽滑块与点击轨道跳转）
+          if (scrollbar.total > scrollbar.len)
+            Positioned(
+              top: 2,
+              right: 2,
+              bottom: 2,
+              width: 10,
+              child: _TerminalScrollbar(
+                scrollbar: scrollbar,
+                trackColor:
+                    scheme.scrollbarTrack ??
+                    colors.onSurface.withValues(alpha: 0.06),
+                thumbColor:
+                    scheme.scrollbarThumb ??
+                    colors.onSurfaceVariant.withValues(alpha: 0.45),
+                onScrollToRow: _controller.scrollToRow,
+              ),
+            ),
+
+          // 非底部回滚提示胶囊
+          if (!scrollbar.isAtBottom)
+            Positioned(
+              right: scrollbar.total > scrollbar.len ? 22 : 16,
+              bottom: 14,
+              child: FilledButton.icon(
+                onPressed: _controller.scrollToBottom,
+                icon: const Icon(Icons.arrow_downward, size: 14),
+                label: Text('回到最新 (下方 ${scrollbar.linesBelow} 行)'),
+              ),
+            ),
+
+          // 右键菜单锚点（使用 MenuAnchor 支持标准二级分类子菜单）
+          Positioned(
+            left: _menuPosition.dx,
+            top: _menuPosition.dy,
+            width: 1,
+            height: 1,
+            child: MenuAnchor(
+              controller: _contextMenu,
+              style: const MenuStyle(alignment: Alignment.topLeft),
+              menuChildren: _contextMenuItems(),
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _clearRawHistory() async {
+    try {
+      await widget.session.clear();
+    } catch (error) {
+      if (mounted) showDsToast('清空历史失败：$error', kind: DsToastKind.error);
+    }
+  }
+
+  void _zoomDelta(double delta) {
+    final handler = widget.onZoomDelta;
+    if (handler != null) {
+      handler(delta);
+      return;
+    }
+    _setFontSize((display.fontSize + delta).clamp(8.0, 32.0));
+  }
+
+  List<Widget> _contextMenuItems() => buildSessionContextMenu(
+    session: widget.session,
+    clipboardAndSearchItems: [
+      sessionMenuCommand(
+        '复制选区 (Ctrl+Shift+C)',
+        _controller.hasSelection ? () => unawaited(_copySelection()) : null,
+      ),
+      sessionMenuCommand(
+        '粘贴 (Ctrl+Shift+V)',
+        () => unawaited(_pasteClipboard()),
+      ),
+      sessionMenuCommand('全选', _controller.selectAll),
+      sessionMenuCommand(
+        _searchVisible ? '关闭查找' : '查找 (Ctrl+Shift+F)',
+        _searchVisible ? _closeSearch : _openSearch,
+      ),
+    ],
+    modeSpecificItems: [
+      sessionSubmenu('终端开关', [
+        sessionMenuCheck('本地回显', display.terminalLocalEcho, () {
+          display.terminalLocalEcho = !display.terminalLocalEcho;
+          widget.saveDisplay();
+          setState(() {});
+        }),
+        sessionMenuCheck('接收 LF 自动补 CR', display.terminalImplicitCrOnLf, () {
+          display.terminalImplicitCrOnLf = !display.terminalImplicitCrOnLf;
+          widget.saveDisplay();
+          setState(() {});
+        }),
+        sessionMenuCheck(
+          '强制开启括号粘贴 (DEC 2004)',
+          display.terminalBracketedPaste,
+          () {
+            display.terminalBracketedPaste = !display.terminalBracketedPaste;
+            widget.saveDisplay();
+            setState(() {});
+          },
+        ),
+        sessionMenuCheck('语义关键词高亮', display.terminalSemanticHighlight, () {
+          display.terminalSemanticHighlight =
+              !display.terminalSemanticHighlight;
+          widget.saveDisplay();
+          setState(() {});
+        }),
+        const Divider(height: 6),
+        sessionSubmenu('Enter 行尾', [
+          for (final seq in TerminalEnterSequence.values)
+            sessionMenuCheck(
+              seq.label,
+              display.terminalEnterSequence == seq,
+              () {
+                if (display.terminalEnterSequence == seq) return;
+                display.terminalEnterSequence = seq;
+                widget.saveDisplay();
+                setState(() {});
+              },
+            ),
+        ]),
+      ]),
+      sessionSubmenu('终端列宽', [
+        sessionMenuCheck('自适应窗口', display.terminalFixedCols == null, () {
+          display.terminalFixedCols = null;
+          widget.saveDisplay();
+          setState(() {});
+        }),
+        sessionMenuCheck('固定 80 列', display.terminalFixedCols == 80, () {
+          display.terminalFixedCols = 80;
+          widget.saveDisplay();
+          setState(() {});
+        }),
+        sessionMenuCheck('固定 120 列', display.terminalFixedCols == 120, () {
+          display.terminalFixedCols = 120;
+          widget.saveDisplay();
+          setState(() {});
+        }),
+      ]),
+    ],
+    includeDirectionMarks: false,
+    onMutateGutter: (mutate) {
+      setState(mutate);
+      widget.saveDisplay();
+    },
+    onZoomDelta: _zoomDelta,
+    fileTransferItems: widget.fileTransferMenu?.call() ?? const [],
+    terminalExportItems: [
+      sessionMenuCommand(
+        '导出终端纯文本 (.txt)',
+        () => unawaited(_exportTerminal(TerminalExportFormat.plain)),
+      ),
+      sessionMenuCommand(
+        '导出终端 ANSI/VT 日志 (.log)',
+        () => unawaited(_exportTerminal(TerminalExportFormat.vt)),
+      ),
+      sessionMenuCommand(
+        '导出终端 HTML (.html)',
+        () => unawaited(_exportTerminal(TerminalExportFormat.html)),
+      ),
+    ],
+    onExportRawHistory: (fmt) => unawaited(
+      exportSessionRawHistory(
+        session: widget.session,
+        format: fmt,
+        isMounted: () => mounted,
+      ),
+    ),
+    clearItems: [
+      sessionMenuCommand('清屏（保留回滚历史）', _controller.clearScreen),
+      sessionMenuCommand('重置终端（清空屏幕与回滚）', _controller.resetTerminal),
+      sessionMenuCommand('清空会话历史', () => unawaited(_clearRawHistory())),
+    ],
+    onRecoverHistory: () => unawaited(widget.session.history.recover()),
+    layoutMenu: widget.layoutMenu,
+  );
+}
+
+class _SessionImeClient with TextInputClient, DeltaTextInputClient {
+  _SessionImeClient({
+    required this.onComposingChanged,
+    required this.onCommitText,
+  });
+
+  final void Function(String composing) onComposingChanged;
+  final void Function(String committed) onCommitText;
+
+  TextEditingValue _current = TextEditingValue.empty;
+
+  @override
+  TextEditingValue? get currentTextEditingValue => _current;
+
+  @override
+  AutofillScope? get currentAutofillScope => null;
+
+  @override
+  void updateEditingValueWithDeltas(List<TextEditingDelta> textEditingDeltas) {
+    var next = _current;
+    for (final delta in textEditingDeltas) {
+      next = delta.apply(next);
+    }
+    _applyEditingValue(next);
+  }
+
+  @override
+  void updateEditingValue(TextEditingValue value) {
+    _applyEditingValue(value);
+  }
+
+  void _applyEditingValue(TextEditingValue next) {
+    _current = next;
+
+    final composing = next.composing;
+    if (composing.isValid && !composing.isCollapsed) {
+      final compText = next.text.substring(composing.start, composing.end);
+      onComposingChanged(compText);
+      return;
+    }
+
+    final committed = next.text;
+    _current = TextEditingValue.empty;
+    if (committed.isNotEmpty) {
+      onCommitText(committed);
+    } else {
+      onComposingChanged('');
+    }
+  }
+
+  @override
+  void performAction(TextInputAction action) {}
+
+  @override
+  void performPrivateCommand(String action, Map<String, dynamic> data) {}
+
+  @override
+  void updateFloatingCursor(RawFloatingCursorPoint point) {}
+
+  @override
+  void showAutocorrectionPromptRect(int start, int end) {}
+
+  @override
+  void connectionClosed() {}
+}
+
+/// 终端模式右侧轻量垂直滚动条，直接映射 `GhosttyTerminalScrollbar` 视口行偏移。
+class _TerminalScrollbar extends StatefulWidget {
+  const _TerminalScrollbar({
+    required this.scrollbar,
+    required this.trackColor,
+    required this.thumbColor,
+    required this.onScrollToRow,
+  });
+
+  final TerminalScrollbarSnapshot scrollbar;
+  final Color trackColor;
+  final Color thumbColor;
+  final ValueChanged<int> onScrollToRow;
+
+  @override
+  State<_TerminalScrollbar> createState() => _TerminalScrollbarState();
+}
+
+class _TerminalScrollbarState extends State<_TerminalScrollbar> {
+  bool _hovering = false;
+  bool _dragging = false;
+  double _dragStartY = 0;
+  int _dragStartOffset = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final sb = widget.scrollbar;
+    if (sb.total <= sb.len || sb.maxOffset <= 0) return const SizedBox.shrink();
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final trackHeight = constraints.maxHeight;
+        if (trackHeight <= 0) return const SizedBox.shrink();
+
+        final rawThumbH = trackHeight * (sb.len / sb.total);
+        final thumbHeight = rawThumbH.clamp(24.0, trackHeight);
+        final travel = (trackHeight - thumbHeight).clamp(0.0, trackHeight);
+        final ratio = (sb.offset / sb.maxOffset).clamp(0.0, 1.0);
+        final thumbTop = travel * ratio;
+
+        void jumpToLocalY(double localY) {
+          if (travel <= 0) return;
+          final targetRatio = ((localY - thumbHeight / 2) / travel).clamp(
+            0.0,
+            1.0,
+          );
+          widget.onScrollToRow((targetRatio * sb.maxOffset).round());
+        }
+
+        return MouseRegion(
+          cursor: SystemMouseCursors.basic,
+          onEnter: (_) => setState(() => _hovering = true),
+          onExit: (_) => setState(() => _hovering = false),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (d) => jumpToLocalY(d.localPosition.dy),
+            onVerticalDragStart: (d) {
+              setState(() => _dragging = true);
+              if (d.localPosition.dy < thumbTop ||
+                  d.localPosition.dy > thumbTop + thumbHeight) {
+                jumpToLocalY(d.localPosition.dy);
+                _dragStartOffset =
+                    (((d.localPosition.dy - thumbHeight / 2) /
+                                (travel > 0 ? travel : 1))
+                            .clamp(0.0, 1.0) *
+                        sb.maxOffset)
+                        .round();
+              } else {
+                _dragStartOffset = sb.offset;
+              }
+              _dragStartY = d.localPosition.dy;
+            },
+            onVerticalDragUpdate: (d) {
+              if (travel <= 0) return;
+              final deltaRows =
+                  ((d.localPosition.dy - _dragStartY) / travel * sb.maxOffset)
+                      .round();
+              widget.onScrollToRow(
+                (_dragStartOffset + deltaRows).clamp(0, sb.maxOffset),
+              );
+            },
+            onVerticalDragEnd: (_) => setState(() => _dragging = false),
+            onVerticalDragCancel: () => setState(() => _dragging = false),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: (_hovering || _dragging)
+                    ? widget.trackColor
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(5),
+              ),
+              child: Stack(
+                children: [
+                  Positioned(
+                    left: 1.5,
+                    right: 1.5,
+                    top: thumbTop,
+                    height: thumbHeight,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: (_hovering || _dragging)
+                            ? widget.thumbColor.withValues(alpha: 0.85)
+                            : widget.thumbColor,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

@@ -128,13 +128,96 @@ Color _xterm256Color(int index, List<Color> ansi16) {
 }
 
 final _bannerPattern = RegExp(r'^\s*[-=]{3,}.*[-=]{3,}\s*$');
+final _promptPattern = RegExp(
+  r'^[a-zA-Z0-9_.-]+(?:@[a-zA-Z0-9_.-]+)?:[^\s$#>]*[$#>](?=\s|$)|^(?:msh|finsh|u-boot|uboot|boot|shell)\s*[>/#$](?=\s|$)',
+  caseSensitive: false,
+);
 final _semanticPattern = RegExp(
   r'(?<error>\[(?:E|ERR|ERROR)(?:\/[^\]]+)?\]|\b(?:ERROR|FAIL(?:ED)?)\b)'
   r'|(?<warn>\[(?:W|WARN|WARNING)(?:\/[^\]]+)?\]|\bWARN(?:ING)?\b)'
-  r'|(?<info>\[(?:I|INFO)(?:\/[^\]]+)?\]|\bINFO\b)'
+  r'|(?<info>\[(?:I|INFO)(?:\/[^\]]+)?\]|\b(?:INFO|OK|PASS(?:ED)?|SUCCESS)\b)'
   r'|(?<debug>\[(?:D|DBG|DEBUG|V|TRACE)(?:\/[^\]]+)?\]|\b(?:DEBUG|TRACE)\b)'
   r'|(?<number>\b0[xX][0-9a-fA-F]+\b|(?<![a-zA-Z0-9_.:/-])\d+(?:\.\d+)?(?![a-zA-Z0-9_.:/-]))',
 );
+
+/// 单段终端语义高亮区间（字符偏移 `[start, end)`）。
+class TerminalSemanticHighlight {
+  const TerminalSemanticHighlight({
+    required this.start,
+    required this.end,
+    required this.color,
+    this.bold = false,
+  });
+
+  final int start;
+  final int end;
+  final Color color;
+  final bool bold;
+}
+
+/// 为无 ANSI SGR 显式配色的终端纯文本行计算语义高亮区间（提示符、日志级别、状态词、数值、分隔横幅）。
+List<TerminalSemanticHighlight> matchTerminalSemanticHighlights(
+  String line,
+  TerminalColorScheme scheme,
+) {
+  if (line.isEmpty || line.length > 2048) return const [];
+  if (_bannerPattern.hasMatch(line) && scheme.banner != null) {
+    return [
+      TerminalSemanticHighlight(
+        start: 0,
+        end: line.length,
+        color: scheme.banner!,
+        bold: true,
+      ),
+    ];
+  }
+
+  final spans = <TerminalSemanticHighlight>[];
+  var searchFrom = 0;
+
+  final promptMatch = _promptPattern.firstMatch(line);
+  if (promptMatch != null) {
+    spans.add(
+      TerminalSemanticHighlight(
+        start: promptMatch.start,
+        end: promptMatch.end,
+        color: scheme.rx,
+        bold: true,
+      ),
+    );
+    searchFrom = promptMatch.end;
+  }
+
+  for (final match in _semanticPattern.allMatches(line, searchFrom)) {
+    Color? tokenColor;
+    var bold = false;
+    if (match.namedGroup('error') != null) {
+      tokenColor = scheme.notice;
+      bold = true;
+    } else if (match.namedGroup('warn') != null) {
+      tokenColor = scheme.warning;
+      bold = true;
+    } else if (match.namedGroup('info') != null) {
+      tokenColor = scheme.info;
+      bold = true;
+    } else if (match.namedGroup('debug') != null) {
+      tokenColor = scheme.debug;
+    } else if (match.namedGroup('number') != null) {
+      tokenColor = scheme.number;
+    }
+    if (tokenColor != null) {
+      spans.add(
+        TerminalSemanticHighlight(
+          start: match.start,
+          end: match.end,
+          color: tokenColor,
+          bold: bold,
+        ),
+      );
+    }
+  }
+  return spans;
+}
 
 List<TextSpan>? _highlightSemanticTokens(
   String data, {

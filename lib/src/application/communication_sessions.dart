@@ -10,8 +10,204 @@ import '../../services/serial/serial_write_result.dart';
 import '../io/recording.dart';
 import 'communication_configuration_store.dart';
 import 'communication_runtime.dart';
+import 'quick_commands_store.dart';
 import 'session_history.dart';
 import 'session_layout.dart';
+
+/// 通信会话的数据视图模式。
+enum SessionViewMode { debug, terminal }
+
+/// 调试模式文本解码编码。
+enum SessionTextEncoding {
+  utf8('UTF-8'),
+  gbk('GBK'),
+  gb18030('GB18030'),
+  ascii('ASCII');
+
+  const SessionTextEncoding(this.label);
+  final String label;
+}
+
+/// 调试模式视图投影分包策略（非破坏性，不改变底层 RawPacket）。
+enum SessionFramingMode {
+  raw('原始块'),
+  timeout('超时断帧'),
+  newline('按换行断行');
+
+  const SessionFramingMode(this.label);
+  final String label;
+}
+
+/// 发送区自动附加校验算法。
+enum SessionSendChecksum {
+  none('无校验'),
+  crc16Modbus('CRC-16/Modbus'),
+  crc32('CRC-32'),
+  checksum8('Checksum8'),
+  xor8('XOR8');
+
+  const SessionSendChecksum(this.label);
+  final String label;
+}
+
+/// 快捷指令数据类型：T（ASCII 字符串）、H（十六进制）、F（文件数据源）。
+enum QuickCommandKind {
+  text('T', 'ASCII'),
+  hex('H', '十六进制'),
+  file('F', '文件');
+
+  const QuickCommandKind(this.code, this.label);
+  final String code;
+  final String label;
+}
+
+/// 快捷指令排序方式。
+enum QuickCommandSortMode { nameAsc, nameDesc, kind }
+
+/// 快捷指令条目（支持字符串、十六进制、文件数据源及批量发送配置）。
+class SessionQuickCommand {
+  const SessionQuickCommand({
+    required this.name,
+    required this.payload,
+    QuickCommandKind? kind,
+    bool hex = false,
+    this.appendCR = false,
+    this.appendLF = false,
+    this.checksum = SessionSendChecksum.none,
+    this.filePath,
+    this.protocolId,
+    this.enabled = false,
+    this.delayMs = 500,
+    this.repeatCount = 1,
+  }) : kind = kind ?? (hex ? QuickCommandKind.hex : QuickCommandKind.text);
+
+  final String name;
+  final String payload;
+  final QuickCommandKind kind;
+  final bool appendCR;
+  final bool appendLF;
+  final SessionSendChecksum checksum;
+
+  /// 文件数据源的本地文件路径（仅 `kind == QuickCommandKind.file` 时有效）。
+  final String? filePath;
+
+  /// 文件发送所选交互协议 ID（关联 `ProtocolLibrary` 中的交互协议）。
+  final String? protocolId;
+
+  /// 是否参与批量发送。
+  final bool enabled;
+
+  /// 批量发送时该条指令发送后的延迟（毫秒）。
+  final int delayMs;
+
+  /// 批量发送时该条指令的重复发送次数（至少为 1）。
+  final int repeatCount;
+
+  bool get hex => kind == QuickCommandKind.hex;
+  bool get isFile => kind == QuickCommandKind.file;
+
+  /// 展示名称：名称留空时按从上往下的固定序号（01、02...）作为默认名称。
+  String displayName(int index) {
+    final trimmed = name.trim();
+    if (trimmed.isNotEmpty) return trimmed;
+    return (index + 1).toString().padLeft(2, '0');
+  }
+
+  SessionQuickCommand copyWith({
+    String? name,
+    String? payload,
+    QuickCommandKind? kind,
+    bool? appendCR,
+    bool? appendLF,
+    SessionSendChecksum? checksum,
+    String? filePath,
+    String? protocolId,
+    bool? enabled,
+    int? delayMs,
+    int? repeatCount,
+  }) => SessionQuickCommand(
+    name: name ?? this.name,
+    payload: payload ?? this.payload,
+    kind: kind ?? this.kind,
+    appendCR: appendCR ?? this.appendCR,
+    appendLF: appendLF ?? this.appendLF,
+    checksum: checksum ?? this.checksum,
+    filePath: filePath ?? this.filePath,
+    protocolId: protocolId ?? this.protocolId,
+    enabled: enabled ?? this.enabled,
+    delayMs: delayMs ?? this.delayMs,
+    repeatCount: repeatCount ?? this.repeatCount,
+  );
+
+  Map<String, Object?> toJson() => {
+    'name': name,
+    'kind': kind.name,
+    'payload': payload,
+    'hex': hex,
+    'appendCR': appendCR,
+    'appendLF': appendLF,
+    'checksum': checksum.name,
+    if (filePath != null) 'filePath': filePath,
+    if (protocolId != null) 'protocolId': protocolId,
+    'enabled': enabled,
+    'delayMs': delayMs,
+    'repeatCount': repeatCount,
+  };
+
+  static SessionQuickCommand? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final name = raw['name'];
+    final payload = raw['payload'];
+    if (name is! String || payload is! String) return null;
+    final rawKind = raw['kind'];
+    final legacyHex = raw['hex'] is bool ? raw['hex'] as bool : false;
+    final kind = rawKind is String
+        ? QuickCommandKind.values.firstWhere(
+            (v) => v.name == rawKind,
+            orElse: () =>
+                legacyHex ? QuickCommandKind.hex : QuickCommandKind.text,
+          )
+        : (legacyHex ? QuickCommandKind.hex : QuickCommandKind.text);
+    final rawChecksum = raw['checksum'];
+    final checksum = rawChecksum is String
+        ? SessionSendChecksum.values.firstWhere(
+            (v) => v.name == rawChecksum,
+            orElse: () => SessionSendChecksum.none,
+          )
+        : SessionSendChecksum.none;
+    final rawDelay = raw['delayMs'];
+    final delayMs = rawDelay is num ? rawDelay.toInt().clamp(0, 3600000) : 500;
+    final rawRepeat = raw['repeatCount'];
+    final repeatCount = rawRepeat is num
+        ? rawRepeat.toInt().clamp(1, 999999)
+        : 1;
+    return SessionQuickCommand(
+      name: name,
+      payload: payload,
+      kind: kind,
+      appendCR: raw['appendCR'] is bool ? raw['appendCR'] as bool : false,
+      appendLF: raw['appendLF'] is bool ? raw['appendLF'] as bool : false,
+      checksum: checksum,
+      filePath: raw['filePath'] is String ? raw['filePath'] as String : null,
+      protocolId:
+          raw['protocolId'] is String ? raw['protocolId'] as String : null,
+      enabled: raw['enabled'] is bool ? raw['enabled'] as bool : false,
+      delayMs: delayMs,
+      repeatCount: repeatCount,
+    );
+  }
+}
+
+/// 终端模式 Enter 键发送的行尾序列。
+enum TerminalEnterSequence {
+  cr('\r', 'CR'),
+  lf('\n', 'LF'),
+  crlf('\r\n', 'CRLF');
+
+  const TerminalEnterSequence(this.sequence, this.label);
+  final String sequence;
+  final String label;
+}
 
 class SessionDisplay {
   SessionDisplay(DisplayConfig defaults)
@@ -23,16 +219,40 @@ class SessionDisplay {
       appendCR = defaults.appendCR,
       appendLF = defaults.appendLF,
       loopMs = defaults.loopInterval;
-  bool hex, wrap, follow, hideReceive, sendHex, appendCR, appendLF;
-  int loopMs;
+  static const int minFrameGapMs = 1;
+  static const int maxFrameGapMs = 10000;
+
+  // ===== 共享外观与左边距栏（双模式共用）=====
+  SessionViewMode mode = SessionViewMode.debug;
   double fontSize = 13;
   bool gutterPadding = true,
       lineNumbers = true,
-      directionMarks = true,
       timestamps = true,
       timestampMillis = false,
-      wideGutterPadding = false,
-      directionArrows = false;
+      wideGutterPadding = false;
+
+  // ===== 调试模式配置 =====
+  bool hex, wrap, follow, hideReceive, sendHex, appendCR, appendLF;
+  int loopMs;
+  bool directionMarks = true, directionArrows = false;
+  bool hexAscii = false;
+  SessionTextEncoding encoding = SessionTextEncoding.utf8;
+  SessionFramingMode framing = SessionFramingMode.raw;
+  int frameGapMs = 20;
+  bool sendBarCollapsed = false;
+  double sendBarHeight = 96;
+  SessionSendChecksum sendChecksum = SessionSendChecksum.none;
+
+  // ===== 终端模式配置 =====
+  bool terminalLocalEcho = false;
+  bool terminalImplicitCrOnLf = true;
+  TerminalEnterSequence terminalEnterSequence = TerminalEnterSequence.cr;
+  int? terminalFixedCols;
+  bool terminalBracketedPaste = false;
+  bool terminalSemanticHighlight = true;
+
+  // ===== 兼容保留：旧版每会话快捷指令（UI 已统一收口至工作区右侧边栏）=====
+  List<SessionQuickCommand> quickCommands = [];
 
   void restore(Map<String, dynamic> json) {
     bool flag(String key, bool fallback) =>
@@ -55,6 +275,68 @@ class SessionDisplay {
     timestampMillis = flag('timestampMillis', timestampMillis);
     wideGutterPadding = flag('wideGutterPadding', wideGutterPadding);
     directionArrows = flag('directionArrows', directionArrows);
+    if (json['mode'] case final String rawMode) {
+      mode = SessionViewMode.values.firstWhere(
+        (m) => m.name == rawMode,
+        orElse: () => mode,
+      );
+    }
+    hexAscii = flag('hexAscii', hexAscii);
+    if (json['encoding'] case final String rawEnc) {
+      encoding = SessionTextEncoding.values.firstWhere(
+        (e) => e.name == rawEnc,
+        orElse: () => encoding,
+      );
+    }
+    if (json['framing'] case final String rawFraming) {
+      framing = SessionFramingMode.values.firstWhere(
+        (f) => f.name == rawFraming,
+        orElse: () => framing,
+      );
+    }
+    if (json['frameGapMs'] case final int gap) {
+      frameGapMs = gap.clamp(minFrameGapMs, maxFrameGapMs);
+    }
+    sendBarCollapsed = flag('sendBarCollapsed', sendBarCollapsed);
+    if (json['sendBarHeight'] case final num height) {
+      sendBarHeight = height.toDouble().clamp(64, 360);
+    }
+    if (json['sendChecksum'] case final String rawChecksum) {
+      sendChecksum = SessionSendChecksum.values.firstWhere(
+        (c) => c.name == rawChecksum,
+        orElse: () => sendChecksum,
+      );
+    }
+    if (json['quickCommands'] case final List rawCommands) {
+      quickCommands = [
+        for (final item in rawCommands) ?SessionQuickCommand.fromJson(item),
+      ];
+    }
+    terminalLocalEcho = flag('terminalLocalEcho', terminalLocalEcho);
+    terminalImplicitCrOnLf = flag(
+      'terminalImplicitCrOnLf',
+      terminalImplicitCrOnLf,
+    );
+    if (json['terminalEnterSequence'] case final String rawEnter) {
+      terminalEnterSequence = TerminalEnterSequence.values.firstWhere(
+        (e) => e.name == rawEnter,
+        orElse: () => terminalEnterSequence,
+      );
+    }
+    if (json['terminalFixedCols'] case final int cols) {
+      terminalFixedCols = cols.clamp(40, 240);
+    } else if (json.containsKey('terminalFixedCols') &&
+        json['terminalFixedCols'] == null) {
+      terminalFixedCols = null;
+    }
+    terminalBracketedPaste = flag(
+      'terminalBracketedPaste',
+      terminalBracketedPaste,
+    );
+    terminalSemanticHighlight = flag(
+      'terminalSemanticHighlight',
+      terminalSemanticHighlight,
+    );
   }
 
   Map<String, Object?> toJson() => {
@@ -74,6 +356,21 @@ class SessionDisplay {
     'timestampMillis': timestampMillis,
     'wideGutterPadding': wideGutterPadding,
     'directionArrows': directionArrows,
+    'mode': mode.name,
+    'hexAscii': hexAscii,
+    'encoding': encoding.name,
+    'framing': framing.name,
+    'frameGapMs': frameGapMs,
+    'sendBarCollapsed': sendBarCollapsed,
+    'sendBarHeight': sendBarHeight,
+    'sendChecksum': sendChecksum.name,
+    'quickCommands': [for (final cmd in quickCommands) cmd.toJson()],
+    'terminalLocalEcho': terminalLocalEcho,
+    'terminalImplicitCrOnLf': terminalImplicitCrOnLf,
+    'terminalEnterSequence': terminalEnterSequence.name,
+    'terminalFixedCols': terminalFixedCols,
+    'terminalBracketedPaste': terminalBracketedPaste,
+    'terminalSemanticHighlight': terminalSemanticHighlight,
   };
 }
 
@@ -177,6 +474,28 @@ class OpenCommunicationSession extends ChangeNotifier {
       _latestSnapshot ??= List.unmodifiable(_latest);
 
   final _stopPacketObservers = <VoidCallback>{};
+  final _closeListeners = <VoidCallback>{};
+  final _attachments = <Type, Object>{};
+
+  /// 获取或按需创建绑定本会话生命周期的扩展状态（例如终端状态机），随会话关闭自动释放。
+  T attachResource<T extends Object>(
+    T Function() create, {
+    void Function(T resource)? onClose,
+  }) {
+    final existing = _attachments[T];
+    if (existing is T) return existing;
+    final created = create();
+    _attachments[T] = created;
+    if (onClose != null) {
+      _closeListeners.add(() => onClose(created));
+    }
+    return created;
+  }
+
+  T? findAttachment<T extends Object>() {
+    final existing = _attachments[T];
+    return existing is T ? existing : null;
+  }
 
   /// 观察本会话的新输入。关闭或暂停时撤销观察，避免在订阅内隐式积压。
   Stream<RawPacket> get packets => Stream.multi((controller) {
@@ -391,6 +710,11 @@ class OpenCommunicationSession extends ChangeNotifier {
     for (final stop in _stopPacketObservers.toList()) {
       stop();
     }
+    for (final cleanup in _closeListeners.toList()) {
+      cleanup();
+    }
+    _closeListeners.clear();
+    _attachments.clear();
     if (stopTasks) {
       runtime.discardLoop(id);
       final task = runtime.taskFor(id);
@@ -412,9 +736,12 @@ class CommunicationSessions extends ChangeNotifier {
     required this.runtime,
     required this.defaults,
     this.store,
+    QuickCommandsStore? quickCommandsStore,
     Future<Directory> Function()? historyRoot,
     this.historyMaxBytes = SessionHistory.defaultMaxBytes,
-  }) : _historyRoot = historyRoot ?? SessionHistoryDirectory.open {
+  }) : quickCommandsStore =
+           quickCommandsStore ?? (store != null ? FileQuickCommandsStore() : null),
+       _historyRoot = historyRoot ?? SessionHistoryDirectory.open {
     _detachReceiver = runtime.attachSessionWorkspace(
       _shutdown,
       onReceiveGap: _onReceiveGap,
@@ -427,6 +754,7 @@ class CommunicationSessions extends ChangeNotifier {
   final CommunicationRuntime runtime;
   final DisplayConfig Function() defaults;
   final CommunicationConfigurationStore? store;
+  final QuickCommandsStore? quickCommandsStore;
   final Future<Directory> Function() _historyRoot;
   final int historyMaxBytes;
   late final Future<void> ready;
@@ -439,10 +767,13 @@ class CommunicationSessions extends ChangeNotifier {
   final _display = <String, SessionDisplay>{};
   final _tagColors = <String, int>{};
   final _tagIcons = <String, String>{};
-  Timer? _draining, _persisting, _refreshing;
+  Timer? _draining, _persisting, _quickCommandsPersisting, _refreshing;
   bool _drainScheduledSoon = false;
   Set<OpenCommunicationSession> _dirty = {};
+  final _quickCommands = <SessionQuickCommand>[];
+  String? _activeSessionId;
   Future<void> _write = Future.value();
+  Future<void> _quickCommandsWrite = Future.value();
   bool _disposed = false, _ready = false, _syncing = false;
   bool get initialized => _ready;
   String? outputError;
@@ -531,9 +862,36 @@ class CommunicationSessions extends ChangeNotifier {
             }
           }
         }
+        if (json['quickCommands'] case final List rawQuickCommands) {
+          _quickCommands
+            ..clear()
+            ..addAll([
+              for (final item in rawQuickCommands)
+                ?SessionQuickCommand.fromJson(item),
+            ]);
+        }
       }
     } catch (error) {
       outputError = '会话布局读取失败：$error';
+    }
+    if (_disposed) return;
+    if (quickCommandsStore != null) {
+      try {
+        final stored = await quickCommandsStore!.load();
+        if (_disposed) return;
+        if (stored != null) {
+          _quickCommands
+            ..clear()
+            ..addAll(stored);
+        } else if (_quickCommands.isNotEmpty) {
+          // 首次迁移旧布局中的快捷指令到独立配置文件。
+          await quickCommandsStore!.save(List.unmodifiable(_quickCommands));
+        }
+      } catch (error) {
+        if (!_disposed) {
+          outputError = '快捷指令配置读取失败：$error';
+        }
+      }
     }
     if (_disposed) return;
     _ready = true;
@@ -701,10 +1059,89 @@ class CommunicationSessions extends ChangeNotifier {
     _changed();
   }
 
+  /// 工作区级快捷指令列表（跨会话共享并随布局持久化）。
+  List<SessionQuickCommand> get quickCommands =>
+      List.unmodifiable(_quickCommands);
+
+  /// 当前激活的已打开通信会话（优先返回最近激活的标签，否则取首个非空会话组）。
+  OpenCommunicationSession? get activeSession {
+    final preferred = _activeSessionId;
+    if (preferred != null && _opened.containsKey(preferred)) {
+      return _opened[preferred];
+    }
+    for (final group in layout.groups) {
+      final id = group.active;
+      if (id != null && _opened.containsKey(id)) return _opened[id];
+    }
+    return null;
+  }
+
+  void addQuickCommand(SessionQuickCommand command) {
+    _quickCommands.add(command);
+    _quickCommandsChanged();
+  }
+
+  void updateQuickCommand(int index, SessionQuickCommand command) {
+    if (index < 0 || index >= _quickCommands.length) return;
+    _quickCommands[index] = command;
+    _quickCommandsChanged();
+  }
+
+  void removeQuickCommand(int index) {
+    if (index < 0 || index >= _quickCommands.length) return;
+    _quickCommands.removeAt(index);
+    _quickCommandsChanged();
+  }
+
+  void clearQuickCommands() {
+    if (_quickCommands.isEmpty) return;
+    _quickCommands.clear();
+    _quickCommandsChanged();
+  }
+
+  void sortQuickCommands(QuickCommandSortMode mode) {
+    if (_quickCommands.length < 2) return;
+    _quickCommands.sort((a, b) => switch (mode) {
+      QuickCommandSortMode.nameAsc =>
+        a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+      QuickCommandSortMode.nameDesc =>
+        b.name.toLowerCase().compareTo(a.name.toLowerCase()),
+      QuickCommandSortMode.kind => () {
+        final byKind = a.kind.index.compareTo(b.kind.index);
+        if (byKind != 0) return byKind;
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      }(),
+    });
+    _quickCommandsChanged();
+  }
+
+  void replaceQuickCommands(List<SessionQuickCommand> commands) {
+    _quickCommands
+      ..clear()
+      ..addAll(commands);
+    _quickCommandsChanged();
+  }
+
+  void appendQuickCommands(List<SessionQuickCommand> commands) {
+    if (commands.isEmpty) return;
+    _quickCommands.addAll(commands);
+    _quickCommandsChanged();
+  }
+
+  Future<void> saveQuickCommandsNow() async {
+    if (quickCommandsStore == null || _disposed) return;
+    _quickCommandsPersisting?.cancel();
+    _quickCommandsPersisting = null;
+    _writeQuickCommands();
+    await _quickCommandsWrite;
+  }
+
   void activate(SessionGroup group, String id) {
-    if (!group.tabs.contains(id) || group.active == id) return;
+    if (!group.tabs.contains(id)) return;
+    final changed = group.active != id || _activeSessionId != id;
     group.active = id;
-    _changed();
+    _activeSessionId = id;
+    if (changed) _changed();
   }
 
   Future<void> connect(String id, SessionGroup group) async {
@@ -803,12 +1240,26 @@ class CommunicationSessions extends ChangeNotifier {
     if (!_disposed && !_syncing) notifyListeners();
   }
 
+  void _quickCommandsChanged() {
+    _saveQuickCommands();
+    if (!_disposed && !_syncing) notifyListeners();
+  }
+
   void _save() {
     if (store == null || !_ready || _disposed) return;
     _persisting?.cancel();
     _persisting = Timer(const Duration(milliseconds: 350), () {
       _persisting = null;
       _writeLayout();
+    });
+  }
+
+  void _saveQuickCommands() {
+    if (quickCommandsStore == null || !_ready || _disposed) return;
+    _quickCommandsPersisting?.cancel();
+    _quickCommandsPersisting = Timer(const Duration(milliseconds: 250), () {
+      _quickCommandsPersisting = null;
+      _writeQuickCommands();
     });
   }
 
@@ -828,12 +1279,28 @@ class CommunicationSessions extends ChangeNotifier {
     });
   }
 
+  void _writeQuickCommands() {
+    if (quickCommandsStore == null) return;
+    final snapshot = List<SessionQuickCommand>.unmodifiable(_quickCommands);
+    _quickCommandsWrite = _quickCommandsWrite
+        .then((_) => quickCommandsStore!.save(snapshot))
+        .catchError((Object error) {
+          if (_disposed) return;
+          outputError = '快捷指令配置保存失败：$error';
+          notifyListeners();
+        });
+  }
+
   Future<void> flushLayout() async {
     if (_persisting?.isActive == true) {
       _persisting!.cancel();
       _writeLayout();
     }
-    await _write;
+    if (_quickCommandsPersisting?.isActive == true) {
+      _quickCommandsPersisting!.cancel();
+      _writeQuickCommands();
+    }
+    await Future.wait([_write, _quickCommandsWrite]);
   }
 
   Future<void> _shutdown() async {

@@ -1,0 +1,241 @@
+import 'package:clovecom/models/serial_port_model.dart';
+import 'package:clovecom/src/application/communication_runtime.dart';
+import 'package:clovecom/src/application/communication_sessions.dart';
+import 'package:clovecom/src/application/communication_transport.dart';
+import 'package:clovecom/widgets/session/session_context_menu.dart';
+import 'package:clovecom/widgets/session/session_pane_shell.dart';
+import 'package:clovecom/widgets/session/session_search_bar.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../support/communication_transports.dart' show add, RecordingTransport;
+
+void main() {
+  testWidgets('SessionPaneShell 渲染精简工具栏并统一处理双模式快捷键与滚轮缩放', (
+    tester,
+  ) async {
+    final transport = RecordingTransport()..finish();
+    final runtime = CommunicationRuntime(
+      transportFactory: (_) async => transport,
+    );
+    add(runtime, 's1');
+    final sessions = CommunicationSessions(
+      runtime: runtime,
+      defaults: DisplayConfig.new,
+    );
+    await sessions.ready;
+    await sessions.connect('s1', sessions.layout.groups.first);
+    final session = sessions['s1']!;
+    addTearDown(() async {
+      sessions.dispose();
+      await runtime.dispose();
+    });
+
+    var saveCount = 0;
+    var searchToggled = 0;
+    final focusNode = FocusNode();
+    addTearDown(focusNode.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SessionPaneShell(
+            session: session,
+            connection: runtime.connection('s1'),
+            saveDisplay: () => saveCount++,
+            bodyBuilder:
+                (context, commands, buildFileTransferMenu, onZoom, _) {
+              return ListenableBuilder(
+                listenable: commands,
+                builder: (context, _) {
+                  searchToggled = commands.searchTrigger;
+                  return Focus(
+                    focusNode: focusNode,
+                    autofocus: true,
+                    child: SizedBox.expand(
+                      child: Center(
+                        child: Text(
+                          'mode=${session.display.mode.name},size=${session.display.fontSize.round()}',
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // 精简工具栏仅含连接按钮、模式切换、统计文本，不含暂停/回到最新/告警文本
+    expect(find.byKey(const ValueKey('session-toolbar-s1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('session-link-s1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('session-statistics-s1')), findsOneWidget);
+    expect(find.text('已暂停'), findsNothing);
+    expect(find.text('回到最新'), findsNothing);
+
+    // 接收字节并触发统计刷新
+    transport.input.add(TransportInput(Uint8List.fromList([0x41, 0x42, 0x43])));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.textContaining('RX 3 B'), findsOneWidget);
+
+    // Ctrl+Shift+M 切换模式
+    focusNode.requestFocus();
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    expect(session.display.mode, SessionViewMode.terminal);
+    expect(saveCount, 1);
+
+    // Ctrl+Shift+F 触发查找通道
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    expect(searchToggled, 1);
+
+    // Ctrl+= 放大字号、Ctrl+0 重置字号
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    expect(session.display.fontSize, 14.0);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit0);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    expect(session.display.fontSize, 13.0);
+
+    // Ctrl+滚轮缩放
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    tester.binding.handlePointerEvent(
+      PointerScrollEvent(
+        position: tester.getCenter(find.byType(SessionPaneShell)),
+        scrollDelta: const Offset(0, -120),
+      ),
+    );
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    expect(session.display.fontSize, 14.0);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('buildSessionContextMenu 统一分组且不含固件升级入口', (tester) async {
+    final transport = RecordingTransport()..finish();
+    final runtime = CommunicationRuntime(
+      transportFactory: (_) async => transport,
+    );
+    add(runtime, 's2');
+    final sessions = CommunicationSessions(
+      runtime: runtime,
+      defaults: DisplayConfig.new,
+    );
+    await sessions.ready;
+    await sessions.connect('s2', sessions.layout.groups.first);
+    final session = sessions['s2']!;
+    addTearDown(() async {
+      sessions.dispose();
+      await runtime.dispose();
+    });
+
+    final menuController = MenuController();
+    var zoomDelta = 0.0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MenuAnchor(
+            controller: menuController,
+            menuChildren: buildSessionContextMenu(
+              session: session,
+              clipboardAndSearchItems: [sessionMenuCommand('复制', () {})],
+              modeSpecificItems: [sessionMenuCommand('模式项', () {})],
+              includeDirectionMarks: true,
+              onMutateGutter: (fn) => fn(),
+              onZoomDelta: (d) => zoomDelta = d,
+              fileTransferItems: [sessionMenuCommand('发送文件', () {})],
+              terminalExportItems: [sessionMenuCommand('导出终端纯文本 (.txt)', () {})],
+              onExportRawHistory: (_) {},
+              clearItems: [sessionMenuCommand('清空会话历史', () {})],
+              onRecoverHistory: () {},
+              layoutMenu: [sessionMenuCommand('合并会话组', () {})],
+            ),
+            child: const SizedBox(width: 200, height: 200),
+          ),
+        ),
+      ),
+    );
+    menuController.open();
+    await tester.pumpAndSettle();
+
+    expect(find.text('复制'), findsOneWidget);
+    expect(find.text('模式项'), findsOneWidget);
+    expect(find.text('左边距栏'), findsOneWidget);
+    expect(find.text('字号缩放'), findsOneWidget);
+    expect(find.text('文件传输'), findsOneWidget);
+    expect(find.text('导出'), findsOneWidget);
+    expect(find.text('清空会话历史'), findsOneWidget);
+    expect(find.text('会话组布局'), findsOneWidget);
+    expect(find.text('固件升级'), findsNothing);
+
+    await tester.tap(find.text('字号缩放'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('放大字号'));
+    await tester.pumpAndSettle();
+    expect(zoomDelta, 1.0);
+  });
+
+  testWidgets('SessionSearchBar 响应输入、导航与关闭回调', (tester) async {
+    final controller = TextEditingController();
+    final focusNode = FocusNode();
+    addTearDown(() {
+      controller.dispose();
+      focusNode.dispose();
+    });
+    var changed = '';
+    var prev = 0;
+    var next = 0;
+    var closed = 0;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SessionSearchBar(
+            controller: controller,
+            focusNode: focusNode,
+            hintText: '查找...',
+            counterText: '1/3',
+            onChanged: (v) => changed = v,
+            onSubmitted: (_) => next++,
+            onPrevious: () => prev++,
+            onNext: () => next++,
+            onClose: () => closed++,
+          ),
+        ),
+      ),
+    );
+
+    await tester.enterText(find.byType(TextField), 'AT+OK');
+    expect(changed, 'AT+OK');
+    expect(find.text('1/3'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('上一处'));
+    await tester.tap(find.byTooltip('下一处'));
+    await tester.tap(find.byTooltip('关闭查找'));
+    expect(prev, 1);
+    expect(next, 1);
+    expect(closed, 1);
+  });
+}

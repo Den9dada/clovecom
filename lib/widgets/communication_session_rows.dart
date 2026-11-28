@@ -3,9 +3,13 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../src/application/communication_sessions.dart';
 import '../src/application/session_history.dart';
+import '../src/platform/windows_text_encoding.dart';
+import 'communication_session_framing.dart';
 
 const _bytesPerRow = 1024;
+const _hexAsciiBytesPerRow = 16;
 const _maxCachedSendBytes = 16 * _bytesPerRow;
 const _hexDigits = '0123456789ABCDEF';
 final _hexTriplets = Uint32List.fromList([
@@ -40,13 +44,18 @@ class SessionTimestampLabel {
 /// 记录窗口的惰性行索引。只为可见行及 Flutter 预建行生成格式化文本。
 class SessionDisplayRows {
   List<SessionRecord>? _records;
-  bool _hideReceive = false, _liveTail = false;
+  bool _hideReceive = false, _liveTail = false, _hexAscii = false;
+  int _hexAsciiStride = _hexAsciiBytesPerRow;
+  SessionFramingMode _framing = SessionFramingMode.raw;
+  int _frameGapMs = 20;
   List<SessionRecord> _visible = const [];
   ListQueue<int>? _rowEnds;
   int _rowsBeforeWindow = 0;
   int _nearRecord = -1, _nearStart = 0, _nearEnd = 0;
   final _cache = <(int, int), SessionDisplayRow>{};
   (int, int)? _cachedSequences;
+
+  int get _rowByteStride => _hexAscii ? _hexAsciiStride : _bytesPerRow;
 
   final _longHexKeys = Uint64List(32);
   final _longHex = List<({Uint8List bytes, int start, String text})?>.filled(
@@ -55,32 +64,47 @@ class SessionDisplayRows {
   );
   List<int>? _lastSentPayload;
   String? _lastSentHex, _lastSentText;
+  SessionTextEncoding? _lastSentEncoding;
   Map<(int, bool), String>? _lastSentSplitText;
 
   int get length => (_rowEnds?.last ?? _visible.length) - _rowsBeforeWindow;
   bool get hasSplitRecords => _rowEnds != null;
 
-  String textFor(SessionDisplayRow row, {required bool hex}) {
+  String textFor(
+    SessionDisplayRow row, {
+    required bool hex,
+    bool hexAscii = false,
+    SessionTextEncoding encoding = SessionTextEncoding.utf8,
+  }) {
+    if (hexAscii) {
+      return row.text(
+        hex: false,
+        hexAscii: true,
+        hexAsciiStride: _hexAsciiStride,
+        encoding: encoding,
+      );
+    }
     final record = row.record;
     final packet = record.packet;
     if (packet == null ||
         packet.peer != null ||
         record.notice != null ||
         record.textPrefix.isNotEmpty) {
-      return row.text(hex: hex);
+      return row.text(hex: hex, encoding: encoding);
     }
     final bytes = packet.bytes;
-    if (!record.sent) return _formatRow(row, bytes, hex);
+    if (!record.sent) return _formatRow(row, bytes, hex, encoding);
     if (bytes.length > _maxCachedSendBytes ||
         (row.start != 0 &&
             (row.start < 0 ||
                 row.start >= bytes.length ||
                 row.start % _bytesPerRow != 0))) {
-      return row.text(hex: hex);
+      return row.text(hex: hex, encoding: encoding);
     }
     // 原生循环回执可共享同一不可变负载，行号、时间戳仍由各行独立处理。
-    if (!identical(_lastSentPayload, bytes)) {
+    if (!identical(_lastSentPayload, bytes) || _lastSentEncoding != encoding) {
       _lastSentPayload = bytes;
+      _lastSentEncoding = encoding;
       _lastSentHex = _lastSentText = null;
       _lastSentSplitText = null;
     }
@@ -88,14 +112,19 @@ class SessionDisplayRows {
       return (_lastSentSplitText ??= {}).putIfAbsent((
         row.start,
         hex,
-      ), () => _formatRow(row, bytes, hex));
+      ), () => _formatRow(row, bytes, hex, encoding));
     }
     return hex
-        ? _lastSentHex ??= row.text(hex: true)
-        : _lastSentText ??= row.text(hex: false);
+        ? _lastSentHex ??= row.text(hex: true, encoding: encoding)
+        : _lastSentText ??= row.text(hex: false, encoding: encoding);
   }
 
-  String _formatRow(SessionDisplayRow row, List<int> bytes, bool hex) {
+  String _formatRow(
+    SessionDisplayRow row,
+    List<int> bytes,
+    bool hex,
+    SessionTextEncoding encoding,
+  ) {
     const native = !bool.fromEnvironment('dart.library.js_interop');
     final start = row.start;
     final end = math.min(start + _bytesPerRow, bytes.length);
@@ -105,7 +134,7 @@ class SessionDisplayRows {
         bytes.length > _maxCachedSendBytes ||
         start < 0 ||
         end - start < 192) {
-      return row.text(hex: hex);
+      return row.text(hex: hex, encoding: encoding);
     }
     return row._hex ??= _cachedHex(bytes, start, end, row);
   }
@@ -164,8 +193,17 @@ class SessionDisplayRows {
     List<SessionRecord> records, {
     required bool hideReceive,
     bool liveTail = false,
+    SessionFramingMode framing = SessionFramingMode.raw,
+    int frameGapMs = 20,
+    bool hexAscii = false,
+    int hexAsciiStride = _hexAsciiBytesPerRow,
   }) {
-    final filterChanged = hideReceive != _hideReceive;
+    final framingChanged =
+        framing != _framing ||
+        frameGapMs != _frameGapMs ||
+        hexAscii != _hexAscii ||
+        hexAsciiStride != _hexAsciiStride;
+    final filterChanged = hideReceive != _hideReceive || framingChanged;
     final previousLiveTail = _liveTail;
     _liveTail = liveTail;
     if (identical(_records, records) && !filterChanged) return false;
@@ -175,6 +213,7 @@ class SessionDisplayRows {
     if (liveTail &&
         previousLiveTail &&
         !filterChanged &&
+        framing == SessionFramingMode.raw &&
         previous != null &&
         previous.isNotEmpty &&
         records.isNotEmpty) {
@@ -191,11 +230,22 @@ class SessionDisplayRows {
         firstUnindexed = overlapEnd + 1;
       }
     }
-    final visible = hideReceive
+    final filtered = hideReceive
         ? _filterReceive(records, firstUnindexed)
         : records;
+    final visible = framing == SessionFramingMode.raw
+        ? filtered
+        : projectSessionRecords(
+            filtered,
+            mode: framing,
+            frameGapMs: frameGapMs,
+          );
     _records = records;
     _hideReceive = hideReceive;
+    _framing = framing;
+    _frameGapMs = frameGapMs;
+    _hexAscii = hexAscii;
+    _hexAsciiStride = hexAsciiStride;
     if (records.isEmpty) {
       _longHexKeys.fillRange(0, _longHexKeys.length, 0);
       _longHex.fillRange(0, _longHex.length, null);
@@ -203,14 +253,15 @@ class SessionDisplayRows {
       _lastSentHex = _lastSentText = null;
       _lastSentSplitText = null;
     }
-    if (hideReceive) {
+    if (hideReceive || framing != SessionFramingMode.raw) {
       if (!filterChanged && identical(_visible, visible)) return false;
       firstUnindexed = 0;
+      expired = 0;
     }
     _visible = visible;
     _indexRows(visible, firstUnindexed, expired);
 
-    if (filterChanged || visible.isEmpty) {
+    if (filterChanged || framing != SessionFramingMode.raw || visible.isEmpty) {
       _cache.clear();
       _cachedSequences = null;
     } else if (_cachedSequences case (final firstCached, final lastCached)) {
@@ -266,9 +317,10 @@ class SessionDisplayRows {
       }
       end = ends.last;
     }
+    final stride = _rowByteStride;
     for (var index = firstUnindexed; index < records.length; index++) {
       final bytes = records[index].packet?.bytes.length ?? 0;
-      if (bytes > _bytesPerRow) {
+      if (bytes > stride) {
         if (ends == null) {
           ends = ListQueue<int>(records.length);
           // 第一条长记录之前，每条记录都正好占一行。
@@ -276,7 +328,7 @@ class SessionDisplayRows {
             ends.addLast(previous + 1);
           }
         }
-        end += (bytes + _bytesPerRow - 1) ~/ _bytesPerRow;
+        end += (bytes + stride - 1) ~/ stride;
       } else {
         end++;
       }
@@ -327,7 +379,7 @@ class SessionDisplayRows {
     if (record == _visible.length || _visible[record].sequence != id.$1) {
       return null;
     }
-    final row = _firstRow(record) + id.$2 ~/ _bytesPerRow;
+    final row = _firstRow(record) + id.$2 ~/ _rowByteStride;
     return row < _endRow(record) ? row : null;
   }
 
@@ -338,7 +390,7 @@ class SessionDisplayRows {
     if (_visible[record].sequence != id.$1) return first;
     return math.min(
       _endRow(record),
-      first + (id.$2 + _bytesPerRow - 1) ~/ _bytesPerRow,
+      first + (id.$2 + _rowByteStride - 1) ~/ _rowByteStride,
     );
   }
 
@@ -385,7 +437,7 @@ class SessionDisplayRows {
       rowStart = _nearStart;
     }
     final record = _visible[recordIndex];
-    final start = (index - rowStart) * _bytesPerRow;
+    final start = (index - rowStart) * _rowByteStride;
     final id = (record.sequence, start);
     final cached = _cache.remove(id);
     final row = cached != null && identical(cached.record, record)
@@ -408,14 +460,102 @@ class SessionDisplayRow {
   final SessionRecord record;
   final int start;
   (int, int) get id => (record.sequence, start);
-  String? _hex, _utf8;
+  String? _hex, _hexAscii, _decodedText;
+  int _hexAsciiCachedStride = 0;
+  SessionTextEncoding? _decodedEncoding;
 
-  String text({required bool hex}) {
+  String text({
+    required bool hex,
+    bool hexAscii = false,
+    int hexAsciiStride = _hexAsciiBytesPerRow,
+    SessionTextEncoding encoding = SessionTextEncoding.utf8,
+  }) {
     if (record.notice case final notice?) return notice;
-    return hex ? _hex ??= _format(true) : _utf8 ??= _format(false);
+    if (hexAscii) {
+      if (_hexAscii == null || _hexAsciiCachedStride != hexAsciiStride) {
+        _hexAsciiCachedStride = hexAsciiStride;
+        _hexAscii = _formatHexAsciiRow(stride: hexAsciiStride);
+      }
+      return _hexAscii!;
+    }
+    if (hex) return _hex ??= _format(true, encoding);
+    if (_decodedEncoding != encoding) {
+      _decodedEncoding = encoding;
+      _decodedText = _format(false, encoding);
+    }
+    return _decodedText!;
   }
 
-  String _format(bool hex) {
+  /// 返回按 `stride`（16 或 8 字节/行）结构化分段，供 UI 按固定列宽像素级对齐及字节联动选区。
+  ({
+    String offset,
+    String hexPart,
+    String asciiPart,
+    int byteCount,
+    int stride,
+    String? peer,
+  })
+  hexAsciiParts({int stride = _hexAsciiBytesPerRow}) {
+    final packet = record.packet;
+    if (packet == null) {
+      return (
+        offset: '',
+        hexPart: '',
+        asciiPart: '',
+        byteCount: 0,
+        stride: stride,
+        peer: null,
+      );
+    }
+    final bytes = packet.bytes;
+    final end = math.min(start + stride, bytes.length);
+    final byteCount = math.max(0, end - start);
+    final half = stride >= 8 ? stride ~/ 2 : -1;
+    final offset = start.toRadixString(16).padLeft(4, '0').toUpperCase();
+    final hexSb = StringBuffer();
+    for (var i = 0; i < stride; i++) {
+      if (half > 0 && i == half) hexSb.write(' ');
+      final idx = start + i;
+      if (idx < end) {
+        final b = bytes[idx] & 0xFF;
+        hexSb
+          ..write(_hexDigits[b >> 4])
+          ..write(_hexDigits[b & 0x0F]);
+        if (i + 1 < stride) hexSb.write(' ');
+      } else {
+        hexSb.write(i + 1 < stride ? '   ' : '  ');
+      }
+    }
+    final asciiSb = StringBuffer('|');
+    for (var i = 0; i < stride; i++) {
+      final idx = start + i;
+      if (idx < end) {
+        final b = bytes[idx] & 0xFF;
+        asciiSb.write(b >= 0x20 && b <= 0x7E ? String.fromCharCode(b) : '.');
+      } else {
+        asciiSb.write(' ');
+      }
+    }
+    asciiSb.write('|');
+    return (
+      offset: offset,
+      hexPart: hexSb.toString(),
+      asciiPart: asciiSb.toString(),
+      byteCount: byteCount,
+      stride: stride,
+      peer: start == 0 ? packet.peer : null,
+    );
+  }
+
+  /// 固定等高 Hex + ASCII 并排对照格式。
+  String _formatHexAsciiRow({int stride = _hexAsciiBytesPerRow}) {
+    final parts = hexAsciiParts(stride: stride);
+    if (parts.offset.isEmpty) return '';
+    final line = '${parts.offset}  ${parts.hexPart}   ${parts.asciiPart}';
+    return parts.peer == null ? line : '${parts.peer} $line';
+  }
+
+  String _format(bool hex, SessionTextEncoding encoding) {
     final packet = record.packet;
     if (packet == null) return '';
     final bytes = packet.bytes;
@@ -423,7 +563,7 @@ class SessionDisplayRow {
     final String content;
     if (hex) {
       content = _formatHex(bytes, end);
-    } else {
+    } else if (encoding == SessionTextEncoding.utf8) {
       final prefixStart = incompleteSessionUtf8Start(bytes, 0, start);
       final prefix = start == 0
           ? record.textPrefix
@@ -445,6 +585,13 @@ class SessionDisplayRow {
             : input.length;
         content = decoder.convert(input, 0, textEnd);
       }
+    } else {
+      content = decodeSessionBytes(
+        bytes,
+        encoding: encoding,
+        start: start,
+        end: end,
+      );
     }
     final peer = start == 0 ? packet.peer : null;
     return peer == null ? content : '$peer $content';

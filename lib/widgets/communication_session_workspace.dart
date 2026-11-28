@@ -1,9 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'communication_session_list.dart';
 import 'session_tag_picker.dart';
+import 'workspace_right_sidebar.dart';
 import '../ui/widgets/ds_toast.dart';
 
+import '../services/protocol_library.dart';
 import '../src/application/communication_runtime.dart';
 import '../src/application/communication_sessions.dart';
 import '../src/application/session_layout.dart';
@@ -21,10 +22,12 @@ class CommunicationSessionWorkspace extends StatefulWidget {
     super.key,
     required this.sessions,
     required this.content,
+    this.protocolLibrary,
   });
 
   final CommunicationSessions sessions;
   final SessionContentBuilder content;
+  final ProtocolLibrary? protocolLibrary;
 
   @override
   State<CommunicationSessionWorkspace> createState() =>
@@ -33,10 +36,12 @@ class CommunicationSessionWorkspace extends StatefulWidget {
 
 class _CommunicationSessionWorkspaceState
     extends State<CommunicationSessionWorkspace> {
-  static const _minListWidth = 150.0;
-  static const _maxListWidth = 380.0;
+  static const _minListWidth = 170.0;
+  static const _maxListWidth = 480.0;
+  static const _minPaneWidth = 360.0;
+  static const _minPaneHeight = 180.0;
   bool _listExpanded = true;
-  double _listWidth = 224;
+  double _listWidth = 248;
   final _selectedSessionId = ValueNotifier<String?>(null);
 
   @override
@@ -58,7 +63,9 @@ class _CommunicationSessionWorkspaceState
   );
 
   Widget _buildWorkspace(BuildContext context, BoxConstraints constraints) {
-    final maxWidth = (constraints.maxWidth * 0.38).clamp(
+    final maxByRatio = constraints.maxWidth * 0.38;
+    final maxByPane = constraints.maxWidth - _minPaneWidth - 6;
+    final maxWidth = (maxByRatio < maxByPane ? maxByRatio : maxByPane).clamp(
       _minListWidth,
       _maxListWidth,
     );
@@ -95,11 +102,12 @@ class _CommunicationSessionWorkspaceState
             width: listWidth,
             child: ValueListenableBuilder<String?>(
               valueListenable: _selectedSessionId,
-              builder: (context, selectedId, _) => CommunicationSessionList(
+              builder: (context, selectedId, _) => WorkspaceRightSidebar(
                 sessions: sessions,
+                protocolLibrary: widget.protocolLibrary,
                 onCollapse: _toggleList,
-                selectedId: selectedId,
-                onSelect: (id) => _selectedSessionId.value = id,
+                selectedSessionId: selectedId,
+                onSelectSession: (id) => _selectedSessionId.value = id,
               ),
             ),
           ),
@@ -131,7 +139,12 @@ class _CommunicationSessionWorkspaceState
             : constraints.maxHeight;
         final handle = size < 12 ? 0.0 : 6.0;
         final extent = size - handle;
-        final minFraction = extent > 0 ? (90 / extent).clamp(0.1, 0.45) : 0.45;
+        final minPaneExtent = split.horizontal
+            ? _minPaneWidth
+            : _minPaneHeight;
+        final minFraction = extent > 0
+            ? (minPaneExtent / extent).clamp(0.1, 0.5)
+            : 0.5;
         final ratio = split.ratio.clamp(minFraction, 1 - minFraction);
         final colors = Theme.of(context).colorScheme;
         return Flex(

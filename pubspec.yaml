@@ -103,6 +103,12 @@ flutter:
           weight: 600
         - asset: assets/fonts/MiSans/MiSans-Bold.ttf
           weight: 700
+    - family: MapleMonoCN
+      fonts:
+        - asset: assets/fonts/MapleMono/MapleMono-CN-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/MapleMono/MapleMono-CN-Bold.ttf
+          weight: 700
 
   assets:
     - assets/protocols/

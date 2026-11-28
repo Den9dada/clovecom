@@ -1,6 +1,80 @@
 # Changelog
 
+## 2026-11-28
+
+### refactor: 会话区双模式架构统一、libghostty 集成加固与对称控制器重构
+
+- **共享会话壳层与交互统一（#01）**：新增 `lib/widgets/session/session_pane_shell.dart`、`session_toolbar.dart`、`session_context_menu.dart`、`session_search_bar.dart`。顶部 32px 工具栏精简为「连接/断开 + 调试|终端 + RX/TX 字节与实时速率」；调试模式暂停/回到最新统一为右下角悬浮胶囊，历史/溢出异常改走 `DsToast`；双模式右键菜单统一分区骨架与桌面紧凑行高（30px），任意位置可配置左边距栏、字号缩放、串口文件传输与导出；彻底移除会话内固件升级入口并删除 `lib/views/serial_port/session_firmware_upgrade.dart`；统一 `Ctrl+Shift+M/F`、`Ctrl+±0` 与 `Ctrl+滚轮` 缩放，修复窄分屏下发送栏横向溢出。
+- **双模式配置收束与共享左边距栏渲染内核（#02）**：新增 `lib/widgets/session/session_gutter_kernel.dart`（`SessionGutterConfig`、`formatSessionTimestamp`、`SessionGutterMetrics` 与 256 项 LRU `SessionGutterParagraphCache`），双模式共用并消除终端模式每帧新建销毁大量 `ui.Paragraph`；`SessionDisplay` 按共享/调试/终端语义分组并保持 JSON 100% 兼容；移除发送栏旧版每会话快捷指令弹窗；终端菜单开放 `Enter 行尾（CR / LF / CRLF）` 并接入按键发送链。
+- **`TerminalEngine` 纯 Dart seam 与原生资源生命周期加固（#03）**：新增 `lib/src/terminal/terminal_engine.dart` 与 `ghostty_native_bundle.dart`，隔离 C ABI 枚举，改为先校验动态库再顺序分配原生句柄/缓冲区并在异常时精确回滚释放（附 `Finalizer` 安全网）；`TerminalSessionView` 新增引擎初始化失败降级界面与一键切回调试模式。
+- **收束 `TerminalSessionController` interface（#04）**：收拢键鼠编码、选区手势与按 `scheme.id` 去重的 `syncColorScheme`，删除僵尸方法 `searchViewport` / `encodeText`；`TerminalSessionView` 与 `RenderTerminalBox` 彻底移除 `ghostty_vt.g.dart` 直接依赖与重复配色同步。
+- **下沉对称的 `DebugSessionController`（#05）**：新增 `lib/src/application/debug_session_controller.dart` 挂接 `session.attachResource`，封装暂停积压状态机与跨 16MB 磁盘异步搜索调度器，双模式来回切换保留调试现场。
+- **`libghostty-vt` 热路径 FFI 优化与终端交互缺陷修复（#06）**：消除 `_readCurrentRow` 重复的 `CONTENT_TAG` FFI 查询，为 `_syncRowSelections` 增加选区门控避免常规流式输出每帧空扫整屏；补齐终端 `Ctrl+C` 有选区复制/无选区发 `0x03` 二义性，修复自动滚屏选区 `ro.contentLeft` 列偏移 Bug。
+- **测试覆盖**：新增 `test/widgets/session_pane_shell_test.dart`、`test/widgets/session_gutter_kernel_test.dart`、`test/src/application/debug_session_controller_test.dart`、`test/terminal/terminal_session_controller_test.dart`，更新并全部通过 9 个会话/终端测试文件共 52 项测试。
+
+### feat: 调试模式超时断帧支持自定义超时时间
+
+- 在 `lib/src/application/communication_sessions.dart` 将 `SessionDisplay.frameGapMs` 允许范围扩展为 `1 ~ 10000 ms`（`minFrameGapMs` / `maxFrameGapMs`）。
+- 在 `lib/widgets/communication_session_data_view.dart` 右键菜单「分包方式」子菜单中新增「自定义超时时间...」弹窗，确认后立即切换至超时断帧模式、实时重新分包并持久化保存。
+
+### feat: 快捷指令栏底部新增多接口选择器，未选择接口时禁止发送
+
+- 在 `lib/widgets/quick_command_panel.dart` 底部「启动批量发送」左侧新增接口多选下拉按钮（常规显示 `接口 N` 已选数量，点击弹出带复选框的可用已连接接口列表，支持单选/多选及全选）。
+- 快捷指令单条发送与批量发送均面向已选中的可用接口集合执行；当未选择任何可用接口时，发送按钮与「启动批量发送」按钮自动置灰禁用并拦截发送。
+- 更新 `test/widgets/workspace_right_sidebar_test.dart` 覆盖未选接口禁发、弹出勾选可用接口及计数更新行为。
+
+### feat: 快捷指令名称融入发送按钮、支持各列宽度拉伸并消除点击选中卡顿
+
+- 重构 `lib/widgets/quick_command_panel.dart` 表格列结构：原「名称」列改为「类型」列（仅显示 `T/H/F` 微标）；将名称融入右侧「发送」按钮文本（名称留空时显示发送图标，不再显示序号），按钮宽度随列宽自适应并始终略小于列宽。
+- 为表头「类型 / 延迟 / 重复 / 发送」分隔线新增可拖拽拉伸手柄（`SystemMouseCursors.resizeColumn`），采用相邻列联动与级联借位算法（向右拉时优先压缩紧邻右侧列并依次向右借位，向左拉时优先压缩紧邻左侧列并依次向左借位），以第一行表头文本实测宽度为各列最小宽度，彻底解决相邻列占宽后无法继续拖动的问题。
+- 将行选中状态改为 `ValueNotifier<int?>` 局部刷新，并以 `Listener.onPointerDown` 手动判定同项双击替代 `GestureDetector.onDoubleTap`，彻底消除 300ms 双击竞技场延迟与整面板重建，实现连续快速点击零延迟响应。
+- 更新 `test/widgets/workspace_right_sidebar_test.dart` 验证发送按钮名称/图标切换及单帧即时选中响应。
+
+### fix: 修复快捷指令选中行高亮过深并优化各处滚动条独立预留轨道
+
+- 修复 `lib/widgets/quick_command_panel.dart` 中对已含低透明度的 `colors.secondaryContainer` / `colors.primaryContainer` 误调用 `.withValues(alpha: 0.65 / 0.72)` 导致选中背景过深遮挡文字的问题，改为直接使用柔和的 `colors.secondaryContainer` 与低透明度主色高亮。
+- 在 `lib/widgets/quick_command_panel.dart`（表头与列表同步预留 10px 滚动条通道）和 `lib/widgets/communication_session_list.dart`（列表右侧预留 10px 滚动条通道）接入独立 `Scrollbar` 与 `ScrollController`，彻底避免滑动条与发送按钮或会话名称重叠。
+- 在 `lib/ui/desktop_theme.dart` 新增全局 `scrollbarTheme`，统一全应用滚动条为 6px 细轨与随主题自适应的柔和配色。
+
+### feat: 快捷指令新建与编辑改为内嵌底部面板，取消额外弹窗
+
+- 重构 `lib/widgets/quick_command_panel.dart`：移除新建/编辑弹窗，新增固定高度（194px）内嵌底部面板 `_InlineQuickCommandEditor`（含 `T 文本 / H HEX / F 文件` 类型选择、选填名称、自适应填充的数据/文件与协议配置，并将延时、重复次数与取消/保存按钮统一为 26px 控件高度并同行对齐，去掉冗余启用勾选项），在展开时高亮当前编辑条目、收起后恢复底部批量发送控制栏。
+- 在 `lib/widgets/workspace_right_sidebar.dart` 中通过 `GlobalKey<QuickCommandPanelState>` 将面板顶栏「+」按钮直接连通内嵌编辑器，右键菜单与双击编辑均在栏内就地完成。
+- 更新 `test/widgets/workspace_right_sidebar_test.dart` 断言新建快捷指令时不再弹出 `AlertDialog` 而是展示内嵌编辑面板。
+
+### feat: 优化快捷指令类型微标、序号默认名与按序号批量发送
+
+- 在 `lib/src/application/communication_sessions.dart` 中为 `QuickCommandKind` 增加 `T`（ASCII）/ `H`（十六进制）/ `F`（文件）三类标识，为 `SessionQuickCommand` 新增 `enabled`、`delayMs`（默认 500ms）、`repeatCount`（默认 1）、`displayName(index)` 与 `copyWith`，并兼容 `quick_commands.json` 读写。
+- 升级 `lib/widgets/quick_command_panel.dart`：
+  - 名称列头部改为显示 `T`/`H`/`F` 类型微标，名称选填、留空时按从上往下的固定序号（`01`、`02`...）作为默认名称。
+  - 表格新增启用复选框列（含表头全选/取消全选）、延迟（ms）列与重复次数列，并在新建/编辑弹窗中支持配置。
+  - 底部新增批量发送控制栏（支持「单次执行 / 无限循环」与「启动 / 停止批量发送」），启动后按序号从小到大依次发送已启用指令并按配置执行重复次数与延迟间隔，执行中高亮当前条目。
+- 扩展 `test/widgets/workspace_right_sidebar_test.dart` 验证名称留空默认序号、`T/H/F` 微标、批量配置持久化及按序号顺序批量发送。
+
+### feat: 快捷发送右键菜单、独立配置文件导入导出与文件协议发送
+
+- 在协议库预置交互协议「二进制传输协议—Lua」：新增 `lib/src/application/raw_binary_lua_source.dart` 与 `assets/protocols/raw_binary.lua`，并在 `lib/services/protocol_library.dart` 通过 `rawBinarySeeded` 标记在首次初始化时自动补齐（删除后不会重复补回）。
+- 新增独立快捷指令配置文件存储 `lib/src/application/quick_commands_store.dart`（`QuickCommandsStore` / `FileQuickCommandsStore`，默认落盘 `<appSupport>/quick_commands.json`），并在 `lib/src/application/communication_sessions.dart` 接入自动迁移、独立保存、清空、排序（名称升序/降序/类型）与导入替换/追加接口；扩展 `SessionQuickCommand` 支持 `QuickCommandKind`（字符串 / 十六进制 / 文件数据源）、`filePath` 与 `protocolId`。
+- 升级 `lib/widgets/quick_command_panel.dart` 右键菜单为级联 `MenuAnchor`：提供「新建(N) ▶ 字符串值 / 十六进制值 / 文件数据源」、「查找(F)... (Ctrl+F)」、「清空(E)」、「排序(T) ▶」、「保存(S)」、「导入(I)...」、「导出(E)...」及条目级「发送 / 编辑 / 复制 / 删除」；文件类型快捷指令支持本地文件选择与交互协议下拉框（默认选中「二进制传输协议—Lua」），发送时串口会话接入 `firmwareUpgrades` 交互协议引擎执行，非串口连接回退至二进制直传。
+- 将 `ProtocolLibrary` 经 `lib/views/serial_port/serial_port_view.dart`、`lib/widgets/communication_session_workspace.dart` 与 `lib/widgets/workspace_right_sidebar.dart` 透传至 `QuickCommandPanel`。
+- 更新 `test/protocols/protocol_library_test.dart` 并扩展 `test/widgets/workspace_right_sidebar_test.dart` 覆盖独立配置文件持久化、级联右键菜单与文件数据源默认协议选中。
+
+### feat: 升级右侧边栏支持多标签、上下拆分与快捷指令面板
+
+- 新增 `lib/widgets/workspace_right_sidebar.dart`（`WorkspaceRightSidebar`），支持顶部多标签切换（「会话」、「快捷指令」）、各面板右上角齿轮菜单切换与纵向拆分（带可拖拽分割条），并在 `lib/widgets/communication_session_workspace.dart` 中完成集成。
+- 新增 `lib/widgets/quick_command_panel.dart`（`QuickCommandPanel`），提供紧凑三列快捷指令表格（名称含 HEX/文本微标 | 等宽数据预览 | 一键发送按钮）、筛选框、右键新建/编辑/复制/删除与弹窗配置（支持文本/HEX、CR/LF 与 CRC/Checksum/XOR 校验），支持向当前激活的调试或终端会话直接发送。
+- 在 `lib/src/application/communication_sessions.dart` 新增工作区级快捷指令持久化（`quickCommands`）与 `activeSession` 查询；在 `lib/widgets/communication_session_list.dart` 增加筛选框并适配侧边栏多标签头部。
+- 新增 `test/widgets/workspace_right_sidebar_test.dart` 验证右侧边栏拆分、快捷指令新建与 HEX 线缆字节发送。
+
 ## 2026-11-26
+
+### feat: 终端模式接入 libghostty-vt 1.0.1 完整 P0 + P1 原生能力
+
+- 扩充 `tool/ffigen.dart` 并重新生成 `lib/src/third_party/ghostty_vt.g.dart`，纳入版本/构建校验、Effects 回调、键盘/鼠标编码器、全回滚搜索、选区手势与 Formatter 绑定。
+- 新增 `lib/src/terminal/ghostty_key_mapper.dart` 与 `lib/src/terminal/ghostty_mouse_mapper.dart`，实现 Flutter 键鼠事件及 `GhosttyMouseShape` 的标准化映射。
+- 升级 `lib/src/terminal/ghostty_terminal_engine.dart` 与 `lib/src/terminal/terminal_session_controller.dart`：接入运行时版本与特性校验、16 MB 默认回滚内存上限、`WRITE_PTY` 安全回写（历史回放及协议任务独占期间自动抑制）、`RENDER_HOLD`（Mode 2026）1 秒看门狗保护、响铃/标题回调、DEC Mode 2004 自动括号粘贴感知、原生键鼠编码、全回滚增量搜索、原生手势选区与 Formatter 导出。
+- 升级 `lib/widgets/terminal/render_terminal.dart` 与 `lib/widgets/terminal/terminal_session_view.dart`：支持 OSC 4/10/11/12 动态配色、单/双/波浪/点/虚线下划线及上划线绘制、原生跟踪选区（滚屏锚定、双击选词、三击选行、`Alt+拖拽` 矩形块选区、拖拽边界自动滚屏）、右侧交互式垂直滚动条（支持拖拽滑块与点击轨道跳转）、左侧边距栏（行号、行级时间戳与空白配置，与调试模式共享持久化设置）、无 ANSI 显式配色文本的语义关键词高亮（Shell 提示符/日志级别/状态词/数值，可在右键菜单切换）、全回滚查找与自动定位、导出终端为纯文本/ANSI/HTML、响铃边缘闪烁，并收敛终端快捷键边界（仅保留 `Ctrl+Shift+C/V/M/F` 及字号缩放，其余按键统一交由 `GhosttyKeyEncoder`）。
+- 补充 `test/terminal/ghostty_terminal_engine_test.dart` 与 `test/terminal/terminal_key_mouse_mapper_test.dart` 覆盖全部 P0 + P1 能力；新增调研报告 `docs/research/libghostty-full-integration.md`。
 
 ### fix: 修复数据未铺满时滚轮冻结视图并移除预置点表协议
 

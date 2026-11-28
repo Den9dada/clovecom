@@ -19,8 +19,8 @@ abstract final class DesktopTokens {
   static const success = Color(0xFF15A877);
   static const warning = Color(0xFFE27900);
   static const error = Color(0xFFE8463A);
-  static const monoFamily = 'Consolas';
-  static const monoFallback = ['Menlo', 'Courier New', 'MiSans'];
+  static const monoFamily = 'MapleMonoCN';
+  static const monoFallback = <String>[];
 }
 
 enum DesktopActionKind { primary, secondary, icon, text, danger }
@@ -411,6 +411,21 @@ ThemeData _createDesktopTheme(TerminalColorScheme active) {
         fontSize: 11,
         color: tooltipFg,
       ),
+    ),
+    scrollbarTheme: ScrollbarThemeData(
+      thickness: const WidgetStatePropertyAll(6),
+      radius: const Radius.circular(3),
+      crossAxisMargin: 2,
+      mainAxisMargin: 2,
+      thumbColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.dragged)) {
+          return fg.withValues(alpha: isDark ? 0.55 : 0.45);
+        }
+        if (states.contains(WidgetState.hovered)) {
+          return fg.withValues(alpha: isDark ? 0.42 : 0.34);
+        }
+        return fg.withValues(alpha: isDark ? 0.28 : 0.22);
+      }),
     ),
   );
 }

@@ -1,10 +1,8 @@
 import 'dart:async';
 import 'dart:collection';
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:file_selector/file_selector.dart' as file_selector;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart'
@@ -34,7 +32,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../src/application/communication_sessions.dart';
+import '../src/application/debug_session_controller.dart';
 import '../src/application/session_history.dart';
+import '../src/application/session_history_search.dart';
 import '../ui/desktop_theme.dart';
 import '../ui/theme/app_theme_controller.dart';
 import '../ui/theme/terminal_color_schemes.dart';
@@ -42,6 +42,10 @@ import '../ui/theme/terminal_text_highlighter.dart';
 import '../ui/widgets/ds_toast.dart';
 import 'communication_history_window.dart';
 import 'communication_session_rows.dart';
+import 'session/session_context_menu.dart';
+import 'session/session_gutter_kernel.dart';
+import 'session/session_pane_shell.dart';
+import 'session/session_search_bar.dart';
 
 part 'communication_session_gutter.dart';
 part 'communication_session_horizontal_text.dart';
@@ -53,17 +57,28 @@ class CommunicationSessionDataView extends StatefulWidget {
     required this.saveDisplay,
     required this.layoutMenu,
     this.sendSettings,
-    this.connectionAction,
+    this.commands,
+    this.fileTransferMenu,
+    this.onZoomDelta,
   });
   final OpenCommunicationSession session;
   final VoidCallback saveDisplay;
   final List<Widget> layoutMenu;
-  final Widget? connectionAction;
   final List<Widget> Function(VoidCallback refresh)? sendSettings;
+  final SessionPaneCommandBus? commands;
+  final List<Widget> Function()? fileTransferMenu;
+  final ValueChanged<double>? onZoomDelta;
 
   @override
   State<CommunicationSessionDataView> createState() => _DataViewState();
 }
+
+typedef _HexByteSelection = ({
+  int sequence,
+  int anchorByte,
+  int focusByte,
+  bool fromAscii,
+});
 
 typedef _SessionRowStyle = ({
   _GutterStyle gutterText,
@@ -76,6 +91,9 @@ typedef _SessionRowStyle = ({
   bool timestampMillis,
   bool arrows,
   bool hex,
+  bool hexAscii,
+  int hexAsciiStride,
+  SessionTextEncoding encoding,
   bool wrap,
   double? noWrapWidth,
   double fontSize,
@@ -149,6 +167,11 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   final _chromeChanges = ValueNotifier(0);
   (String?, bool, int, int)? _chromeIssue;
   Timer? _chromeTimer;
+  late DebugSessionController _debug;
+  int _lastSearchTrigger = 0;
+  int _lastFontSizeTrigger = 0;
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocus = FocusNode(debugLabel: 'DebugSessionSearch');
   final _mountedRows = HashMap<(int, int), BuildContext>();
   final _projection = SessionDisplayRows();
   // 行索引淘汰记录后，弱键不会为该记录额外保留组件。
@@ -164,6 +187,15 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     TextStyle receivedPlain,
   }) _lineStyles;
   final _gutterText = _GutterTextCache();
+  double _monoCharWidth = 0;
+  double _monoCharFontSize = -1;
+  int _hexAsciiStride = 16;
+  final ValueNotifier<_HexByteSelection?> _hexByteSelection = ValueNotifier(
+    null,
+  );
+  final FocusNode _hexSelectionFocus = FocusNode(
+    debugLabel: 'HexAsciiSelectionFocus',
+  );
   final _visibleTextLayouts = _VisibleTextLayouts();
   final _timestampLabel = SessionTimestampLabel();
   final _historyWindow = SessionHistoryWindow();
@@ -175,11 +207,10 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   int _generation = 0, _historyGeneration = 0;
   int? _oldestRead, _waitingCursor;
   bool _loading = false, _following = false, _correcting = false;
-  bool _expired = false, _tailLayout = false, _tailSyncScheduled = false;
+  bool _tailLayout = false, _tailSyncScheduled = false;
   bool? _towardsOlder;
   final _contextMenu = MenuController();
   Offset _menuPosition = Offset.zero;
-  bool _showGutterMenu = false;
   String _selection = '', _menuSelection = '';
   OpenCommunicationSession get session => widget.session;
   SessionDisplay get display => session.display;
@@ -189,44 +220,90 @@ class _DataViewState extends State<CommunicationSessionDataView> {
       !display.wrap &&
       _projection.hasSplitRecords;
 
+  void _onSystemFontsChanged() {
+    _visibleTextLayouts.invalidate();
+    _monoCharWidth = 0;
+    _monoCharFontSize = -1;
+    _rowStyle = null;
+    if (mounted) _viewportChanges.value++;
+  }
+
   @override
   void initState() {
     super.initState();
     _mountedViews.add(this);
-    PaintingBinding.instance.systemFonts.addListener(
-      _visibleTextLayouts.invalidate,
-    );
+    PaintingBinding.instance.systemFonts.addListener(_onSystemFontsChanged);
     _scroll
       ..addListener(_scheduleSelectionLayout)
       ..addListener(_trackScrollbarPosition);
+    _debug = DebugSessionController.of(session);
+    _debug.addListener(_onDebugControllerChanged);
+    _searchController.text = _debug.searchQuery;
     session.addListener(_refresh);
+    _lastSearchTrigger = widget.commands?.searchTrigger ?? 0;
+    _lastFontSizeTrigger = widget.commands?.fontSizeTrigger ?? 0;
+    widget.commands?.addListener(_onShellCommand);
     _openView();
+  }
+
+  void _onDebugControllerChanged() {
+    if (!mounted) return;
+    _viewportChanges.value++;
+    _chromeChanges.value++;
+    setState(() {});
   }
 
   @override
   void didUpdateWidget(covariant CommunicationSessionDataView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.commands, widget.commands)) {
+      oldWidget.commands?.removeListener(_onShellCommand);
+      _lastSearchTrigger = widget.commands?.searchTrigger ?? 0;
+      _lastFontSizeTrigger = widget.commands?.fontSizeTrigger ?? 0;
+      widget.commands?.addListener(_onShellCommand);
+    }
     if (oldWidget.session == session) return;
     oldWidget.session.removeListener(_refresh);
+    _debug.removeListener(_onDebugControllerChanged);
+    _debug = DebugSessionController.of(session);
+    _debug.addListener(_onDebugControllerChanged);
+    _searchController.text = _debug.searchQuery;
     session.addListener(_refresh);
     _openView();
   }
 
+  void _onShellCommand() {
+    final commands = widget.commands;
+    if (!mounted || commands == null) return;
+    if (commands.searchTrigger != _lastSearchTrigger) {
+      _lastSearchTrigger = commands.searchTrigger;
+      _toggleSearch();
+    }
+    if (commands.fontSizeTrigger != _lastFontSizeTrigger) {
+      _lastFontSizeTrigger = commands.fontSizeTrigger;
+      _changeRows(() {});
+    }
+  }
+
   @override
   void dispose() {
+    widget.commands?.removeListener(_onShellCommand);
+    _debug.removeListener(_onDebugControllerChanged);
     session.removeListener(_refresh);
     _mountedViews.remove(this);
     _pendingLiveViews.remove(this);
     _viewportChanges.dispose();
     _chromeTimer?.cancel();
+    _searchController.dispose();
+    _searchFocus.dispose();
+    _hexByteSelection.dispose();
+    _hexSelectionFocus.dispose();
     _chromeChanges.dispose();
     _scrollbarPreview.dispose();
     _scrollbarAnchor.dispose();
     _scrollbarDimensions.dispose();
     _gutterText.dispose();
-    PaintingBinding.instance.systemFonts.removeListener(
-      _visibleTextLayouts.invalidate,
-    );
+    PaintingBinding.instance.systemFonts.removeListener(_onSystemFontsChanged);
     _visibleTextLayouts.invalidate();
     _scroll.dispose();
     _horizontalScroll.dispose();
@@ -278,6 +355,10 @@ class _DataViewState extends State<CommunicationSessionDataView> {
         _window,
         hideReceive: display.hideReceive,
         liveTail: true,
+        framing: display.framing,
+        frameGapMs: display.frameGapMs,
+        hexAscii: display.hexAscii,
+        hexAsciiStride: _hexAsciiStride,
       );
       _tailLayout = _estimatedOverflow();
     } else {
@@ -290,7 +371,6 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     _towardsOlder = null;
     _loading = false;
     _correcting = false;
-    _expired = false;
     _selection = '';
   }
 
@@ -318,10 +398,12 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   void _refresh() {
     _refreshChrome();
     if (_historyGeneration != session.history.generation) {
+      _debug.resume();
       setState(_resetWindow);
       if (_following) _scrollToTail();
       return;
     }
+    if (_debug.paused) return;
     final latest = session.latestSequence;
     final shown = _window.lastOrNull?.sequence;
     if (!_loading && shown == null && latest != null) {
@@ -352,7 +434,8 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   }
 
   void _refreshLiveWindow() {
-    if (!_following ||
+    if (_debug.paused ||
+        !_following ||
         _selection.isNotEmpty ||
         _historyGeneration != session.history.generation ||
         _window.lastOrNull?.sequence == session.latestSequence) {
@@ -361,10 +444,34 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     _replaceHistoryWindow(session.latest);
     _center = null;
     if (!display.hideReceive ||
-        _projection.replace(_window, hideReceive: true, liveTail: true)) {
+        _projection.replace(
+          _window,
+          hideReceive: true,
+          liveTail: true,
+          framing: display.framing,
+          frameGapMs: display.frameGapMs,
+          hexAscii: display.hexAscii,
+          hexAsciiStride: _hexAsciiStride,
+        )) {
       _viewportChanges.value++;
     }
     _scrollToTail();
+  }
+
+  void _togglePause() {
+    final nowPaused = _debug.togglePause();
+    if (!nowPaused) {
+      _returnToLatest();
+    }
+  }
+
+  void _toggleSearch() {
+    final visible = _debug.toggleSearch();
+    if (visible) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _searchFocus.requestFocus();
+      });
+    }
   }
 
   void _returnToLatest() {
@@ -569,7 +676,10 @@ class _DataViewState extends State<CommunicationSessionDataView> {
         if (anchorFound) {
           _recenter(anchor);
         } else if (_window.isNotEmpty) {
-          _expired = page.oldest != null && anchor.sequence < page.oldest!;
+          final expired = page.oldest != null && anchor.sequence < page.oldest!;
+        if (expired) {
+          showDsToast('部分较早历史已轮换');
+        }
           _recenter((
             sequence: _window.first.sequence,
             byteOffset: 0,
@@ -1232,7 +1342,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
       }
       final anchor = _visibleAnchor();
       if (!older && page.oldest != null && cursor + 1 < page.oldest!) {
-        _expired = true;
+        showDsToast('部分较早历史已轮换');
       }
       if (_rows.firstOrNull case final row?
           when !_tailLayout && _center == null) {
@@ -1339,6 +1449,11 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   }
 
   void _zoom(double change) {
+    final handler = widget.onZoomDelta;
+    if (handler != null) {
+      handler(change);
+      return;
+    }
     _changeRows(
       () => display.fontSize = (display.fontSize + change).clamp(8, 32),
     );
@@ -1346,27 +1461,13 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   }
 
   void _zoomWithWheel(PointerSignalEvent event) {
+    if (widget.onZoomDelta != null) return;
     if (event is PointerScrollEvent &&
         HardwareKeyboard.instance.isControlPressed) {
       GestureBinding.instance.pointerSignalResolver.register(
         event,
         (_) => _zoom(event.scrollDelta.dy > 0 ? -1 : 1),
       );
-    }
-  }
-
-  Future<void> _export() async {
-    final owner = session;
-    try {
-      final destination = await file_selector.getSaveLocation(
-        suggestedName: 'communication-history.jsonl',
-        confirmButtonText: '导出',
-      );
-      if (destination == null || owner.closed) return;
-      await owner.exportTo(File(destination.path));
-      if (mounted) showDsToast('会话历史已导出');
-    } catch (error) {
-      if (mounted) showDsToast('导出失败：$error', kind: DsToastKind.error);
     }
   }
 
@@ -1396,9 +1497,6 @@ class _DataViewState extends State<CommunicationSessionDataView> {
           _following = false;
           _rememberAnchor();
         }
-      case 'export':
-        unawaited(_export());
-        return;
       case 'clear':
         unawaited(_clear());
         return;
@@ -1410,7 +1508,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     widget.saveDisplay();
   }
 
-  void _openContextMenu(PointerDownEvent event, double gutterWidth) {
+  void _openContextMenu(PointerDownEvent event) {
     if ((event.buttons & kSecondaryMouseButton) == 0) {
       _contextMenu.close();
       return;
@@ -1421,7 +1519,6 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     _contextMenu.close();
     setState(() {
       _menuPosition = position;
-      _showGutterMenu = position.dx < gutterWidth;
       _menuSelection = selection;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1429,129 +1526,235 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     });
   }
 
-  Widget _command(String label, VoidCallback? callback) =>
-      MenuItemButton(onPressed: callback, child: Text(label));
+  void _applyTimeoutFraming(int gapMs) {
+    final clamped = gapMs.clamp(
+      SessionDisplay.minFrameGapMs,
+      SessionDisplay.maxFrameGapMs,
+    );
+    if (display.framing == SessionFramingMode.timeout &&
+        display.frameGapMs == clamped) {
+      return;
+    }
+    setState(() {
+      display.framing = SessionFramingMode.timeout;
+      display.frameGapMs = clamped;
+    });
+    widget.saveDisplay();
+    _viewportChanges.value++;
+    _chromeChanges.value++;
+  }
 
-  Widget _check(String label, bool value, VoidCallback toggle) =>
-      CheckboxMenuButton(
-        closeOnActivate: false,
-        value: value,
-        onChanged: (_) => toggle(),
-        child: Text(label),
-      );
+  Future<void> _openCustomFrameGapDialog() async {
+    final controller = TextEditingController(text: '${display.frameGapMs}');
+    String? error;
+    final result = await showDialog<int>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          void submit() {
+            final parsed = int.tryParse(controller.text.trim());
+            if (parsed == null ||
+                parsed < SessionDisplay.minFrameGapMs ||
+                parsed > SessionDisplay.maxFrameGapMs) {
+              setDialogState(
+                () => error =
+                    '请输入 ${SessionDisplay.minFrameGapMs} ~ ${SessionDisplay.maxFrameGapMs} 之间的整数（毫秒）',
+              );
+              return;
+            }
+            Navigator.of(context).pop(parsed);
+          }
 
-  List<Widget> _zoomActions() => [
-    _command('放大数据字号', () => _zoom(1)),
-    _command('缩小数据字号', () => _zoom(-1)),
-    _command('重置数据字号', () => _zoom(13 - display.fontSize)),
-  ];
-
-  List<Widget> _dataActions() => [
-    _command(
-      '复制',
-      _menuSelection.isEmpty
-          ? null
-          : () {
-              unawaited(Clipboard.setData(ClipboardData(text: _menuSelection)));
-            },
-    ),
-    SubmenuButton(menuChildren: widget.layoutMenu, child: const Text('会话组布局')),
-    SubmenuButton(
-      menuChildren: [
-        _check('HEX 显示', display.hex, () => _action('hex')),
-        _check('自动换行', display.wrap, () => _action('wrap')),
-        _check('隐藏接收', display.hideReceive, () => _action('hideReceive')),
-        _check('跟随最新数据', display.follow, () => _action('follow')),
-        ..._zoomActions(),
-      ],
-      child: const Text('会话数据选项'),
-    ),
-    _command('导出会话历史', () => _action('export')),
-    _command('清空会话历史', () => _action('clear')),
-    if (session.history.error != null)
-      _command('恢复记录', () => _action('recover')),
-    if (widget.sendSettings case final buildSettings?)
-      SubmenuButton(
-        menuChildren: buildSettings(() => setState(() {})),
-        child: const Text('发送配置'),
+          return AlertDialog(
+            title: const Text('自定义超时断帧时间'),
+            content: SizedBox(
+              width: 300,
+              child: TextField(
+                key: const ValueKey('session-framing-timeout-input'),
+                controller: controller,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: InputDecoration(
+                  labelText: '帧间超时阈值',
+                  suffixText: 'ms',
+                  helperText:
+                      '相邻接收数据间隔超过该时间则自动断帧（${SessionDisplay.minFrameGapMs} ~ ${SessionDisplay.maxFrameGapMs} ms）',
+                  errorText: error,
+                  isDense: true,
+                ),
+                onChanged: (_) {
+                  if (error != null) setDialogState(() => error = null);
+                },
+                onSubmitted: (_) => submit(),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                key: const ValueKey('session-framing-timeout-save'),
+                onPressed: submit,
+                child: const Text('应用'),
+              ),
+            ],
+          );
+        },
       ),
-  ];
+    );
+    controller.dispose();
+    if (result != null && mounted) {
+      _applyTimeoutFraming(result);
+    }
+  }
+
+  List<Widget> _dataActions() {
+    final hasHexSel = display.hexAscii && _hexByteSelection.value != null;
+    final pausedBacklog = _debug.pausedBacklog;
+    return buildSessionContextMenu(
+      session: session,
+      clipboardAndSearchItems: [
+        sessionMenuCommand(
+          '复制',
+          hasHexSel
+              ? () => unawaited(_copyHexByteSelection())
+              : _menuSelection.isEmpty
+              ? null
+              : () {
+                  unawaited(
+                    Clipboard.setData(ClipboardData(text: _menuSelection)),
+                  );
+                },
+        ),
+        sessionMenuCommand(
+          _debug.searchVisible ? '关闭查找' : '查找 (Ctrl+Shift+F)',
+          _toggleSearch,
+        ),
+        sessionMenuCheck(
+          _debug.paused && pausedBacklog > 0
+              ? '暂停显示 (+$pausedBacklog)'
+              : '暂停显示',
+          _debug.paused,
+          _togglePause,
+        ),
+      ],
+      modeSpecificItems: [
+        sessionSubmenu('显示格式', [
+          sessionMenuCheck('文本', !display.hex && !display.hexAscii, () {
+            setState(() {
+              display.hex = false;
+              display.hexAscii = false;
+            });
+            widget.saveDisplay();
+            _viewportChanges.value++;
+            _chromeChanges.value++;
+          }),
+          sessionMenuCheck('HEX', display.hex && !display.hexAscii, () {
+            setState(() {
+              display.hex = true;
+              display.hexAscii = false;
+            });
+            widget.saveDisplay();
+            _viewportChanges.value++;
+            _chromeChanges.value++;
+          }),
+          sessionMenuCheck('HEX+ASCII（并排对照）', display.hexAscii, () {
+            setState(() {
+              display.hex = false;
+              display.hexAscii = true;
+            });
+            widget.saveDisplay();
+            _viewportChanges.value++;
+            _chromeChanges.value++;
+          }),
+        ]),
+        sessionSubmenu('文本编码', [
+          for (final enc in SessionTextEncoding.values)
+            sessionMenuCheck(enc.label, display.encoding == enc, () {
+              if (display.encoding == enc) return;
+              setState(() => display.encoding = enc);
+              widget.saveDisplay();
+              _viewportChanges.value++;
+              _chromeChanges.value++;
+            }),
+        ]),
+        sessionSubmenu('分包方式', [
+          for (final mode in SessionFramingMode.values)
+            sessionMenuCheck(
+              mode == SessionFramingMode.timeout
+                  ? '${mode.label} (${display.frameGapMs}ms)'
+                  : mode.label,
+              display.framing == mode,
+              () {
+                if (display.framing == mode) return;
+                setState(() => display.framing = mode);
+                widget.saveDisplay();
+                _viewportChanges.value++;
+                _chromeChanges.value++;
+              },
+            ),
+          const Divider(height: 6),
+          MenuItemButton(
+            key: const ValueKey('session-framing-custom-timeout'),
+            onPressed: () => unawaited(_openCustomFrameGapDialog()),
+            child: const Text('自定义超时时间...'),
+          ),
+        ]),
+        sessionSubmenu('视图选项', [
+          sessionMenuCheck('自动换行', display.wrap, () => _action('wrap')),
+          sessionMenuCheck(
+            '隐藏接收',
+            display.hideReceive,
+            () => _action('hideReceive'),
+          ),
+          sessionMenuCheck(
+            '跟随最新数据',
+            display.follow,
+            () => _action('follow'),
+          ),
+        ]),
+        if (widget.sendSettings case final buildSettings?)
+          sessionSubmenu('发送配置', buildSettings(() => setState(() {}))),
+      ],
+      includeDirectionMarks: true,
+      onMutateGutter: _changeGutter,
+      onZoomDelta: _zoom,
+      fileTransferItems: widget.fileTransferMenu?.call() ?? const [],
+      onExportRawHistory: (fmt) => unawaited(
+        exportSessionRawHistory(
+          session: session,
+          format: fmt,
+          isMounted: () => mounted,
+        ),
+      ),
+      clearItems: [sessionMenuCommand('清空会话历史', () => _action('clear'))],
+      onRecoverHistory: () => _action('recover'),
+      layoutMenu: widget.layoutMenu,
+    );
+  }
 
   void _changeGutter(VoidCallback change) {
     setState(change);
     widget.saveDisplay();
   }
 
-  List<Widget> _gutterActions() => [
-    _check(
-      '空白',
-      display.gutterPadding,
-      () => _changeGutter(() => display.gutterPadding = !display.gutterPadding),
+  SessionGutterMetrics get _gutterMetrics => SessionGutterMetrics.forDebug(
+    config: SessionGutterConfig.fromDisplay(
+      display,
+      includeDirectionMarks: true,
     ),
-    _check(
-      '行号',
-      display.lineNumbers,
-      () => _changeGutter(() => display.lineNumbers = !display.lineNumbers),
-    ),
-    _check(
-      '符号',
-      display.directionMarks,
-      () =>
-          _changeGutter(() => display.directionMarks = !display.directionMarks),
-    ),
-    _check(
-      '时间戳',
-      display.timestamps,
-      () => _changeGutter(() => display.timestamps = !display.timestamps),
-    ),
-    SubmenuButton(
-      menuChildren: [
-        _check(
-          '使用收发箭头',
-          display.directionArrows,
-          () => _changeGutter(
-            () => display.directionArrows = !display.directionArrows,
-          ),
-        ),
-        _check(
-          '时间戳显示毫秒',
-          display.timestampMillis,
-          () => _changeGutter(
-            () => display.timestampMillis = !display.timestampMillis,
-          ),
-        ),
-      ],
-      child: const Text('符号样式'),
-    ),
-    SubmenuButton(
-      menuChildren: [
-        _check(
-          '加宽左侧空白',
-          display.wideGutterPadding,
-          () => _changeGutter(() {
-            display.gutterPadding = true;
-            display.wideGutterPadding = !display.wideGutterPadding;
-          }),
-        ),
-      ],
-      child: const Text('空格'),
-    ),
-    SubmenuButton(menuChildren: _zoomActions(), child: const Text('缩放')),
-  ];
+    fontSize: display.fontSize,
+    maxSequence: _window.isEmpty ? 1 : _window.last.sequence,
+  );
 
-  double get _timestampWidth =>
-      display.fontSize * (display.timestampMillis ? 8.8 : 6.4);
-  double get _numberWidth => display.fontSize * 3.1;
-  double get _directionWidth => display.fontSize * 1.7;
-  double get _paddingWidth =>
-      display.gutterPadding ? (display.wideGutterPadding ? 16 : 7) : 0;
-
-  double get _columnsWidth =>
-      (display.timestamps ? _timestampWidth + _paddingWidth : 0) +
-      (display.lineNumbers ? _numberWidth + _paddingWidth : 0) +
-      (display.directionMarks ? _directionWidth + _paddingWidth : 0);
-
-  double get _gutterWidth => math.max(8, _columnsWidth);
+  double get _timestampWidth => _gutterMetrics.timestampWidth;
+  double get _numberWidth => _gutterMetrics.lineNumberWidth;
+  double get _directionWidth => _gutterMetrics.directionWidth;
+  double get _paddingWidth => _gutterMetrics.pad;
+  double get _columnsWidth => _gutterMetrics.columnsWidth;
+  double get _gutterWidth => _gutterMetrics.totalWidth;
 
   List<_GutterCell> _gutterCells(
     SessionDisplayRow row,
@@ -1623,6 +1826,10 @@ class _DataViewState extends State<CommunicationSessionDataView> {
       _window,
       hideReceive: display.hideReceive,
       liveTail: _following,
+      framing: display.framing,
+      frameGapMs: display.frameGapMs,
+      hexAscii: display.hexAscii,
+      hexAsciiStride: _hexAsciiStride,
     );
     return _projection;
   }
@@ -1638,86 +1845,99 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final gutter = math.min(_gutterWidth, constraints.maxWidth * 0.55);
-        final terminalBody = Listener(
-          behavior: HitTestBehavior.opaque,
-          onPointerDown: (event) => _openContextMenu(event, gutter),
-          onPointerSignal: _scrollAtEdge,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Positioned(
-                left: 0,
-                top: 0,
-                bottom: 0,
-                width: gutter,
-                child: SizedBox(
-                  key: ValueKey('session-gutter-${session.id}'),
+        final terminalBody = Focus(
+          focusNode: _hexSelectionFocus,
+          onKeyEvent: (node, event) {
+            if (event is KeyDownEvent &&
+                HardwareKeyboard.instance.isControlPressed &&
+                event.logicalKey == LogicalKeyboardKey.keyC &&
+                display.hexAscii &&
+                _hexByteSelection.value != null) {
+              unawaited(_copyHexByteSelection());
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: _openContextMenu,
+            onPointerSignal: _scrollAtEdge,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: gutter,
+                  child: SizedBox(
+                    key: ValueKey('session-gutter-${session.id}'),
+                  ),
                 ),
-              ),
-              Positioned.fill(
-                right: _scrollbarWidth,
-                child: RepaintBoundary(
-                  child: ListenableBuilder(
-                    listenable: _viewportChanges,
-                    builder: (context, _) => _dataViewport(
-                      context,
-                      colors,
-                      scheme,
-                      gutter,
-                      constraints.maxWidth -
-                          _scrollbarWidth -
-                          gutter -
-                          2 * _lineHorizontalPadding,
+                Positioned.fill(
+                  right: _scrollbarWidth,
+                  child: RepaintBoundary(
+                    child: ListenableBuilder(
+                      listenable: _viewportChanges,
+                      builder: (context, _) => _dataViewport(
+                        context,
+                        colors,
+                        scheme,
+                        gutter,
+                        constraints.maxWidth -
+                            _scrollbarWidth -
+                            gutter -
+                            2 * _lineHorizontalPadding,
+                      ),
                     ),
                   ),
                 ),
-              ),
-              Positioned(
-                top: 0,
-                bottom: 0,
-                right: 0,
-                width: _scrollbarWidth,
-                child: RepaintBoundary(
-                  child: _historyScrollbar(colors, scheme),
+                Positioned(
+                  top: 0,
+                  bottom: 0,
+                  right: 0,
+                  width: _scrollbarWidth,
+                  child: RepaintBoundary(
+                    child: _historyScrollbar(colors, scheme),
+                  ),
                 ),
-              ),
-              Positioned(
-                left: _menuPosition.dx,
-                top: _menuPosition.dy,
-                width: 1,
-                height: 1,
-                child: MenuAnchor(
-                  controller: _contextMenu,
-                  style: const MenuStyle(alignment: Alignment.topLeft),
-                  menuChildren: _showGutterMenu
-                      ? _gutterActions()
-                      : _dataActions(),
-                  child: const SizedBox.expand(),
+                if (_debug.searchVisible)
+                  Positioned(
+                    right: _scrollbarWidth + 8,
+                    top: 8,
+                    child: _buildSearchOverlay(colors),
+                  ),
+                Positioned(
+                  right: _scrollbarWidth + 12,
+                  bottom: 14,
+                  child: ListenableBuilder(
+                    listenable: _chromeChanges,
+                    builder: (_, _) => _floatingFollowCapsule(colors, scheme),
+                  ),
                 ),
-              ),
-            ],
+                Positioned(
+                  left: _menuPosition.dx,
+                  top: _menuPosition.dy,
+                  width: 1,
+                  height: 1,
+                  child: MenuAnchor(
+                    controller: _contextMenu,
+                    style: const MenuStyle(alignment: Alignment.topLeft),
+                    menuChildren: _dataActions(),
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+              ],
+            ),
           ),
         );
-        return Column(
-          children: [
-            if (constraints.maxHeight >= 40)
-              RepaintBoundary(
-                child: ListenableBuilder(
-                  listenable: _chromeChanges,
-                  builder: (_, _) => _toolbar(colors, scheme),
-                ),
-              ),
-            Expanded(
-              child: scheme.background != null
-                  ? ColoredBox(
-                      key: ValueKey('session-terminal-bg-${session.id}'),
-                      color: scheme.background!,
-                      child: terminalBody,
-                    )
-                  : terminalBody,
-            ),
-          ],
-        );
+        return scheme.background != null
+            ? ColoredBox(
+                key: ValueKey('session-terminal-bg-${session.id}'),
+                color: scheme.background!,
+                child: terminalBody,
+              )
+            : terminalBody;
       },
     );
   }
@@ -1729,12 +1949,12 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     double gutter,
     double contentWidth,
   ) {
-    final rows = _rows;
     final defaultText = DefaultTextStyle.of(context);
     final gutterStyle = (
       text: defaultText.style.merge(
         TextStyle(
-          fontFamily: 'monospace',
+          fontFamily: DesktopTokens.monoFamily,
+          fontFamilyFallback: DesktopTokens.monoFallback,
           fontSize: display.fontSize,
           color: scheme.gutterTimestamp ?? colors.onSurfaceVariant,
         ),
@@ -1743,6 +1963,41 @@ class _DataViewState extends State<CommunicationSessionDataView> {
       scaler: MediaQuery.textScalerOf(context),
       locale: Localizations.maybeLocaleOf(context),
     );
+    // 按当前字号与真实已加载的 MapleMonoCN 精确测算单字符宽
+    if (_monoCharWidth <= 0 || _monoCharFontSize != display.fontSize) {
+      final probe = TextPainter(
+        text: TextSpan(
+          text: '0123456789ABCDEF',
+          style: TextStyle(
+            fontFamily: DesktopTokens.monoFamily,
+            fontFamilyFallback: DesktopTokens.monoFallback,
+            fontSize: display.fontSize,
+          ),
+        ),
+        textDirection: gutterStyle.direction,
+        textScaler: gutterStyle.scaler,
+      )..layout();
+      _monoCharWidth = probe.width / 16.0;
+      _monoCharFontSize = display.fontSize;
+      probe.dispose();
+    }
+    // 严格按像素预算从大到小选出可 100% 完整容纳的最大每行字节数（16 / 12 / 8 / 4 / 2 / 1）
+    int pickHexAsciiStride(double availPx) {
+      if (!availPx.isFinite || _monoCharWidth <= 0) return 16;
+      const candidates = [16, 12, 8, 4, 2, 1];
+      for (final s in candidates) {
+        final offsetPx = (_monoCharWidth * 5.5).ceilToDouble();
+        final hexCols = s * 3 - 1 + (s >= 8 ? 1 : 0) + 2;
+        final hexPx = (_monoCharWidth * hexCols).ceilToDouble();
+        final asciiPx = (_monoCharWidth * (s + 2) + 4).ceilToDouble();
+        if (offsetPx + hexPx + asciiPx <= availPx) return s;
+      }
+      return 1;
+    }
+
+    final nextHexAsciiStride = pickHexAsciiStride(contentWidth);
+    _hexAsciiStride = nextHexAsciiStride;
+    final rows = _rows;
     final style = (
       gutterText: gutterStyle,
       gutter: gutter,
@@ -1754,6 +2009,9 @@ class _DataViewState extends State<CommunicationSessionDataView> {
       timestampMillis: display.timestampMillis,
       arrows: display.directionArrows,
       hex: display.hex,
+      hexAscii: display.hexAscii,
+      hexAsciiStride: nextHexAsciiStride,
+      encoding: display.encoding,
       wrap: display.wrap,
       noWrapWidth:
           !display.wrap &&
@@ -1781,7 +2039,8 @@ class _DataViewState extends State<CommunicationSessionDataView> {
       _lastSentText = null;
       _shortLineWidths.clear();
       TextStyle lineStyle(Color color) => TextStyle(
-        fontFamily: 'monospace',
+        fontFamily: DesktopTokens.monoFamily,
+        fontFamilyFallback: DesktopTokens.monoFallback,
         fontSize: style.fontSize,
         color: color,
       );
@@ -1925,87 +2184,31 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     );
   }
 
-  Widget _toolbar(ColorScheme colors, TerminalColorScheme scheme) {
-    final error = session.history.error;
-    final problem =
-        error ??
-        (_expired
-            ? '部分较早历史已轮换'
-            : session.missedInputPackets > 0
-            ? '历史有缺口 · 覆盖 ${session.missedInputPackets} 条接收记录'
-            : session.serialReceiveOverruns > 0
-            ? '历史有缺口 · 串口接收溢出 ${session.serialReceiveOverruns} 次'
-            : session.history.truncated
-            ? '历史存在截断或缺口'
-            : null);
-    final problemHint = error != null
-        ? '$error。请检查磁盘空间和写入权限，再选择「恢复记录」。'
-        : problem;
-    final toolbarBg = scheme.toolbarBackground ?? colors.surfaceContainerLow;
-    final toolbarFg = scheme.toolbarForeground ?? colors.onSurfaceVariant;
-    final toolbarNotice = scheme.notice ?? colors.error;
-    return SizedBox(
-      key: ValueKey('session-toolbar-${session.id}'),
-      height: 32,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: toolbarBg,
-          border: scheme.background != null
-              ? Border(
-                  bottom: BorderSide(
-                    color: toolbarFg.withValues(alpha: 0.14),
-                  ),
-                )
-              : null,
+  Widget _floatingFollowCapsule(
+    ColorScheme colors,
+    TerminalColorScheme scheme,
+  ) {
+    if (_debug.paused) {
+      final pausedBacklog = _debug.pausedBacklog;
+      return FilledButton.icon(
+        key: ValueKey('session-pause-${session.id}'),
+        onPressed: _togglePause,
+        style: FilledButton.styleFrom(
+          backgroundColor: scheme.warning ?? DesktopTokens.warning,
+          foregroundColor: colors.onPrimary,
         ),
-        child: IconTheme(
-          data: IconThemeData(color: toolbarFg, size: 16),
-          child: Row(
-            children: [
-              ?widget.connectionAction,
-              if (!_following && _window.isNotEmpty)
-                TextButton(
-                  onPressed: _returnToLatest,
-                  style: TextButton.styleFrom(foregroundColor: toolbarFg),
-                  child: const Text('回到最新'),
-                ),
-              if (problem != null)
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: Tooltip(
-                      message: problemHint!,
-                      child: Text(
-                        problem,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11, color: toolbarNotice),
-                      ),
-                    ),
-                  ),
-                ),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 6, right: 8),
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: Tooltip(
-                      message:
-                          '接收 ${session.receivedPackets} 次 · 发送 ${session.sentPackets} 次',
-                      child: Text(
-                        'RX ${session.receivedBytes} B · TX ${session.sentBytes} B',
-                        key: ValueKey('session-statistics-${session.id}'),
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11, color: toolbarFg),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+        icon: const Icon(Icons.play_arrow, size: 14),
+        label: Text(pausedBacklog > 0 ? '已暂停 +$pausedBacklog' : '已暂停'),
+      );
+    }
+    if (!_following && _window.isNotEmpty) {
+      return FilledButton.icon(
+        onPressed: _returnToLatest,
+        icon: const Icon(Icons.arrow_downward, size: 14),
+        label: const Text('回到最新'),
+      );
+    }
+    return const SizedBox.shrink();
   }
 
   Widget _dataRow(
@@ -2014,7 +2217,14 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     required bool isolatePaint,
   }) {
     final cells = _gutterCells(row, style);
-    final data = _projection.textFor(row, hex: style.hex);
+    final data = _projection.textFor(
+      row,
+      hex: style.hex,
+      hexAscii: display.hexAscii,
+      encoding: display.encoding,
+    );
+    final isSearchHit = _debug.isSearchHitSequence(row.record.sequence);
+    final isActiveHit = _debug.isActiveHitSequence(row.record.sequence);
     final horizontal = !style.wrap && !_fitsWithoutScrolling(data, style);
     final line = _line(row, style, data, horizontal: horizontal);
     final summary = horizontal || (cells.isEmpty && data.isEmpty)
@@ -2044,12 +2254,81 @@ class _DataViewState extends State<CommunicationSessionDataView> {
           );
     // 进入历史回看时仍复用已挂载的行，保留行内的文本选择状态。
     // 新建的历史行可单独缓存绘制，实时行由整个数据区隔离重绘。
+    final highlightedContent = isSearchHit
+        ? ColoredBox(
+            color: (style.scheme.warning ?? DesktopTokens.warning).withValues(
+              alpha: isActiveHit ? 0.34 : 0.16,
+            ),
+            child: content,
+          )
+        : content;
     return _MountedSessionRow(
       key: ValueKey(row.id),
       id: row.id,
       mountedRows: _mountedRows,
       selection: _rowSelection,
-      child: isolatePaint ? RepaintBoundary(child: content) : content,
+      child: isolatePaint
+          ? RepaintBoundary(child: highlightedContent)
+          : highlightedContent,
+    );
+  }
+
+  Widget _buildSearchOverlay(ColorScheme colors) {
+    return SessionSearchBar(
+      controller: _searchController,
+      focusNode: _searchFocus,
+      hintText: _debug.searchKind == SessionSearchKind.hex
+          ? 'HEX 如 AA 55'
+          : '跨历史查找...',
+      counterText: _debug.searchCounterText,
+      inputWidth: 170,
+      onChanged: _debug.scheduleSearch,
+      onSubmitted: (_) => _debug.stepSearchHit(1),
+      onPrevious: () => _debug.stepSearchHit(-1),
+      onNext: () => _debug.stepSearchHit(1),
+      onClose: _toggleSearch,
+      filters: [
+        PopupMenuButton<SessionSearchKind>(
+          tooltip: '匹配模式',
+          padding: EdgeInsets.zero,
+          onSelected: _debug.setSearchKind,
+          itemBuilder: (_) => [
+            for (final k in SessionSearchKind.values)
+              CheckedPopupMenuItem(
+                value: k,
+                checked: _debug.searchKind == k,
+                child: Text(k.label),
+              ),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+            child: Text(
+              _debug.searchKind.label,
+              style: TextStyle(fontSize: 11, color: colors.primary),
+            ),
+          ),
+        ),
+        PopupMenuButton<SessionSearchDirection>(
+          tooltip: '方向筛选',
+          padding: EdgeInsets.zero,
+          onSelected: _debug.setSearchDirection,
+          itemBuilder: (_) => [
+            for (final d in SessionSearchDirection.values)
+              CheckedPopupMenuItem(
+                value: d,
+                checked: _debug.searchDirection == d,
+                child: Text(d.label),
+              ),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+            child: Text(
+              _debug.searchDirection.label,
+              style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -2103,9 +2382,31 @@ class _DataViewState extends State<CommunicationSessionDataView> {
         ? _lineStyles.notice
         : record.sent
         ? _lineStyles.sent
-        : style.hex
+        : (style.hex || style.hexAscii)
         ? _lineStyles.received
         : _lineStyles.receivedPlain;
+    if (style.hexAscii && record.notice == null && record.packet != null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: _lineHorizontalPadding,
+          vertical: 1,
+        ),
+        child: _HexAsciiInteractiveRow(
+          row: row,
+          stride: style.hexAsciiStride,
+          charWidth: _monoCharWidth,
+          offsetStyle: _lineStyles.receivedPlain.copyWith(
+            color: style.timestampColor,
+          ),
+          hexStyle: baseStyle,
+          asciiStyle: _lineStyles.receivedPlain,
+          selectionColor: style.scheme.selection ?? DesktopTokens.selected,
+          selectionListenable: _hexByteSelection,
+          focusNode: _hexSelectionFocus,
+          horizontalController: _horizontalScroll,
+        ),
+      );
+    }
     final spans = !useFastHorizontalPaint && !style.hex && record.notice == null
         ? buildTerminalTextSpans(
             data,
@@ -2149,6 +2450,253 @@ class _DataViewState extends State<CommunicationSessionDataView> {
               child: horizontalContent,
             )
           : text,
+    );
+  }
+
+  Future<void> _copyHexByteSelection() async {
+    final sel = _hexByteSelection.value;
+    if (sel == null) return;
+    final rec = _window
+        .where((r) => r.sequence == sel.sequence && r.packet != null)
+        .firstOrNull;
+    if (rec == null) return;
+    final bytes = rec.packet!.bytes;
+    final lo = math.min(sel.anchorByte, sel.focusByte).clamp(0, bytes.length - 1);
+    final hi = math.max(sel.anchorByte, sel.focusByte).clamp(0, bytes.length - 1);
+    final slice = bytes.sublist(lo, hi + 1);
+    final text = sel.fromAscii
+        ? String.fromCharCodes([
+            for (final b in slice) (b >= 0x20 && b <= 0x7E) ? b : 0x2E,
+          ])
+        : slice
+              .map((b) => b.toRadixString(16).padLeft(2, '0').toUpperCase())
+              .join(' ');
+    await Clipboard.setData(ClipboardData(text: text));
+    if (mounted) {
+      showDsToast(
+        '已复制 ${slice.length} 字节 (${sel.fromAscii ? "ASCII" : "HEX"})',
+        kind: DsToastKind.success,
+      );
+    }
+  }
+}
+
+/// 支持自适应列宽与 HEX ↔ ASCII 双向字节同步选区高亮的行组件。
+class _HexAsciiInteractiveRow extends StatelessWidget {
+  const _HexAsciiInteractiveRow({
+    required this.row,
+    required this.stride,
+    required this.charWidth,
+    required this.offsetStyle,
+    required this.hexStyle,
+    required this.asciiStyle,
+    required this.selectionColor,
+    required this.selectionListenable,
+    required this.focusNode,
+    required this.horizontalController,
+  });
+
+  final SessionDisplayRow row;
+  final int stride;
+  final double charWidth;
+  final TextStyle offsetStyle;
+  final TextStyle hexStyle;
+  final TextStyle asciiStyle;
+  final Color selectionColor;
+  final ValueNotifier<_HexByteSelection?> selectionListenable;
+  final FocusNode focusNode;
+  final ScrollController horizontalController;
+
+  int _hitHexByte(double dx, int byteCount) {
+    final half = stride >= 8 ? stride ~/ 2 : -1;
+    final charPos = dx / charWidth;
+    final adjusted = (half > 0 && charPos > half * 3) ? charPos - 1.0 : charPos;
+    final idx = (adjusted / 3.0).floor();
+    return idx.clamp(0, math.max(0, byteCount - 1));
+  }
+
+  int _hitAsciiByte(double dx, int byteCount) {
+    final charPos = (dx / charWidth) - 1.0; // 跳过前导 '|'
+    final idx = charPos.floor();
+    return idx.clamp(0, math.max(0, byteCount - 1));
+  }
+
+  (int, int) _hexCharSpan(int lo, int hi) {
+    final half = stride >= 8 ? stride ~/ 2 : -1;
+    int byteStartChar(int i) => i * 3 + (half > 0 && i >= half ? 1 : 0);
+    return (byteStartChar(lo), byteStartChar(hi) + 2);
+  }
+
+  TextSpan _buildHighlightedSpan(
+    String text,
+    TextStyle style,
+    int? hlStart,
+    int? hlEnd,
+    Color hlColor,
+  ) {
+    if (hlStart == null ||
+        hlEnd == null ||
+        hlStart >= text.length ||
+        hlEnd <= hlStart) {
+      return TextSpan(text: text, style: style);
+    }
+    final s = hlStart.clamp(0, text.length);
+    final e = hlEnd.clamp(s, text.length);
+    return TextSpan(
+      style: style,
+      children: [
+        if (s > 0) TextSpan(text: text.substring(0, s)),
+        TextSpan(
+          text: text.substring(s, e),
+          style: style.copyWith(backgroundColor: hlColor),
+        ),
+        if (e < text.length) TextSpan(text: text.substring(e)),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final parts = row.hexAsciiParts(stride: stride);
+    final byteCount = parts.byteCount;
+    final offsetWidth = (charWidth * 5.5).ceilToDouble();
+    final hexCols = stride * 3 - 1 + (stride >= 8 ? 1 : 0) + 2;
+    final hexWidth = (charWidth * hexCols).ceilToDouble();
+    final asciiWidth = (charWidth * (stride + 2) + 4).ceilToDouble();
+    final seq = row.record.sequence;
+
+    void startSelect(int localByte, {required bool fromAscii}) {
+      if (byteCount == 0) return;
+      focusNode.requestFocus();
+      final abs = row.start + localByte;
+      selectionListenable.value = (
+        sequence: seq,
+        anchorByte: abs,
+        focusByte: abs,
+        fromAscii: fromAscii,
+      );
+    }
+
+    void updateSelect(int localByte, {required bool fromAscii}) {
+      if (byteCount == 0) return;
+      final cur = selectionListenable.value;
+      final abs = row.start + localByte;
+      if (cur != null && cur.sequence == seq) {
+        if (cur.focusByte != abs) {
+          selectionListenable.value = (
+            sequence: seq,
+            anchorByte: cur.anchorByte,
+            focusByte: abs,
+            fromAscii: cur.fromAscii,
+          );
+        }
+      } else {
+        startSelect(localByte, fromAscii: fromAscii);
+      }
+    }
+
+    return SelectionContainer.disabled(
+      child: ValueListenableBuilder<_HexByteSelection?>(
+        valueListenable: selectionListenable,
+        builder: (context, sel, _) {
+          int? hexHlStart, hexHlEnd, asciiHlStart, asciiHlEnd;
+          if (sel != null && sel.sequence == seq && byteCount > 0) {
+            final selLo = math.min(sel.anchorByte, sel.focusByte);
+            final selHi = math.max(sel.anchorByte, sel.focusByte);
+            final rowLo = row.start;
+            final rowHi = row.start + byteCount - 1;
+            if (selHi >= rowLo && selLo <= rowHi) {
+              final lo = math.max(selLo, rowLo) - rowLo;
+              final hi = math.min(selHi, rowHi) - rowLo;
+              (hexHlStart, hexHlEnd) = _hexCharSpan(lo, hi);
+              asciiHlStart = 1 + lo;
+              asciiHlEnd = 1 + hi + 1;
+            }
+          }
+
+          final hexDisplay = parts.hexPart.trimRight();
+          final rowWidget = Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              SizedBox(
+                width: offsetWidth,
+                child: Text(
+                  parts.offset,
+                  softWrap: false,
+                  style: offsetStyle,
+                ),
+              ),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onPanDown: (d) => startSelect(
+                  _hitHexByte(d.localPosition.dx, byteCount),
+                  fromAscii: false,
+                ),
+                onPanUpdate: (d) => updateSelect(
+                  _hitHexByte(d.localPosition.dx, byteCount),
+                  fromAscii: false,
+                ),
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.text,
+                  child: SizedBox(
+                    width: hexWidth,
+                    child: Text.rich(
+                      _buildHighlightedSpan(
+                        hexDisplay,
+                        hexStyle,
+                        hexHlStart,
+                        hexHlEnd,
+                        selectionColor,
+                      ),
+                      softWrap: false,
+                    ),
+                  ),
+                ),
+              ),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onPanDown: (d) => startSelect(
+                  _hitAsciiByte(d.localPosition.dx, byteCount),
+                  fromAscii: true,
+                ),
+                onPanUpdate: (d) => updateSelect(
+                  _hitAsciiByte(d.localPosition.dx, byteCount),
+                  fromAscii: true,
+                ),
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.text,
+                  child: SizedBox(
+                    width: asciiWidth,
+                    child: Text.rich(
+                      _buildHighlightedSpan(
+                        parts.asciiPart,
+                        asciiStyle,
+                        asciiHlStart,
+                        asciiHlEnd,
+                        selectionColor,
+                      ),
+                      softWrap: false,
+                    ),
+                  ),
+                ),
+              ),
+              if (parts.peer != null) ...[
+                const SizedBox(width: 8),
+                Text(parts.peer!, softWrap: false, style: offsetStyle),
+              ],
+            ],
+          );
+
+          return ClipRect(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: rowWidget,
+            ),
+          );
+        },
+      ),
     );
   }
 }

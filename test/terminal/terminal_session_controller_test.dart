@@ -1,0 +1,471 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:clovecom/models/serial_port_model.dart';
+import 'package:clovecom/src/application/communication_runtime.dart';
+import 'package:clovecom/src/application/communication_sessions.dart';
+import 'package:clovecom/src/application/communication_transport.dart';
+import 'package:clovecom/src/terminal/ghostty_key_mapper.dart';
+import 'package:clovecom/src/terminal/terminal_engine.dart';
+import 'package:clovecom/src/terminal/terminal_session_controller.dart';
+import 'package:clovecom/ui/theme/terminal_color_schemes.dart';
+import 'package:clovecom/widgets/terminal/terminal_session_view.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../support/communication_transports.dart' show add, RecordingTransport;
+
+/// 纯内存终端引擎测试适配器（零 DLL 依赖）。
+class FakeTerminalEngine implements TerminalEngine {
+  FakeTerminalEngine({
+    required this.cols,
+    required this.rows,
+    this.onRenderHoldChanged,
+    this.onBell,
+    this.onTitleChanged,
+  }) : rowsData = List<TerminalRowSnapshot?>.filled(rows, null, growable: true);
+
+  final void Function(bool held)? onRenderHoldChanged;
+  final void Function()? onBell;
+  final void Function(String title)? onTitleChanged;
+
+  final List<Uint8List> writtenChunks = [];
+  final List<bool> implicitCrFlags = [];
+  final List<Uint8List> _pendingPtyWrites = [];
+
+  int syncCount = 0;
+  int colorSyncCount = 0;
+  int clearPendingCount = 0;
+  bool _disposed = false;
+  bool _renderHeld = false;
+  int _bellCount = 0;
+  String _title = '';
+  String _searchQuery = '';
+  bool _hasSelection = false;
+  TerminalColorsSnapshot? _colors;
+
+  @override
+  bool get disposed => _disposed;
+  @override
+  int cols;
+  @override
+  int rows;
+  @override
+  List<TerminalRowSnapshot?> rowsData;
+  @override
+  TerminalCursorSnapshot cursor = TerminalCursorSnapshot.hidden;
+  @override
+  TerminalScrollbarSnapshot scrollbar = TerminalScrollbarSnapshot.empty;
+  @override
+  TerminalColorsSnapshot? get colors => _colors;
+  @override
+  bool get renderHeld => _renderHeld;
+  @override
+  int get bellCount => _bellCount;
+  @override
+  String get title => _title;
+  @override
+  bool get hasSelection => _hasSelection;
+  @override
+  bool get isBracketedPasteMode => false;
+  @override
+  bool get isMouseTracking => false;
+  @override
+  TerminalMouseCursor get mouseShape => TerminalMouseCursor.text;
+  @override
+  String get searchQuery => _searchQuery;
+  @override
+  TerminalSelectionAutoscroll get selectionAutoscroll =>
+      TerminalSelectionAutoscroll.none;
+
+  void triggerRenderHold(bool held) {
+    _renderHeld = held;
+    onRenderHoldChanged?.call(held);
+  }
+
+  void triggerBell() {
+    _bellCount++;
+    onBell?.call();
+  }
+
+  void triggerTitle(String next) {
+    _title = next;
+    onTitleChanged?.call(next);
+  }
+
+  void enqueuePtyWrite(Uint8List bytes) => _pendingPtyWrites.add(bytes);
+
+  @override
+  void writeBytes(List<int> bytes, {bool implicitCrOnLf = false}) {
+    writtenChunks.add(Uint8List.fromList(bytes));
+    implicitCrFlags.add(implicitCrOnLf);
+  }
+
+  @override
+  void writeString(String text, {bool implicitCrOnLf = false}) =>
+      writeBytes(utf8.encode(text), implicitCrOnLf: implicitCrOnLf);
+
+  @override
+  List<Uint8List> takePendingPtyWrites() {
+    final out = List<Uint8List>.from(_pendingPtyWrites);
+    _pendingPtyWrites.clear();
+    return out;
+  }
+
+  @override
+  void clearPendingPtyWrites() {
+    clearPendingCount++;
+    _pendingPtyWrites.clear();
+  }
+
+  @override
+  void resize(int cols, int rows, {int cellWidthPx = 0, int cellHeightPx = 0}) {
+    this.cols = cols;
+    this.rows = rows;
+    rowsData = List<TerminalRowSnapshot?>.filled(rows, null, growable: true);
+  }
+
+  @override
+  void setScrollbackMaxBytes(int maxBytes) {}
+
+  @override
+  void syncDefaultColors({
+    required int foregroundRgb,
+    required int backgroundRgb,
+    int? cursorRgb,
+    required List<int> ansi16Rgb,
+  }) {
+    colorSyncCount++;
+    _colors = TerminalColorsSnapshot(
+      backgroundRgb: backgroundRgb,
+      foregroundRgb: foregroundRgb,
+      cursorRgb: cursorRgb,
+      paletteRgb: Int32List.fromList(ansi16Rgb),
+      version: (_colors?.version ?? 0) + 1,
+    );
+  }
+
+  @override
+  TerminalSyncMetrics syncRenderState() {
+    syncCount++;
+    return const TerminalSyncMetrics(
+      dirtyKind: TerminalDirtyKind.partial,
+      dirtyRows: 1,
+      syncMicroseconds: 10,
+    );
+  }
+
+  @override
+  void scrollDelta(int lines) {}
+  @override
+  void scrollToTop() {}
+  @override
+  void scrollToBottom() {}
+  @override
+  void scrollToRow(int rowOffset) {}
+  @override
+  void clearScreen() {}
+  @override
+  void reset() {}
+
+  @override
+  Uint8List encodeKeyEvent(MappedGhosttyKeyEvent mapped) =>
+      mapped.unshiftedCodepoint == 0 && mapped.utf8Text.isEmpty
+      ? Uint8List.fromList([0x0D])
+      : Uint8List(0);
+  @override
+  bool isPasteSafe(String text) => !text.contains('\n');
+  @override
+  Uint8List encodePaste(String text, {required bool bracketed}) =>
+      Uint8List.fromList(utf8.encode(text));
+  @override
+  Uint8List encodeMouseEvent({
+    required TerminalMouseAction action,
+    TerminalMouseButton? button,
+    required int mods,
+    required double x,
+    required double y,
+    required bool anyButtonPressed,
+  }) => Uint8List(0);
+  @override
+  void updateMouseGeometry({
+    required int screenWidth,
+    required int screenHeight,
+    required int cellWidth,
+    required int cellHeight,
+    int paddingTop = 0,
+    int paddingBottom = 0,
+    int paddingLeft = 0,
+    int paddingRight = 0,
+  }) {}
+
+  @override
+  bool handleSelectionPress({
+    required int col,
+    required int row,
+    required double x,
+    required double y,
+    required int timeNs,
+  }) => false;
+  @override
+  bool handleSelectionDrag({
+    required int col,
+    required int row,
+    required double x,
+    required double y,
+    required bool rectangle,
+    required int cellWidth,
+    required int paddingLeft,
+    required int screenHeight,
+  }) => false;
+  @override
+  void handleSelectionRelease({int? col, int? row}) {}
+  @override
+  bool handleSelectionAutoscrollTick({
+    required int col,
+    required int row,
+    required double x,
+    required double y,
+    required bool rectangle,
+    required int cellWidth,
+    required int paddingLeft,
+    required int screenHeight,
+  }) => false;
+
+  @override
+  bool selectAll() {
+    _hasSelection = true;
+    return true;
+  }
+
+  @override
+  void clearSelection() => _hasSelection = false;
+  @override
+  String formatSelectionPlain() => '';
+  @override
+  String formatTerminal(
+    TerminalExportFormat format, {
+    bool unwrap = true,
+    bool trim = true,
+  }) => '';
+
+  @override
+  void setSearchQuery(String query) => _searchQuery = query;
+  @override
+  TerminalSearchStatus stepSearch({int maxTicks = 16}) =>
+      TerminalSearchStatus.complete;
+  @override
+  void runSearchToCompletion() {}
+  @override
+  TerminalSearchSnapshot readSearchSnapshot() => _searchQuery.isEmpty
+      ? TerminalSearchSnapshot.empty
+      : TerminalSearchSnapshot(
+          query: _searchQuery,
+          totalMatches: 2,
+          selectedIndex: 0,
+          viewportMatches: const [],
+          complete: true,
+        );
+  @override
+  bool selectNextMatch() => true;
+  @override
+  bool selectPrevMatch() => true;
+  @override
+  List<TerminalSearchMatch> searchViewport(String query) => const [];
+
+  @override
+  void dispose() => _disposed = true;
+}
+
+void main() {
+  testWidgets('TerminalSessionController 无 DLL 下完成 64KB 回放、收包与看门狗恢复', (
+    tester,
+  ) async {
+    final transport = RecordingTransport()..finish();
+    final runtime = CommunicationRuntime(
+      transportFactory: (_) async => transport,
+    );
+    add(runtime, 't1');
+    final sessions = CommunicationSessions(
+      runtime: runtime,
+      defaults: DisplayConfig.new,
+    );
+    await sessions.ready;
+    await sessions.connect('t1', sessions.layout.groups.first);
+    final session = sessions['t1']!;
+    addTearDown(() async {
+      sessions.dispose();
+      await runtime.dispose();
+    });
+
+    // 在创建终端控制器前先接收历史 RX 数据
+    transport.input.add(TransportInput(Uint8List.fromList(utf8.encode('BOOT\n'))));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    late FakeTerminalEngine fake;
+    final controller = TerminalSessionController.of(
+      session,
+      engineFactory: ({
+        required int cols,
+        required int rows,
+        void Function(bool held)? onRenderHoldChanged,
+        void Function()? onBell,
+        void Function(String title)? onTitleChanged,
+      }) {
+        return fake = FakeTerminalEngine(
+          cols: cols,
+          rows: rows,
+          onRenderHoldChanged: onRenderHoldChanged,
+          onBell: onBell,
+          onTitleChanged: onTitleChanged,
+        );
+      },
+    );
+
+    // 验证热区回放 + 回放阶段清除了待发 PTY 应答 + 首屏已同步
+    expect(fake.writtenChunks, isNotEmpty);
+    expect(utf8.decode(fake.writtenChunks.first), 'BOOT\n');
+    expect(fake.clearPendingCount, 1);
+    expect(fake.syncCount, 1);
+
+    // 订阅监听者后测试 RENDER_HOLD 挂起与 1s 看门狗自动解除
+    var notifications = 0;
+    controller.addListener(() => notifications++);
+    fake.triggerRenderHold(true);
+    transport.input.add(TransportInput(Uint8List.fromList(utf8.encode('LIVE'))));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(fake.syncCount, 1); // 挂起期间不触发同步
+
+    // 推进超过 1000ms 看门狗超时，自动强制同步一次
+    await tester.pump(const Duration(milliseconds: 1000));
+    expect(fake.syncCount, greaterThan(1));
+    expect(notifications, greaterThan(0));
+  });
+
+  testWidgets('TerminalSessionView 引擎初始化失败时优雅降级并可一键切回调试模式', (
+    tester,
+  ) async {
+    final transport = RecordingTransport()..finish();
+    final runtime = CommunicationRuntime(
+      transportFactory: (_) async => transport,
+    );
+    add(runtime, 't2');
+    final sessions = CommunicationSessions(
+      runtime: runtime,
+      defaults: DisplayConfig.new,
+    );
+    await sessions.ready;
+    await sessions.connect('t2', sessions.layout.groups.first);
+    final session = sessions['t2']!;
+    addTearDown(() async {
+      sessions.dispose();
+      await runtime.dispose();
+    });
+
+    var switchedToDebug = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TerminalSessionView(
+            session: session,
+            connection: runtime.connection('t2'),
+            saveDisplay: () {},
+            layoutMenu: const [],
+            onSwitchToDebug: () => switchedToDebug = true,
+            engineFactory: ({
+              required int cols,
+              required int rows,
+              void Function(bool held)? onRenderHoldChanged,
+              void Function()? onBell,
+              void Function(String title)? onTitleChanged,
+            }) => throw const TerminalUnavailableException('缺少 ghostty-vt.dll'),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('terminal-fallback-t2')), findsOneWidget);
+    expect(find.text('终端引擎初始化失败'), findsOneWidget);
+    expect(find.textContaining('缺少 ghostty-vt.dll'), findsOneWidget);
+
+    await tester.tap(find.text('切换回调试模式'));
+    await tester.pump();
+    expect(switchedToDebug, isTrue);
+  });
+
+  testWidgets('TerminalSessionController 按 scheme.id 去重配色同步并应用 Enter 行尾序列', (
+    tester,
+  ) async {
+    final transport = RecordingTransport()..finish();
+    final runtime = CommunicationRuntime(
+      transportFactory: (_) async => transport,
+    );
+    add(runtime, 't3');
+    final sessions = CommunicationSessions(
+      runtime: runtime,
+      defaults: DisplayConfig.new,
+    );
+    await sessions.ready;
+    await sessions.connect('t3', sessions.layout.groups.first);
+    final session = sessions['t3']!;
+    addTearDown(() async {
+      sessions.dispose();
+      await runtime.dispose();
+    });
+
+    late FakeTerminalEngine fake;
+    final controller = TerminalSessionController.of(
+      session,
+      engineFactory: ({
+        required int cols,
+        required int rows,
+        void Function(bool held)? onRenderHoldChanged,
+        void Function()? onBell,
+        void Function(String title)? onTitleChanged,
+      }) => fake = FakeTerminalEngine(cols: cols, rows: rows),
+    );
+
+    final light = terminalColorSchemes.first;
+    final dark = terminalColorSchemes.last;
+    controller.syncColorScheme(light);
+    controller.syncColorScheme(light);
+    expect(fake.colorSyncCount, 1);
+    controller.syncColorScheme(dark);
+    expect(fake.colorSyncCount, 2);
+
+    const enterEvent = KeyDownEvent(
+      physicalKey: PhysicalKeyboardKey.enter,
+      logicalKey: LogicalKeyboardKey.enter,
+      timeStamp: Duration.zero,
+    );
+    expect(
+      controller
+          .encodeFlutterKeyEvent(
+            enterEvent,
+            enterSequence: TerminalEnterSequence.cr,
+          )
+          .bytes,
+      orderedEquals([0x0D]),
+    );
+    expect(
+      controller
+          .encodeFlutterKeyEvent(
+            enterEvent,
+            enterSequence: TerminalEnterSequence.lf,
+          )
+          .bytes,
+      orderedEquals([0x0A]),
+    );
+    expect(
+      controller
+          .encodeFlutterKeyEvent(
+            enterEvent,
+            enterSequence: TerminalEnterSequence.crlf,
+          )
+          .bytes,
+      orderedEquals([0x0D, 0x0A]),
+    );
+  });
+}

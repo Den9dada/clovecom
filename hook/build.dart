@@ -17,5 +17,17 @@ Future<void> main(List<String> arguments) async {
         linkMode: DynamicLoadingSystem(Uri.file('ws2_32.dll')),
       ),
     );
+    final ghosttyDll = input.packageRoot.resolve(
+      'third_party/ghostty_vt/bin/ghostty-vt.dll',
+    );
+    output.assets.code.add(
+      CodeAsset(
+        package: 'clovecom',
+        name: 'src/third_party/ghostty_vt.g.dart',
+        linkMode: DynamicLoadingBundled(),
+        file: ghosttyDll,
+      ),
+    );
+    output.dependencies.add(ghosttyDll);
   });
 }

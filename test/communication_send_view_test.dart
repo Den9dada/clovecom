@@ -11,6 +11,7 @@ import 'package:clovecom/ui/theme/app_theme_controller.dart';
 import 'package:clovecom/views/serial_port/serial_port_view.dart';
 import 'package:clovecom/widgets/communication_session_data_view.dart';
 import 'package:clovecom/widgets/desktop_title_bar.dart';
+import 'package:clovecom/widgets/session/session_pane_shell.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart'
     show
@@ -300,14 +301,23 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: CommunicationSessionDataView(
+          body: SessionPaneShell(
             session: session,
+            connection: runtime.connection('a'),
             saveDisplay: () {},
-            layoutMenu: const [],
-            sendSettings: (_) {
-              menuBuilds++;
-              return const [];
-            },
+            bodyBuilder: (_, commands, fileTransferMenu, onZoomDelta, _) =>
+                CommunicationSessionDataView(
+                  session: session,
+                  saveDisplay: () {},
+                  layoutMenu: const [],
+                  commands: commands,
+                  fileTransferMenu: fileTransferMenu,
+                  onZoomDelta: onZoomDelta,
+                  sendSettings: (_) {
+                    menuBuilds++;
+                    return const [];
+                  },
+                ),
           ),
         ),
       ),
@@ -627,7 +637,7 @@ void main() {
     });
     await tester.pump(const Duration(milliseconds: 50));
     await _openDataMenu(tester, find.byType(CommunicationSessionDataView));
-    await tester.tap(find.text('会话数据选项'));
+    await tester.tap(find.text('视图选项'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('隐藏接收'));
     await tester.pumpAndSettle();
@@ -657,7 +667,7 @@ void main() {
     );
     await untilVisible('历史中的发送');
     await _openDataMenu(tester, find.byType(CommunicationSessionDataView));
-    await tester.tap(find.text('会话数据选项'));
+    await tester.tap(find.text('视图选项'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('隐藏接收'));
     await untilVisible('记录 1281');
@@ -974,9 +984,9 @@ void main() {
     await _openDataMenu(tester, aDataView);
     expect(find.text('向前回看历史'), findsNothing);
     expect(find.text('回到实时数据'), findsNothing);
-    await tester.tap(find.text('会话数据选项'));
+    await tester.tap(find.text('字号缩放'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('放大数据字号'));
+    await tester.tap(find.text('放大字号'));
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(find.textContaining('A1')).style!.fontSize, 14);
     expect(tester.widget<Text>(find.textContaining('B2')).style!.fontSize, 13);
@@ -1014,8 +1024,10 @@ void main() {
       kind: PointerDeviceKind.mouse,
     );
     await tester.pumpAndSettle();
-    expect(find.text('会话组布局'), findsNothing);
-    expect(find.text('发送配置'), findsNothing);
+    expect(find.text('会话组布局'), findsOneWidget);
+    expect(find.text('发送配置'), findsOneWidget);
+    await tester.tap(find.text('左边距栏'));
+    await tester.pumpAndSettle();
     expect(find.text('行号'), findsOneWidget);
     expect(find.text('折叠标记'), findsNothing);
     expect(find.text('时间戳'), findsOneWidget);
@@ -1026,6 +1038,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getSize(gutter).width, lessThan(previousGutterWidth));
     expect(tester.getSize(otherGutter).width, otherGutterWidth);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     final multiline = find.textContaining('末行');
@@ -1074,7 +1087,7 @@ void main() {
     await _mount(tester, runtime);
     await openSessionFromList(tester, 'a');
     await _openDataMenu(tester, find.byType(CommunicationSessionDataView));
-    await tester.tap(find.text('会话数据选项'));
+    await tester.tap(find.text('视图选项'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('自动换行'));
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -1265,7 +1278,7 @@ void main() {
     expect(dataText('发送一'), findsOneWidget);
 
     await _openDataMenu(tester, view);
-    await tester.tap(find.text('会话数据选项'));
+    await tester.tap(find.text('视图选项'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('隐藏接收'));
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -1282,7 +1295,11 @@ void main() {
     }
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    expect(find.text('RX 10 B · TX 9 B'), findsOneWidget);
+    final statsText = tester
+        .widget<Text>(find.byKey(const ValueKey('session-statistics-a')))
+        .data!;
+    expect(statsText, contains('RX 10 B'));
+    expect(statsText, contains('TX 9 B'));
     expect(tester.widget<CustomScrollView>(scroll), same(original));
 
     await tester.enterText(_input('a'), '发送二');
