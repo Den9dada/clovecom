@@ -1,5 +1,6 @@
-import 'package:clovecom/protocol_editor.dart';
+import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
 import 'package:flutter_test/flutter_test.dart';
+
 import '../../support/protocol_messages.dart';
 
 void main() {
@@ -131,8 +132,6 @@ void main() {
       name: '无类型字段',
       fields: [a.fields.first],
       fixedLength: 2,
-      kind: PayloadKind.display,
-      mapping: {},
     );
     expect(
       () => ProtocolDefinition.collection(
@@ -144,18 +143,19 @@ void main() {
     );
   });
 
-  test('新格式往返保留类型与映射，旧格式保持原有字节行为', () {
+  test('统一格式往返保留多消息和单消息的字节行为', () {
     final restored = ProtocolDefinition.fromJson(mixedProtocol().toJson());
-    expect(restored.toJson()['version'], 3);
+    expect(restored.toJson()['version'], ProtocolDefinition.formatVersion);
     expect(restored.messageTypes.map((m) => m.name), ['定位', '心跳', '观测']);
-    expect(restored.messageTypes.last.distanceUnit, DistanceUnit.centimeters);
     final old = messageDefinition();
     final oldRestored = ProtocolDefinition.fromJson(old.toJson());
     expect(oldRestored.toJson(), old.toJson());
     expect(
-      FrameDecoder(
-        oldRestored,
-      ).add([0xaa, 0x55, 1, 7, 8, 9]).frames.single.values['tag'],
+      FrameDecoder(oldRestored)
+          .add([0xaa, 0x55, 1, 7, 8, 9])
+          .frames
+          .single
+          .values['tag'],
       7,
     );
     expect(
@@ -192,7 +192,6 @@ void main() {
     final checked = ProtocolDefinition(
       id: 'checked',
       name: '校验消息',
-      kind: PayloadKind.display,
       fixedLength: 5,
       checksum: ChecksumKind.xor8,
       fields: [
@@ -206,12 +205,10 @@ void main() {
         ProtocolField(name: 'value', size: 2),
         ProtocolField(name: 'check', size: 1, role: FieldRole.checksum),
       ],
-      mapping: {},
     );
     final tailed = ProtocolDefinition(
       id: 'tail',
       name: '帧尾消息',
-      kind: PayloadKind.display,
       fields: [
         ProtocolField(
           name: 'head',
@@ -229,7 +226,6 @@ void main() {
           fromEnd: true,
         ),
       ],
-      mapping: {},
     );
     final protocol = ProtocolDefinition.collection(
       id: 'p',

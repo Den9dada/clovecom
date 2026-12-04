@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:clovecom/services/serial/serial_port_catalog.dart';
-import 'package:clovecom/widgets/serial_port_input.dart';
+import 'package:clovecom/features/communication/application/serial/serial_port_catalog.dart';
+import 'package:clovecom/features/communication/presentation/serial_port_input.dart';
 import 'serial_port_directory_test.dart' show ports;
 
 void main() {

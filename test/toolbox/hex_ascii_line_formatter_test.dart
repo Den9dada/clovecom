@@ -1,4 +1,4 @@
-import 'package:clovecom/services/toolbox/hex_ascii_line_formatter.dart';
+import 'package:clovecom/features/toolbox/domain/hex_ascii_line_formatter.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

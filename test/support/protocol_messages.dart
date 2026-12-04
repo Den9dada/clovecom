@@ -1,17 +1,14 @@
-import 'package:clovecom/protocol_editor.dart';
+import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
 
 ProtocolDefinition messageDefinition({
   int type = 1,
   String name = '定位',
-  PayloadKind kind = PayloadKind.position,
+  bool compact = false,
   List<int> header = const [0xaa, 0x55],
-  DistanceUnit distanceUnit = DistanceUnit.meters,
 }) => ProtocolDefinition(
   id: 'type_$type',
   name: name,
-  kind: kind,
-  distanceUnit: distanceUnit,
-  fixedLength: kind == PayloadKind.display ? 4 : 6,
+  fixedLength: compact ? 4 : 6,
   fields: [
     ProtocolField(
       name: 'head',
@@ -26,7 +23,7 @@ ProtocolDefinition messageDefinition({
       role: FieldRole.frameId,
       fixed: [type],
     ),
-    if (kind == PayloadKind.display)
+    if (compact)
       ProtocolField(name: 'counter', size: 1)
     else ...[
       ProtocolField(name: 'tag', size: 1),
@@ -34,15 +31,6 @@ ProtocolDefinition messageDefinition({
       ProtocolField(name: 'second', size: 1),
     ],
   ],
-  mapping: switch (kind) {
-    PayloadKind.position => {'tagId': 'tag', 'x': 'first', 'y': 'second'},
-    PayloadKind.observation => {
-      'tagId': 'tag',
-      'angle': 'first',
-      'distance': 'second',
-    },
-    PayloadKind.display => {},
-  },
 );
 
 ProtocolDefinition mixedProtocol() => ProtocolDefinition.collection(
@@ -50,20 +38,14 @@ ProtocolDefinition mixedProtocol() => ProtocolDefinition.collection(
   name: '混合协议',
   messageTypes: [
     messageDefinition(),
-    messageDefinition(type: 2, name: '心跳', kind: PayloadKind.display),
-    messageDefinition(
-      type: 3,
-      name: '观测',
-      kind: PayloadKind.observation,
-      distanceUnit: DistanceUnit.centimeters,
-    ),
+    messageDefinition(type: 2, name: '心跳', compact: true),
+    messageDefinition(type: 3, name: '观测'),
   ],
 );
 
 ProtocolDefinition variableMessage() => ProtocolDefinition(
   id: 'variable',
   name: '可变数据',
-  kind: PayloadKind.display,
   lengthCoverageMode: true,
   maxFrameLength: 64,
   fields: [
@@ -86,5 +68,4 @@ ProtocolDefinition variableMessage() => ProtocolDefinition(
       derivedField: 'body',
     ),
   ],
-  mapping: {},
 );

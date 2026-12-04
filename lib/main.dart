@@ -1,24 +1,25 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'src/application/app_update.dart';
-import 'src/application/communication_runtime.dart';
-import 'src/application/communication_configuration_store.dart';
-import 'src/io/app_update_preferences.dart';
-import 'src/io/interface_scan.dart';
-import 'src/platform/windows_app_update.dart';
-import 'services/serial/serial_port_catalog.dart';
+import 'app/application/app_update.dart';
+import 'features/communication/communication.dart';
+import 'app/platform/app_update_preferences.dart';
+import 'app/platform/windows_app_update.dart';
+import 'features/protocol_editor/protocol_editor.dart';
+import 'features/ch34x/ch34x.dart';
+import 'shared/workbench/status_bar_service.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 
-import 'ui/desktop_theme.dart';
-import 'ui/layout/responsive.dart';
-import 'ui/theme/app_theme_controller.dart';
-import 'ui/widgets/ds_toast.dart';
-import 'views/home/home_view.dart';
+import 'shared/design_system/desktop_theme.dart';
+import 'shared/design_system/layout/responsive.dart';
+import 'shared/design_system/theme/app_theme_controller.dart';
+import 'shared/design_system/widgets/ds_toast.dart';
+import 'app/presentation/home_view.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -33,12 +34,12 @@ Future<void> main() async {
     await windowManager.ensureInitialized();
     await windowManager.setPreventClose(true);
     await windowManager.waitUntilReadyToShow(
-      const WindowOptions(
-        size: Size(1440, 900),
-        minimumSize: Size(1240, 860),
+      WindowOptions(
+        size: AppWindowMetrics.preferredSize,
+        minimumSize: AppWindowMetrics.minimumSize,
         center: true,
         title: '通信助手',
-        backgroundColor: Colors.white,
+        backgroundColor: AppDesignTokens.fallbackLight.bgCanvas,
         titleBarStyle: TitleBarStyle.hidden,
         windowButtonVisibility: false,
       ),
@@ -53,7 +54,24 @@ Future<void> main() async {
     interfaceScanner: () => scanInterfaceEndpoints(SerialPortCatalog()),
   );
   await runtime.initialize();
-  runApp(MyApp(runtime: runtime, ownsRuntime: true, manageWindow: desktop));
+  final protocolLibrary = ProtocolLibrary();
+  try {
+    final supportDir = await getApplicationSupportDirectory();
+    await protocolLibrary.initialize(
+      file: File('${supportDir.path}/protocols/library-v6.json'),
+    );
+  } catch (error) {
+    debugPrint('初始化协议库失败：$error');
+  }
+  runApp(
+    MyApp(
+      runtime: runtime,
+      ownsRuntime: true,
+      protocolLibrary: protocolLibrary,
+      ownsProtocolLibrary: true,
+      manageWindow: desktop,
+    ),
+  );
 }
 
 class MyApp extends StatefulWidget {
@@ -61,34 +79,57 @@ class MyApp extends StatefulWidget {
     super.key,
     this.runtime,
     this.ownsRuntime = false,
+    this.protocolLibrary,
+    this.ownsProtocolLibrary = false,
     this.manageWindow = false,
     this.updateController,
+    this.statusBar,
+    this.createCh341Service,
   });
   final CommunicationRuntime? runtime;
-  final bool ownsRuntime, manageWindow;
+  final bool ownsRuntime, ownsProtocolLibrary, manageWindow;
+  final ProtocolLibrary? protocolLibrary;
   final AppUpdateController? updateController;
+  final StatusBarService? statusBar;
+  final Ch341ServiceFactory? createCh341Service;
   @override
   State<MyApp> createState() => _MyAppState();
 }
 
-class _MyAppState extends State<MyApp> with WindowListener {
+class _MyAppState extends State<MyApp>
+    with WindowListener, WidgetsBindingObserver {
   late final CommunicationRuntime _runtime =
       widget.runtime ?? CommunicationRuntime();
+  late final ProtocolLibrary _protocolLibrary =
+      widget.protocolLibrary ?? ProtocolLibrary();
   final _themeController = AppThemeController();
+  late final StatusBarService _statusBar;
+  late final bool _ownsStatusBar;
   AppUpdateController? _updateController;
   bool _ownsUpdateController = false;
   bool _closingWindow = false;
   bool _allowNativeClose = false;
   String? _reportedConfigurationError;
   bool get _ownsRuntime => widget.runtime == null || widget.ownsRuntime;
+  bool get _ownsProtocolLibrary =>
+      widget.protocolLibrary == null || widget.ownsProtocolLibrary;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _themeController.updatePlatformBrightness(
+      WidgetsBinding.instance.platformDispatcher.platformBrightness,
+    );
+    _ownsStatusBar = widget.statusBar == null;
+    _statusBar = widget.statusBar ?? StatusBarService();
     if (widget.manageWindow) windowManager.addListener(this);
     _runtime.workspaceChanges.addListener(_configurationChanged);
     unawaited(_themeController.load());
-    unawaited(_runtime.initialize());
+    if (!_runtime.configurationReady) unawaited(_runtime.initialize());
+    if (!_protocolLibrary.initialized) {
+      unawaited(_initProtocolLibrary());
+    }
     if (widget.updateController != null) {
       _updateController = widget.updateController;
     } else if (widget.manageWindow &&
@@ -99,6 +140,14 @@ class _MyAppState extends State<MyApp> with WindowListener {
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _configurationChanged(),
     );
+  }
+
+  Future<void> _initProtocolLibrary() async {
+    try {
+      await _protocolLibrary.initialize();
+    } catch (error) {
+      debugPrint('初始化内存协议库失败：$error');
+    }
   }
 
   Future<void> _initAppUpdate() async {
@@ -145,6 +194,7 @@ class _MyAppState extends State<MyApp> with WindowListener {
     _closingWindow = true;
     try {
       await _runtime.flushConfiguration();
+      await _themeController.flush();
       if (_ownsRuntime) await _runtime.dispose();
       if (defaultTargetPlatform == TargetPlatform.windows) {
         // Windows 插件的 destroy 直接投递 WM_QUIT。放行 WM_CLOSE，
@@ -171,11 +221,21 @@ class _MyAppState extends State<MyApp> with WindowListener {
   }
 
   @override
+  void didChangePlatformBrightness() {
+    _themeController.updatePlatformBrightness(
+      WidgetsBinding.instance.platformDispatcher.platformBrightness,
+    );
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (widget.manageWindow) windowManager.removeListener(this);
     _runtime.workspaceChanges.removeListener(_configurationChanged);
     if (_ownsUpdateController) _updateController?.dispose();
     _themeController.dispose();
+    if (_ownsStatusBar) _statusBar.dispose();
+    if (_ownsProtocolLibrary) _protocolLibrary.dispose();
     if (_ownsRuntime) {
       unawaited(
         _runtime.dispose().catchError((Object error) {
@@ -187,23 +247,32 @@ class _MyAppState extends State<MyApp> with WindowListener {
   }
 
   @override
-  Widget build(BuildContext context) => AppThemeScope(
-    controller: _themeController,
-    child: ListenableBuilder(
-      listenable: _themeController,
-      builder: (context, _) => MaterialApp(
-        title: '通信助手',
-        debugShowCheckedModeBanner: false,
-        theme: buildDesktopTheme(scheme: _themeController.scheme),
-        themeAnimationDuration: Duration.zero,
-        builder: (context, child) => DsToastHost(
-          key: DsToastHostState.rootKey,
-          child: ResponsiveScope(child: child!),
-        ),
-        home: HomeView(
-          communication: _runtime,
-          updateController: _updateController,
-          onExitForUpdate: _closeWindow,
+  Widget build(BuildContext context) => MultiProvider(
+    providers: [
+      ChangeNotifierProvider<CommunicationRuntime>.value(value: _runtime),
+      ChangeNotifierProvider<ProtocolLibrary>.value(value: _protocolLibrary),
+      Provider<StatusBarService>.value(value: _statusBar),
+      Provider<Ch341ServiceFactory>.value(
+        value: widget.createCh341Service ?? Ch341ServiceWin32.new,
+      ),
+    ],
+    child: AppThemeScope(
+      controller: _themeController,
+      child: ListenableBuilder(
+        listenable: _themeController,
+        builder: (context, _) => MaterialApp(
+          title: '通信助手',
+          debugShowCheckedModeBanner: false,
+          theme: buildDesktopTheme(scheme: _themeController.scheme),
+          themeAnimationDuration: Duration.zero,
+          builder: (context, child) => DsToastHost(
+            key: DsToastHostState.rootKey,
+            child: ResponsiveScope(child: child!),
+          ),
+          home: HomeView(
+            updateController: _updateController,
+            onExitForUpdate: _closeWindow,
+          ),
         ),
       ),
     ),

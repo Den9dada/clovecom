@@ -2,15 +2,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:async';
 import 'dart:typed_data';
-import 'package:clovecom/protocol_editor.dart';
-import 'package:clovecom/src/application/lua_runtime.dart';
-import 'package:clovecom/src/application/firmware_upgrade.dart';
-import 'package:clovecom/src/io/connections.dart';
+import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
+import 'package:clovecom/features/protocol_editor/application/lua_runtime.dart';
+import 'package:clovecom/shared/transport/connections.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 String script(String body) => newInteractionSource(
-  '测试升级',
-  InteractionPurpose.upgrade,
+  '测试脚本',
+  InteractionPurpose.control,
 ).replaceFirst('  ctx:fail("NotImplemented", "请先编写实际交互步骤和成功判据")', body);
 
 void main() {
@@ -28,7 +27,6 @@ void main() {
       LuaRunContext(
         config: ConnectionConfig(
           id: 'a',
-          protocolId: '',
           kind: TransportKind.serial,
           serialPort: 'COM1',
         ),
@@ -38,7 +36,7 @@ void main() {
     );
     final messages = <String>[];
     final sub = run.events.listen((event) {
-      if (event.message != null) messages.add(event.message!);
+      if (event.log != null) messages.add(event.log!);
     });
     await run.released;
     await sub.cancel();
@@ -62,7 +60,6 @@ void main() {
       LuaRunContext(
         config: ConnectionConfig(
           id: 'a',
-          protocolId: '',
           kind: TransportKind.serial,
           serialPort: 'COM1',
         ),
@@ -93,13 +90,12 @@ void main() {
       () => LuaRunContext(
         config: ConnectionConfig(
           id: 'a',
-          protocolId: '',
           kind: TransportKind.serial,
           serialPort: 'COM1',
         ),
         inbound: const Stream.empty(),
         send: (_) async {},
-        firmware: Uint8List(16777217),
+        inputFile: Uint8List(16777217),
       ),
       throwsA(isA<LuaHostError>()),
     );
@@ -119,7 +115,6 @@ void main() {
       LuaRunContext(
         config: ConnectionConfig(
           id: 'a',
-          protocolId: '',
           kind: TransportKind.serial,
           serialPort: 'COM1',
         ),
@@ -132,7 +127,7 @@ void main() {
     paused.pause();
     try {
       final event = await terminal.timeout(const Duration(milliseconds: 1500));
-      expect(event.terminal, UpgradeTerminal.failed);
+      expect(event.terminal, ProtocolRunTerminal.failed);
       expect(event.error, contains('ResourceLimit'));
     } finally {
       paused.resume();
@@ -143,7 +138,7 @@ void main() {
 
   test('真实Lua进程总量有上限，超额运行明确失败且已有运行继续', () async {
     final runs = <LuaRun>[];
-    final terminals = <Future<UpgradeRunEvent>>[];
+    final terminals = <Future<ProtocolRunEvent>>[];
     for (var i = 0; i < 5; i++) {
       final run = LuaRuntime().start(
         InteractionProtocol(
@@ -157,7 +152,6 @@ void main() {
         LuaRunContext(
           config: ConnectionConfig(
             id: 'a',
-            protocolId: '',
             kind: TransportKind.serial,
             serialPort: 'COM1',
           ),
@@ -172,7 +166,7 @@ void main() {
       final rejected = await terminals.last.timeout(
         const Duration(milliseconds: 1500),
       );
-      expect(rejected.terminal, UpgradeTerminal.failed);
+      expect(rejected.terminal, ProtocolRunTerminal.failed);
       expect(rejected.error, contains('ResourceLimit'));
     } finally {
       await Future.wait(runs.map((run) => run.cancel()));
@@ -195,7 +189,6 @@ void main() {
       LuaRunContext(
         config: ConnectionConfig(
           id: 'a',
-          protocolId: '',
           kind: TransportKind.serial,
           serialPort: 'COM1',
         ),
@@ -244,7 +237,6 @@ void main() {
     LuaRunContext context() => LuaRunContext(
       config: ConnectionConfig(
         id: 'a',
-        protocolId: '',
         kind: TransportKind.serial,
         serialPort: 'COM1',
       ),

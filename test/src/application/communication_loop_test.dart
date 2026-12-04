@@ -1,9 +1,9 @@
-import 'package:clovecom/src/application/communication_transport.dart';
+import 'package:clovecom/features/communication/application/communication_transport.dart';
 
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:clovecom/src/application/communication_runtime.dart';
+import 'package:clovecom/features/communication/application/communication_runtime.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/communication_transports.dart'
@@ -11,6 +11,43 @@ import '../../support/communication_transports.dart'
 import 'communication_runtime_test.dart' show eventually;
 
 void main() {
+  test('循环进度只通知对应连接，工作区和其他连接保持静止', () async {
+    final transport = RecordingTransport()..finish();
+    final runtime = CommunicationRuntime(
+      transportFactory: (_) async => transport,
+    );
+    addTearDown(runtime.dispose);
+    add(runtime, 'a');
+    add(runtime, 'b');
+    await runtime.openConnection('a');
+
+    var globalChanges = 0;
+    var workspaceChanges = 0;
+    var otherChanges = 0;
+    final progressed = Completer<void>();
+    runtime.addListener(() => globalChanges++);
+    runtime.workspaceChanges.addListener(() => workspaceChanges++);
+    runtime.loopChangesFor('b')!.addListener(() => otherChanges++);
+    runtime.loopChangesFor('a')!.addListener(() {
+      if (runtime.loopFor('a')!.completedRounds >= 3 &&
+          !progressed.isCompleted) {
+        progressed.complete();
+      }
+    });
+
+    runtime.startLoop(
+      'a',
+      Uint8List.fromList([0x41]),
+      interval: const Duration(milliseconds: 1),
+    );
+    await progressed.future.timeout(const Duration(seconds: 2));
+    runtime.stopLoop('a');
+    expect(runtime.loopFor('a')!.phase, LoopPhase.stopped);
+    expect(globalChanges, 0);
+    expect(workspaceChanges, 0);
+    expect(otherChanges, 0);
+  });
+
   test('观察到开始发送后立即停止仍能定向取消该在途写', () async {
     final transport = CancelTransport();
     final runtime = CommunicationRuntime(
@@ -19,7 +56,7 @@ void main() {
     addTearDown(runtime.dispose);
     add(runtime, 'a');
     await runtime.openConnection('a');
-    runtime.addListener(() {
+    runtime.loopChangesFor('a')!.addListener(() {
       if (runtime.loopFor('a')?.phase == LoopPhase.running) {
         runtime.stopLoop('a');
       }

@@ -1,14 +1,14 @@
 import 'dart:convert';
-import 'package:clovecom/protocol_editor.dart';
-import 'package:clovecom/ui/controllers/app_controller.dart';
-import 'package:clovecom/ui/layout/responsive.dart';
-import 'package:clovecom/ui/pages/protocol_editor_page.dart';
+import 'package:clovecom/features/protocol_editor/application/drafts.dart';
+import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
+import 'package:clovecom/shared/design_system/layout/responsive.dart';
+import 'package:clovecom/features/protocol_editor/protocol_editor_page.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'support/protocol_messages.dart';
 
-Future<AppController> mountEditor(
+Future<ProtocolLibrary> mountEditor(
   WidgetTester tester, {
   Size size = const Size(1440, 900),
 }) async {
@@ -20,30 +20,26 @@ Future<AppController> mountEditor(
     id: 'second',
     name: '协议二',
     messageTypes: [
-      messageDefinition(type: 4, name: '状态消息', kind: PayloadKind.display),
+      messageDefinition(type: 4, name: '状态消息', compact: true),
     ],
   );
   final library = ProtocolLibrary();
   await tester.runAsync(() => library.initialize());
   library.importProtocol(const JsonEncoder().convert(mixedProtocol().toJson()));
   library.importProtocol(const JsonEncoder().convert(second.toJson()));
-  final controller = AppController(library);
-  addTearDown(() {
-    controller.dispose();
-    library.dispose();
-  });
+  addTearDown(library.dispose);
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
         body: Responsive(
           canvasSize: size,
           density: appDensityFor(size),
-          child: ProtocolEditorPage(controller: controller),
+          child: ProtocolEditorPage(library: library),
         ),
       ),
     ),
   );
-  return controller;
+  return library;
 }
 
 void main() {
@@ -161,10 +157,10 @@ void main() {
     expect(first.selectedMessageIndex, 1);
     await tester.tap(message(second, 0));
     await tester.pumpAndSettle();
-    expect(controller.selectedProtocolId, second.id);
+    expect(find.text('消息类型：状态消息'), findsOneWidget);
     await tester.tap(find.byKey(ValueKey('protocol-node-${first.id}')));
     await tester.pumpAndSettle();
-    expect(controller.selectedProtocolId, first.id);
+    expect(find.text('消息类型：心跳'), findsOneWidget);
     expect(message(first, 1), findsNothing);
     expect(first.fieldCount, 4);
     await tester.tap(find.byKey(ValueKey('protocol-node-toggle-${first.id}')));

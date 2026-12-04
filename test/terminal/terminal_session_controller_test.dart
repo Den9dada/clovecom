@@ -1,15 +1,16 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:clovecom/models/serial_port_model.dart';
-import 'package:clovecom/src/application/communication_runtime.dart';
-import 'package:clovecom/src/application/communication_sessions.dart';
-import 'package:clovecom/src/application/communication_transport.dart';
-import 'package:clovecom/src/terminal/ghostty_key_mapper.dart';
-import 'package:clovecom/src/terminal/terminal_engine.dart';
-import 'package:clovecom/src/terminal/terminal_session_controller.dart';
-import 'package:clovecom/ui/theme/terminal_color_schemes.dart';
-import 'package:clovecom/widgets/terminal/terminal_session_view.dart';
+import 'package:clovecom/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom/features/communication/application/communication_sessions.dart';
+import 'package:clovecom/features/communication/application/communication_transport.dart';
+import 'package:clovecom/features/communication/application/terminal/ghostty_key_mapper.dart';
+import 'package:clovecom/features/communication/application/terminal/terminal_engine.dart';
+import 'package:clovecom/features/communication/presentation/terminal/terminal_session_controller.dart';
+import 'package:clovecom/shared/design_system/theme/terminal_color_schemes.dart';
+import 'package:clovecom/features/communication/presentation/terminal/render_terminal.dart';
+import 'package:clovecom/features/communication/presentation/terminal/terminal_session_view.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -279,6 +280,66 @@ class FakeTerminalEngine implements TerminalEngine {
 }
 
 void main() {
+  testWidgets('终端语义读取可见行，略过隐藏单元格和视口外行', (tester) async {
+    final engine = FakeTerminalEngine(cols: 6, rows: 2);
+    TerminalRowSnapshot row(int id, List<TerminalCell> cells) =>
+        TerminalRowSnapshot(
+          id0: id,
+          id1: 0,
+          cells: cells,
+          hasWideOrComplex: true,
+          version: 1,
+        );
+    TerminalCell cell(String text, {int wide = 0, int flags = 0}) =>
+        TerminalCell(
+          text: text,
+          wide: wide,
+          fg: const TerminalColor.none(),
+          bg: const TerminalColor.none(),
+          flags: flags,
+        );
+    engine.rowsData = [
+      row(1, [
+        cell('甲', wide: 1),
+        cell('', wide: 2),
+        cell('A'),
+        cell('秘密', flags: TerminalStyleFlags.invisible),
+      ]),
+      row(2, [cell('视口外')]),
+    ];
+
+    Future<void> paint(int version) => tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: 160,
+            height: 12,
+            child: RenderTerminal(
+              engine: engine,
+              scheme: defaultTerminalColorScheme,
+              fontSize: 13,
+              repaintVersion: version,
+              hasFocus: false,
+              showLineNumbers: false,
+              showTimestamps: false,
+              gutterPadding: false,
+              padding: EdgeInsets.zero,
+            ),
+          ),
+        ),
+      ),
+    );
+    await paint(1);
+    expect(find.semantics.byLabel('甲A'), findsOne);
+    expect(find.semantics.byLabel(RegExp('秘密|视口外')), findsNothing);
+
+    engine.rowsData[0] = row(3, [cell('新内容')]);
+    await paint(2);
+    expect(find.semantics.byLabel('新内容'), findsOne);
+    expect(find.semantics.byLabel('甲A'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('TerminalSessionController 无 DLL 下完成 64KB 回放、收包与看门狗恢复', (
     tester,
   ) async {

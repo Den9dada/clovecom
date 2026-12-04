@@ -1,19 +1,20 @@
 # Lua 交互协议 API 1.0
 
-适用 Lua 5.4.9。本文只列接口声明、简介、传入参数、返回值和接口约束；操作步骤、场景示例见[使用说明](lua-script-guide.md)。
+适用 Lua 5.4.9。交互协议是面向全通信接口（串口、TCP 客户端、TCP 服务端、UDP）的通用协议编辑与执行工具，可用于自定义协议交互、文件发送与文件接收。本文列出宿主接口声明、传入参数、返回值和约束；编写流程与场景示例见[使用说明](lua-script-guide.md)。
 
-Bytes 为不可变二进制值；integer 为 Lua 整数，boolean 为布尔值，table 为 Lua 表。Bytes/固件偏移从 0 开始，Lua 列表从 1 开始。opts? 表示可省略的选项表，通用字段 deadline? 为 ctx.time:after 返回的期限句柄；所有时间单位为毫秒。无返回值记为“无”，不应依赖其内部表示。未指定操作期限时仍受本次流程总期限限制。
+Bytes 为不可变二进制值；integer 为 Lua 整数，boolean 为布尔值，table 为 Lua 表。Bytes 与文件偏移均从 0 开始，Lua 列表从 1 开始。opts? 表示可省略的选项表，通用字段 deadline? 为 ctx.time:after 返回的期限句柄；所有时间单位为毫秒。无返回值记为“无”，不应依赖其内部表示。未指定操作期限时仍受本次流程总期限限制。
 
 ## 脚本入口与上下文属性
 
-脚本用途支持 `control`（普通交互）、`upgrade`（在线升级）、`pack`（离线固件打包）和 `unpack`（离线固件解析）。后两类无需绑定数据源；格式参数在脚本中配置。输入与分段输出约定及可导入示例见 [Lua 固件打包与解析](../../protocols/firmware/README.md)。
+脚本用途通过头部 `protocol-config` 中的 `purpose` 声明，支持 `control`（普通交互 / 协议交互）、`file_send`（文件发送）和 `file_receive`（文件接收）。交互协议不限制通信接口类型，可在任意通信会话中直接选用，无需额外表单配置。
 
 | 声明 | 简介 | 传入参数 | 返回值 |
 | --- | --- | --- | --- |
-| `run(ctx)` | 脚本返回表中的执行入口，由宿主调用 | ctx：本次运行上下文 | 可序列化结果表；status 必须为 "success" 才判定成功；结果上限 64 KiB |
+| `run(ctx)` | 脚本返回表中的执行入口，由宿主调用 | ctx：本次运行上下文 | 可序列化结果表；status 必须为 "success" 才判定成功；结果上限 64 KiB；文件接收可附带 file_name、saved_path |
 | `ctx.api_version` | 宿主接口版本，只读 | 无 | string，当前 "1.0" |
-| `ctx.target` | 目标设备或输入文件信息，只读 | 无 | 在线升级含可用的 kind、device_id；离线固件处理含 size_a、size_b |
-| `ctx.inputs` | 宿主输入，只读 | 无 | table；升级、离线打包及解析时含 firmware 句柄，普通交互不含该字段 |
+| `ctx.target` | 当前通信会话目标信息，只读 | 无 | 只读 table，含 connection_id、name、epoch、task_id |
+| `ctx.inputs` | 宿主输入集合，只读 | 无 | table；提供待发送文件时含 file 只读文件句柄，否则为空表 |
+| `ctx.outputs` | 宿主受控输出集合，只读 | 无 | table；提供接收目录时含 file 受控写入句柄，否则为空表 |
 | `ctx.limits` | 本次资源限制，只读 | 无 | table，字段见“资源限制字段” |
 | `ctx.capabilities` | 本次能力快照，只读 | 无 | 按能力名称索引的布尔表 |
 
@@ -27,17 +28,17 @@ Bytes 为不可变二进制值；integer 为 Lua 整数，boolean 为布尔值�
 | `ctx:is_cancelled()` | 查询执行有效性检查是否失败 | 无 | boolean；检查失败为 true |
 | `ctx:has_capability(name)` | 查询能力 | name：string | boolean |
 | `ctx:require_capability(name)` | 要求能力存在 | name：string | 无；缺失时抛 CapabilityDenied |
-| `ctx.time:now()` | 读取运行内单调时间 | 无 | 只读表 {milliseconds=integer}，不是 deadline 句柄 |
-| `ctx.time:after(ms)` | 创建操作期限 | ms：integer，0～86400000 | Deadline 句柄，仅当前运行有效 |
-| `ctx.time:remaining_ms(deadline)` | 查询剩余时间 | deadline：有效期限句柄 | integer，大于等于 0 |
+| `ctx.time:now()` | 读取运行内本地单调时间（原生 C 实现，零跨进程开销） | 无 | 只读表 {milliseconds=integer}，不是 deadline 句柄 |
+| `ctx.time:after(ms)` | 创建操作期限（本地计算，零跨进程开销） | ms：integer，0～86400000 | Deadline 句柄，仅当前运行有效 |
+| `ctx.time:remaining_ms(deadline)` | 查询剩余时间（本地计算） | deadline：有效期限句柄 | integer，大于等于 0 |
 | `ctx.time:min(a, b)` | 选择较早期限 | a、b：有效期限句柄 | Deadline 句柄 |
 
 ## 进度、日志与失败
 
 | 声明 | 简介 | 传入参数 | 返回值 |
 | --- | --- | --- | --- |
-| `ctx:progress(value)` | 上报进度与阶段 | value：table；completed?/total? 须同时提供且为整数，0 <= completed <= total <= 9007199254740991；stage?/message?：文本；total=0 不更新百分比 | 无 |
-| `ctx:log(level, message, fields?)` | 输出日志 | level、message：文本，建议 debug/info/warning/error；fields?：可序列化表；单项最多展示 4096 字符 | 无 |
+| `ctx:progress(value)` | 上报进度与阶段 | value：table；总量已知时同时提供 completed 与 total（0 <= completed <= total <= 9007199254740991）更新百分比；总量未知时可仅提供 completed（或 total=0）以流式已传输字节数更新进度；stage?/message?：文本 | 无 |
+| `ctx:log(level, message, fields?)` | 输出协议日志（带毫秒级时间戳；独立 1000 条/秒限流，不影响收发吞吐） | level、message：文本，建议 debug/info/warning/error；fields?：可序列化表；单项最多展示 4096 字符 | 无 |
 | `ctx:log_bytes(level, label, data, opts?)` | 输出有界 Hex 日志 | data：Bytes；level/label：文本；opts.max_bytes? 默认 256，实际不超过日志上限的一半 | {logged_bytes=integer, truncated=boolean} |
 | `print(...)` | 输出 info 级文本日志 | 任意可转文本的值，以制表符连接 | 无 |
 | `ctx:fail(code, message, details?)` | 锁存不可逆失败并撤销运行权限 | code、message：文本；details?：可序列化表 | 不正常返回；失败不能被 pcall 撤销 |
@@ -76,8 +77,8 @@ Bytes 为不可变二进制值；integer 为 Lua 整数，boolean 为布尔值�
 | `data:i64_le(offset)` / `data:i64_be(offset)` | 读取 64 位有符号整数 | offset：integer | integer |
 | `data:f32_le(offset)` / `data:f32_be(offset)` | 读取 32 位浮点数 | offset：integer | number |
 | `data:f64_le(offset)` / `data:f64_be(offset)` | 读取 64 位浮点数 | offset：integer | number |
-| `checksum.compute(profile, data)` | 计算校验值 | profile：crc16_modbus/sum8/xor8；data：覆盖范围的 Bytes | integer |
-| `checksum.verify(profile, data, expected)` | 验证校验值 | profile/data：同 compute；expected：integer | boolean |
+| `checksum.compute(profile, data)` | 原生查表法计算校验值 | profile：crc16_modbus/crc16_xmodem/crc32/sum8/xor8；data：覆盖范围的 Bytes | integer |
+| `checksum.verify(profile, data, expected)` | 原生查表法验证校验值 | profile/data：同 compute；expected：integer | boolean |
 
 ## 原始链路与读取器
 
@@ -87,9 +88,9 @@ Bytes 为不可变二进制值；integer 为 Lua 整数，boolean 为布尔值�
 | --- | --- | --- | --- |
 | `ctx.link:info()` | 查询链路快照 | 无 | 只读 table，含 transport、session_id、datagram、peer 等链路信息 |
 | `ctx.link:reader(opts?)` | 创建原始读取器 | opts.mode：stream/packet；串口/TCP 默认 stream，UDP 默认且仅支持 packet | Reader |
-| `ctx.link:send(data, opts?)` | 在原始读取模式发送 | data：Bytes，最多 65536 字节；opts.deadline?；必须已创建 reader | 发送收据 {write_id, accepted_bytes, completion_layer="transport_write", completed_at} |
+| `ctx.link:send(data, opts?)` | 在原始读取模式发送（二进制直传，剩余 deadline 透传至底层写入） | data：Bytes，最多 65536 字节；opts.deadline?；必须已创建 reader | 发送收据 {write_id, accepted_bytes, completion_layer="transport_write", completed_at} |
 | `ctx.link:send_to(data, peer, opts?)` | 指定对端发送的预留接口 | 当前版本不接受非空 peer，指定时抛 CapabilityDenied | 无可用的指定对端发送结果 |
-| `ctx.link:drain(opts?)` | 等待宿主在途写完成 | opts.deadline? | {completion_layer="host_queue"}，不代表设备 ACK |
+| `ctx.link:drain(opts?)` | 等待宿主在途写完成 | opts.deadline? | {completion_layer="host_queue"}，不代表对端 ACK |
 | `reader:read_some(max_bytes, opts?)` | 读取当前可用的部分字节 | 仅 stream；max_bytes：1～max_rx_bytes；opts.deadline? | 非空 Bytes，长度最多 max_bytes |
 | `reader:read_exact(n, opts?)` | 等待并读取精确长度 | 仅 stream；n：0～max_rx_bytes；opts.deadline? | 长度为 n 的 Bytes；超时保留半包 |
 | `reader:read_until(delimiter, opts?)` | 读取到指定分隔符 | 仅 stream；delimiter：非空 Bytes；opts.deadline?、max_bytes?（默认 max_frame_bytes）、include_delimiter?（默认 true） | Bytes；分隔符始终从缓冲消耗 |
@@ -101,7 +102,7 @@ Bytes 为不可变二进制值；integer 为 Lua 整数，boolean 为布尔值�
 
 | 声明 | 简介 | 传入参数 | 返回值 |
 | --- | --- | --- | --- |
-| `ctx.link:channel(config)` | 创建成帧通道 | config.framer：Framer；max_frame_bytes? 默认 65536；max_buffer_bytes? 默认 1048576；assembly_timeout_ms? 默认 10000；checksum?={profile,wire_endian}；invalid_frame?="discard" 可最多连续丢弃 128 个坏帧，默认报错 | Channel |
+| `ctx.link:channel(config)` | 创建成帧通道 | config.framer：Framer；max_frame_bytes? 默认 65536；max_buffer_bytes? 默认 1048576；assembly_timeout_ms? 默认 10000；checksum?={profile,wire_endian}（支持 crc16_modbus/crc16_xmodem 2B、crc32 4B、sum8/xor8 1B）；invalid_frame?="discard" 可最多连续丢弃 128 个坏帧，默认报错 | Channel |
 | `channel:send(data, opts?)` | 编码并发送通道负载 | data：Bytes；opts.deadline? | 发送收据，结构同 link:send |
 | `channel:next(opts?)` | 读取下一完整帧 | opts.deadline? | Frame；超时抛 Timeout |
 | `channel:try_next(opts?)` | 尝试读取完整帧 | opts.deadline? | Frame；仅 Timeout 返回 nil，其它错误继续抛出 |
@@ -126,24 +127,36 @@ Bytes 为不可变二进制值；integer 为 Lua 整数，boolean 为布尔值�
 | `retry.max_backoff_ms` | 退避上限，默认 10000 |
 | `retry.jitter` | 可选 boolean，为 true 时加入随机退避 |
 
-## 数据源配置与运行时状态
+## 接口配置与运行时状态
 
 | 声明 | 简介 | 传入参数 | 返回值 |
 | --- | --- | --- | --- |
-| `ctx.data_source:describe()` | 查询数据源能力 | 无 | 只读 {source_id,kind,runtime_schema,config_access="read",persistent_writes=false} |
+| `ctx.data_source:describe()` | 查询当前通信接口能力 | 无 | 只读 {source_id,kind,runtime_schema,config_access="read",persistent_writes=false} |
 | `ctx.data_source:get_config()` | 查询本次连接的物理参数 | 无 | 只读 {source_id,config_revision,kind,interface} |
 | `ctx.data_source:get_runtime(keys?, opts?)` | 查询运行时状态 | keys：预留参数，当前返回全部可用值；opts.deadline? | 只读 {session_id,observed_at,values,provenance,unavailable}；values.serial 含可读信号 |
 | `ctx.data_source:set_runtime(patch, opts?)` | 写运行时控制 | patch：{serial={rts=boolean?,dtr=boolean?}}；opts.deadline?；仅可写、未被流控接管且可恢复基线的控制线 | 只读运行时设置收据，含 applied 等字段 |
 
-CTS/DSR/RI/CD 只读。物理接口参数没有写接口；写入被流控接管的控制线抛 SettingManagedByDriver，不支持或无法建立恢复基线时抛 UnsupportedSetting。
+CTS/DSR/RI/CD 通过串口驱动实时读取且只读；RTS/DTR 在未启用对应硬件流控（RTS/CTS、DTR/DSR）时可读写，任务结束或取消后由宿主自动恢复运行前基线。物理接口参数没有写接口；写入被流控接管的控制线抛 SettingManagedByDriver，非串口或无法建立恢复基线时抛 UnsupportedSetting。
 
-## 固件输入
+## 文件输入
+
+文件发送或在协议交互中选择发送文件时，宿主通过 `ctx.inputs.file` 提供只读文件快照（能力名 `input.file`）。脚本不直接访问文件系统路径，单次输入文件上限 16 MiB。
 
 | 声明 | 简介 | 传入参数 | 返回值 |
 | --- | --- | --- | --- |
-| `ctx.inputs.firmware:info()` | 查询固件快照信息 | 无；要求存在固件输入 | 只读 {id,display_name,size} |
-| `ctx.inputs.firmware:read(offset, length, opts?)` | 读取固件范围 | offset：0 起始偏移；length：0～65536，范围不得越界；opts.deadline? | Bytes |
-| `ctx.inputs.firmware:chunks(opts)` | 获取分块迭代器 | opts.chunk_bytes：必填，1～65536；offset? 默认 0；length? 默认从 offset 到末尾；deadline? | 迭代函数，每次返回 {offset=integer,data=Bytes}，结束返回 nil |
+| `ctx.inputs.file:info()` | 查询待发送文件快照信息 | 无；要求具备 input.file 能力 | 只读 {id, display_name, size} |
+| `ctx.inputs.file:read(offset, length, opts?)` | 读取文件指定字节范围 | offset：0 起始偏移；length：0～65536，范围不得越界；opts.deadline? | Bytes |
+| `ctx.inputs.file:chunks(opts)` | 获取分块迭代器 | opts.chunk_bytes：必填，1～65536；offset? 默认 0；length? 默认从 offset 到末尾；deadline? | 迭代函数，每次返回 {offset=integer, data=Bytes}，结束返回 nil |
+
+## 文件输出
+
+文件接收或在协议交互中选择接收目录时，宿主通过 `ctx.outputs.file` 提供受控文件写入句柄（能力名 `output.file`）。宿主自动净化文件名、避免覆盖同名文件（冲突时追加 `_1`、`_2` 后缀），每累计写入 256 KiB 自动刷盘控制背压，并通过 `.part` 临时文件实现原子落盘；单次流程仅允许创建一个输出文件，总写入上限 16 MiB。
+
+| 声明 | 简介 | 传入参数 | 返回值 |
+| --- | --- | --- | --- |
+| `ctx.outputs.file:create(name, expected_size?)` | 在宿主接收目录中创建输出文件 | name：非空文件名文本；expected_size?：预期字节数（0～16777216） | 只读 {file_name, path} |
+| `ctx.outputs.file:write(data, opts?)` | 向输出文件追加二进制块 | data：Bytes；opts.deadline?；必须先调用 create | 只读 {written_bytes}（累计写入字节数） |
+| `ctx.outputs.file:finish()` | 刷盘并原子重命名为目标文件 | 无；必须存在正在写入的输出文件 | 只读 {file_name, path, bytes_written} |
 
 ## 返回结构
 
@@ -163,8 +176,11 @@ CTS/DSR/RI/CD 只读。物理接口参数没有写接口；写入被流控接管
 | `max_rx_bytes` | 1048576，接收与成帧队列字节预算 |
 | `max_queued_frames` | 4096，队列项数上限 |
 | `max_write_bytes` | 65536，单次发送字节上限 |
-| `max_artifact_read_bytes` | 65536，固件单次读取字节上限 |
+| `max_artifact_read_bytes` | 65536，文件单次读取字节上限 |
 | `max_log_entry_bytes` | 4096，日志条目预算 |
+| `max_file_bytes` | 16777216，单次输入或输出文件总字节上限（16 MiB） |
+| `max_rx_packets` | 4096，原始接收包队列上限 |
+| `max_processes` | 4，并发 Lua 协议工作进程总数上限 |
 
 ## 错误码
 
@@ -174,9 +190,10 @@ CTS/DSR/RI/CD 只读。物理接口参数没有写接口；写入被流控接管
 | `OutcomeUnknown` | 数据可能已发送或执行，无法确认结果 |
 | `Cancelled` / `SessionLost` | 执行权限撤销或物理会话失效 |
 | `CapabilityDenied` / `DestinationUnavailable` | 能力缺失或 UDP 无固定对端 |
+| `ProtocolViolation` | 违反协议调用顺序（如未 create 即 write、重复创建输出文件或未返回 status="success"） |
 | `ConfigReadOnly` / `SettingReadOnly` | 尝试写物理参数或只读信号 |
 | `SettingManagedByDriver` / `UnsupportedSetting` | 控制线被流控接管或当前操作不受支持 |
-| `BufferOverflow` / `ResourceLimit` | 缓冲、队列、计算、时间或其它预算超限 |
+| `BufferOverflow` / `ResourceLimit` | 缓冲、队列、文件大小、计算、时间或其它预算超限 |
 | `ChecksumMismatch` / `InvalidFrame` / `MatcherError` | 校验、帧格式或匹配函数错误 |
 | `OwnershipConflict` | 重复创建接收所有者 |
 | `RangeError` / `InvalidArgument` | 偏移、长度或参数不合法 |

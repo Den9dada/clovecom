@@ -1,11 +1,12 @@
 import 'dart:io';
 
-import 'package:clovecom/models/serial_port_model.dart';
-import 'package:clovecom/src/application/communication_runtime.dart';
-import 'package:clovecom/src/io/interface_params.dart';
-import 'package:clovecom/src/io/interface_scan.dart';
-import 'package:clovecom/src/io/nic_scanner.dart';
-import 'package:clovecom/views/serial_port/serial_port_view.dart';
+import 'package:clovecom/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom/features/communication/domain/interface_params.dart';
+import 'package:clovecom/features/communication/application/network/interface_scan.dart';
+import 'package:clovecom/features/communication/application/network/nic_scanner.dart';
+import 'package:clovecom/features/communication/presentation/serial_port_view.dart';
+import 'package:clovecom/shared/design_system/theme/app_design_tokens.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -173,12 +174,6 @@ void main() {
 
     await _rightClick(tester, tester.getCenter(listItem));
     await _choose(tester, '删除会话');
-    await _choose(tester, '取消');
-    expect(tab, findsOneWidget);
-
-    await _rightClick(tester, tester.getCenter(listItem));
-    await _choose(tester, '删除会话');
-    await _choose(tester, '删除');
     expect(listItem, findsNothing);
     expect(tab, findsNothing);
     expect(runtime.snapshot.connections.single.id, copy.id);
@@ -249,33 +244,35 @@ void main() {
     add(runtime, 's2');
     await _mount(tester, runtime);
 
-    final colors = Theme.of(
-      tester.element(_key('communication-session-list')),
-    ).colorScheme;
+    final tokens = tester.element(_key('communication-session-list')).tokens;
+    final selectionColor = Color.alphaBlend(
+      tokens.accentSubtle,
+      tokens.bgSidebar,
+    );
 
     await tester.tap(_key('session-list-s1'), kind: PointerDeviceKind.mouse);
     await tester.pump();
     expect(
       tester.widget<Material>(_key('session-list-s1')).color,
-      colors.secondaryContainer,
+      selectionColor,
     );
 
     await tester.tap(_key('session-list-s2'), kind: PointerDeviceKind.mouse);
     await tester.pump();
     expect(
       tester.widget<Material>(_key('session-list-s2')).color,
-      colors.secondaryContainer,
+      selectionColor,
     );
     expect(
       tester.widget<Material>(_key('session-list-s1')).color,
-      colors.surfaceContainerLow,
+      tokens.bgSidebar,
     );
 
     // 等待超过双击超时窗口后，选中状态不会回跳到 s1，也不会误触发打开。
     await tester.pump(const Duration(milliseconds: 350));
     expect(
       tester.widget<Material>(_key('session-list-s2')).color,
-      colors.secondaryContainer,
+      selectionColor,
     );
     expect(_key('session-tab-s1'), findsNothing);
 

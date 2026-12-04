@@ -1,0 +1,329 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../domain/serial_port_model.dart';
+import '../../protocol_editor/protocol_editor.dart' show ProtocolLibrary;
+import '../../../shared/workbench/status_bar_service.dart';
+import '../application/communication_configuration_store.dart';
+import '../application/communication_runtime.dart';
+import '../application/communication_sessions.dart';
+import '../application/session_history_search.dart';
+import '../../../shared/workbench/page_module_id.dart';
+import '../../../shared/design_system/desktop_theme.dart';
+import '../../../shared/design_system/widgets/ds_toast.dart';
+import 'communication_session_data_view.dart';
+import 'communication_session_workspace.dart';
+import 'session/session_focus_mode.dart';
+import 'session/session_pane_shell.dart';
+import 'session/session_protocol_log_overlay.dart';
+import 'session/session_send_bar.dart';
+import 'terminal/terminal_session_controller.dart';
+import 'terminal/terminal_session_view.dart';
+
+class SerialPortView extends StatefulWidget {
+  const SerialPortView({super.key, this.runtime});
+
+  final CommunicationRuntime? runtime;
+
+  @override
+  State<SerialPortView> createState() => _SerialPortViewState();
+}
+
+class _SerialPortViewState extends State<SerialPortView> {
+  late final CommunicationRuntime _runtime;
+  late final bool _ownsRuntime;
+  late final CommunicationSessions _sessions;
+  StreamSubscription<CommunicationNotice>? _noticesSub;
+
+  @override
+  void initState() {
+    super.initState();
+    final external = widget.runtime ?? context.read<CommunicationRuntime?>();
+    _ownsRuntime = external == null;
+    final runtime = _runtime = external ?? CommunicationRuntime();
+    _sessions = CommunicationSessions(
+      runtime: runtime,
+      defaults: DisplayConfig.new,
+      protocolLibrary: context.read<ProtocolLibrary?>(),
+      terminalInputWriter: (session, bytes) =>
+          TerminalSessionController.of(session).sendInput(bytes),
+      store: runtime.configurationStore == null
+          ? null
+          : FileCommunicationConfigurationStore(
+              filename: 'interface_communication_sessions.json',
+            ),
+    );
+    _sessions.addListener(_updateStatus);
+    _noticesSub = _sessions.notices.listen(_showNotice);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _updateStatus();
+    });
+  }
+
+  void _showNotice(CommunicationNotice notice) {
+    if (!mounted) return;
+    final kind = switch (notice.kind) {
+      CommunicationNoticeKind.success => DsToastKind.success,
+      CommunicationNoticeKind.warning => DsToastKind.warning,
+      CommunicationNoticeKind.error => DsToastKind.error,
+    };
+    showDsToast(notice.message, kind: kind);
+  }
+
+  void _updateStatus() {
+    final connected = _sessions.connections.values
+        .where((connection) => connection.connected)
+        .length;
+    final open = _sessions.layout.groups.fold<int>(
+      0,
+      (count, group) => count + group.tabs.length,
+    );
+    context.read<StatusBarService?>()?.update(
+      PageModuleId.communication,
+      StatusBarInfo(
+        text: '接口通信 · $open 个会话 · $connected 个连接已打开',
+        icon: connected > 0 ? Icons.check_circle : Icons.circle_outlined,
+        color: connected > 0 && mounted ? context.tokens.statusSuccess : null,
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    unawaited(_noticesSub?.cancel());
+    _noticesSub = null;
+    _sessions.removeListener(_updateStatus);
+    _sessions.dispose();
+    if (_ownsRuntime) unawaited(_runtime.dispose());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ListenableBuilder(
+        listenable: _sessions,
+        builder: (context, _) => _sessions.outputError == null
+            ? const SizedBox.shrink()
+            : Text(
+                _sessions.outputError!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+      ),
+      Expanded(
+        child: CommunicationSessionWorkspace(
+          sessions: _sessions,
+          content: (context, session, connection, layoutMenu) =>
+              _InterfaceSessionPane(
+                key: ObjectKey(session),
+                session: session,
+                connection: connection,
+                saveDisplay: _sessions.saveDisplay,
+                layoutMenu: layoutMenu,
+              ),
+        ),
+      ),
+    ],
+  );
+}
+
+class _InterfaceSessionPane extends StatefulWidget {
+  const _InterfaceSessionPane({
+    super.key,
+    required this.session,
+    required this.connection,
+    required this.saveDisplay,
+    required this.layoutMenu,
+  });
+  final OpenCommunicationSession session;
+  final ConnectionSnapshot connection;
+  final VoidCallback saveDisplay;
+  final List<Widget> layoutMenu;
+
+  @override
+  State<_InterfaceSessionPane> createState() => _InterfaceSessionPaneState();
+}
+
+class _InterfaceSessionPaneState extends State<_InterfaceSessionPane> {
+  final _sendBar = GlobalKey<SessionSendBarState>();
+  bool _protocolLogOpen = false;
+  OpenCommunicationSession get session => widget.session;
+  ConnectionSnapshot get connection => widget.connection;
+
+  Future<void> _jumpToTimestamp(
+    SessionPaneCommandBus commands,
+    DateTime timestamp,
+  ) async {
+    final target = await findSessionSequenceAtTimestamp(
+      session,
+      timestamp,
+      hideReceive: session.display.hideReceive,
+    );
+    if (!mounted) return;
+    if (target == null) {
+      showDsToast('当前会话暂无可定位的数据记录', kind: DsToastKind.warning);
+      return;
+    }
+    final wasTerminal = session.display.mode == SessionViewMode.terminal;
+    setState(() => _protocolLogOpen = false);
+    if (wasTerminal) {
+      commands.requestMode(SessionViewMode.debug);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) commands.triggerSeekToSequence(target);
+      });
+    } else {
+      commands.triggerSeekToSequence(target);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return SessionPaneShell(
+      session: session,
+      connection: connection,
+      saveDisplay: widget.saveDisplay,
+      onSend: () {
+        final sendBar = _sendBar.currentState;
+        if (sendBar != null && sendBar.widget.visible) {
+          unawaited(sendBar.sendNow());
+        }
+      },
+      bodyBuilder: (context, commands, onZoomDelta, onSwitchToDebug) {
+        final isTerminal = session.display.mode == SessionViewMode.terminal;
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final hideSend =
+                SessionFocusMode.isEnabled(context) ||
+                constraints.maxHeight < 115;
+            final collapsed = isTerminal
+                ? session.display.terminalSendBarCollapsed
+                : session.display.sendBarCollapsed;
+            final isFileTransfer =
+                session.display.sendMode == SessionSendMode.fileTransfer;
+            final showProtocolLog =
+                _protocolLogOpen && !hideSend && !collapsed && isFileTransfer;
+            final maxSendHeight = (constraints.maxHeight * 0.55).clamp(
+              64.0,
+              320.0,
+            );
+            final minSendHeight = SessionSendBar.minHeightFor(
+              session.display.sendMode,
+            ).clamp(64.0, maxSendHeight);
+            final sendHeight = session.display.sendBarHeight.clamp(
+              minSendHeight,
+              maxSendHeight,
+            );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      isTerminal
+                          ? TerminalSessionView(
+                              session: session,
+                              connection: connection,
+                              saveDisplay: widget.saveDisplay,
+                              layoutMenu: widget.layoutMenu,
+                              commands: commands,
+                              onZoomDelta: onZoomDelta,
+                              onSwitchToDebug: onSwitchToDebug,
+                            )
+                          : CommunicationSessionDataView(
+                              session: session,
+                              saveDisplay: widget.saveDisplay,
+                              layoutMenu: widget.layoutMenu,
+                              commands: commands,
+                              onZoomDelta: onZoomDelta,
+                            ),
+                      if (showProtocolLog)
+                        Positioned.fill(
+                          child: SessionProtocolLogOverlay(
+                            session: session,
+                            onClose: () =>
+                                setState(() => _protocolLogOpen = false),
+                            onJumpToTimestamp: (timestamp) => unawaited(
+                              _jumpToTimestamp(commands, timestamp),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (!hideSend && !collapsed)
+                  MouseRegion(
+                    cursor: SystemMouseCursors.resizeRow,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onVerticalDragUpdate: (details) {
+                        setState(() {
+                          session.display.sendBarHeight =
+                              (session.display.sendBarHeight - details.delta.dy)
+                                  .clamp(minSendHeight, maxSendHeight);
+                        });
+                      },
+                      onVerticalDragEnd: (_) => widget.saveDisplay(),
+                      child: SizedBox(
+                        height: 5,
+                        child: Center(
+                          child: Divider(
+                            height: 1,
+                            color: colors.outlineVariant,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                Offstage(
+                  key: const ValueKey('session-send-panel'),
+                  offstage: hideSend,
+                  child: ExcludeFocus(
+                    excluding: hideSend,
+                    child: FocusTraversalGroup(
+                      child: SizedBox(
+                        height: collapsed ? 28 : sendHeight,
+                        child: SessionSendBar(
+                          key: _sendBar,
+                          session: session,
+                          connection: connection,
+                          saveDisplay: () {
+                            if (mounted) setState(() {});
+                            widget.saveDisplay();
+                          },
+                          compact: constraints.maxWidth < 245,
+                          visible: !hideSend,
+                          collapsed: collapsed,
+                          protocolLogOpen: showProtocolLog,
+                          onToggleProtocolLog: () => setState(
+                            () => _protocolLogOpen = !_protocolLogOpen,
+                          ),
+                          onToggleCollapse: () {
+                            setState(() {
+                              if (isTerminal) {
+                                session.display.terminalSendBarCollapsed =
+                                    !session.display.terminalSendBarCollapsed;
+                              } else {
+                                session.display.sendBarCollapsed =
+                                    !session.display.sendBarCollapsed;
+                              }
+                            });
+                            widget.saveDisplay();
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+}

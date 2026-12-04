@@ -2,25 +2,21 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:clovecom/models/serial_port_model.dart';
-import 'package:clovecom/protocol_editor.dart';
-import 'package:clovecom/src/application/communication_configuration_codec.dart';
-import 'package:clovecom/src/application/communication_configuration_store.dart';
-import 'package:clovecom/src/application/communication_runtime.dart';
-import 'package:clovecom/src/application/communication_sessions.dart';
-import 'package:clovecom/src/application/communication_transport.dart';
-import 'package:clovecom/src/io/connections.dart';
+import 'package:clovecom/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
+import 'package:clovecom/features/communication/application/communication_configuration_store.dart';
+import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom/features/communication/application/communication_sessions.dart';
+import 'package:clovecom/features/communication/application/communication_transport.dart';
+import 'package:clovecom/features/communication/application/quick_commands_store.dart';
+import 'package:clovecom/features/communication/application/session_layout.dart';
+import 'package:clovecom/shared/transport/connections.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'communication_runtime_test.dart' show FakeTransport, eventually;
 
 ConnectionDefinition _serial(String id) => ConnectionDefinition.serial(
-  ConnectionConfig(
-    id: id,
-    protocolId: '',
-    kind: TransportKind.serial,
-    serialPort: 'COM$id',
-  ),
+  ConnectionConfig(id: id, kind: TransportKind.serial, serialPort: 'COM$id'),
 );
 
 class _Store implements CommunicationConfigurationStore {
@@ -35,18 +31,48 @@ class _Store implements CommunicationConfigurationStore {
 }
 
 void main() {
-  test('从旧文件迁移连接定义并忽略页面关联，启动时保持断开', () async {
-    final expected = encodeConnectionDefinition(_serial('10'));
+  test('当前会话布局可读取默认侧边栏，保存后恢复宽度与折叠状态', () async {
+    final root = await Directory.systemTemp.createTemp('clovecom-workspace-');
+    addTearDown(() => root.delete(recursive: true));
+    final store = _Store('{"version":1,"layout":{"tabs":[]},"display":{}}');
+    final runtime = CommunicationRuntime();
+    addTearDown(runtime.dispose);
+    CommunicationSessions create() => CommunicationSessions(
+      runtime: runtime,
+      defaults: DisplayConfig.new,
+      store: store,
+      quickCommandsStore: FileQuickCommandsStore(
+        resolveFile: () async =>
+            File.fromUri(root.uri.resolve('commands.json')),
+      ),
+      historyRoot: () async => root,
+    );
+
+    final first = create();
+    await first.ready;
+    expect(
+      first.workspaceLayout.sidebarWidth,
+      SessionWorkspaceLayout.defaultSidebarWidth,
+    );
+    expect(first.workspaceLayout.sidebarExpanded, isTrue);
+    first.saveSidebarLayout(width: 315, expanded: false);
+    await first.flushLayout();
+    first.dispose();
+
+    final restored = create();
+    addTearDown(restored.dispose);
+    await restored.ready;
+    expect(restored.workspaceLayout.sidebarWidth, 315);
+    expect(restored.workspaceLayout.sidebarExpanded, isFalse);
+    expect(restored.layout.groups.single.tabs, isEmpty);
+  });
+
+  test('从当前配置恢复连接定义，启动时保持断开', () async {
+    final expected = InterfaceRegistry.standard.encode(_serial('10'));
     final store = _Store(
       jsonEncode({
-        'version': 1,
-        'connections': [
-          {
-            ...expected,
-            'receivePages': ['interfaceCommunication'],
-            'sendPage': 'firmwareUpgrade',
-          },
-        ],
+        'version': 3,
+        'connections': [expected],
       }),
     );
     var opens = 0;
@@ -64,14 +90,14 @@ void main() {
     expect(opens, 0);
     await runtime.flushConfiguration();
     expect(jsonDecode(store.data), {
-      'version': 2,
+      'version': 3,
       'connections': [expected],
     });
   });
 
   test('会话标签自动分配不同颜色，自定义颜色随布局恢复', () async {
     final runtime = CommunicationRuntime();
-    final store = _Store('{"layout":null,"display":{}}');
+    final store = _Store('{"version":1,"layout":null,"display":{}}');
     final root = await Directory.systemTemp.createTemp('clovecom-tag-color-');
     CommunicationSessions create() => CommunicationSessions(
       runtime: runtime,
@@ -183,30 +209,31 @@ void main() {
       await runtime.openConnection(id);
     }
     final draft = library.createInteraction(
-      '单连接升级',
-      InteractionPurpose.upgrade,
-      source: newInteractionSource('单连接升级', InteractionPurpose.upgrade)
+      '单连接发送',
+      InteractionPurpose.fileSend,
+      source: newInteractionSource('单连接发送', InteractionPurpose.fileSend)
           .replaceFirst(
             '  ctx:fail("NotImplemented", "请先编写实际交互步骤和成功判据")',
             '''  local reader = ctx.link:reader()
-  local fw = ctx.inputs.firmware
-  ctx.link:send(fw:read(0, fw:info().size))
+  local file = ctx.inputs.file
+  ctx.link:send(file:read(0, file:info().size))
   assert(reader:read_exact(1, {deadline=ctx.time:after(2000)}):u8(0) == 6)
   return {status="success"}''',
           ),
     );
     await library.saveInteraction(draft.id);
 
-    await runtime.firmwareUpgrades.start(
+    await runtime.protocolTasks.run(
       connectionId: '10',
-      protocol: library.savedInteraction(draft.id)!,
-      runtime: library.runtime,
-      load: () async => Uint8List.fromList([1, 2, 3]),
-      firmwareName: 'test.bin',
+      kind: ProtocolTaskKind.fileSend,
+      library: library,
+      protocolId: draft.id,
+      loadInput: () async => Uint8List.fromList([1, 2, 3]),
+      inputName: 'test.bin',
     );
     expect(
-      runtime.firmwareUpgrades.targets.single.phase,
-      FirmwareUpgradePhase.succeeded,
+      runtime.protocolTasks.tasks.single.phase,
+      ProtocolTaskPhase.succeeded,
     );
     expect(upgradePort.written, [
       [1, 2, 3],

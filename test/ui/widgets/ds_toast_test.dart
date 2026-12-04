@@ -1,4 +1,4 @@
-import 'package:clovecom/ui/widgets/ds_toast.dart';
+import 'package:clovecom/shared/design_system/widgets/ds_toast.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 

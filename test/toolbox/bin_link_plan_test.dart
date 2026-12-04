@@ -1,6 +1,6 @@
-import 'package:clovecom/models/toolbox/bin_link_segment.dart';
-import 'package:clovecom/services/toolbox/bin_link_service.dart';
-import 'package:clovecom/viewmodels/toolbox/bin_link_viewmodel.dart';
+import 'package:clovecom/features/toolbox/domain/bin_link_segment.dart';
+import 'package:clovecom/features/toolbox/domain/bin_link_service.dart';
+import 'package:clovecom/features/toolbox/application/bin_link_viewmodel.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

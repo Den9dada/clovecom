@@ -4,11 +4,28 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:clovecom/src/application/communication_transport.dart';
-import 'package:clovecom/src/io/byte_transport.dart';
-import 'package:clovecom/src/io/interface_params.dart';
-import 'package:clovecom/src/io/network_transports.dart';
+import 'package:clovecom/features/communication/application/communication_transport.dart';
+import 'package:clovecom/features/communication/domain/interface_params.dart';
+import 'package:clovecom/features/communication/application/network/network_transports.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+String? validateNetworkParams({
+  required InterfaceProtocol protocol,
+  required TcpClientPrefs tcpClient,
+  required TcpServerPrefs tcpServer,
+  required UdpPrefs udp,
+}) => InterfaceRegistry.standard
+    .driver(protocol.name)
+    .validate(
+      ConnectionDefinition.network(
+        id: 'test',
+        name: '测试连接',
+        protocol: protocol,
+        tcpClient: tcpClient,
+        tcpServer: tcpServer,
+        udp: udp,
+      ),
+    );
 
 void main() {
   group('参数校验', () {
@@ -138,7 +155,7 @@ void main() {
       expect(restored.udp.targetPort, 5555);
     });
 
-    test('旧版键迁移：listenPort 与单一 target 字段（Q23 前格式）', () {
+    test('接口参数不读取旧版监听和 UDP 目的字段', () {
       final restored = InterfacePrefs.fromJson({
         'lastKind': 'nic',
         'lastProtocol': 'udp',
@@ -149,9 +166,9 @@ void main() {
           'targetPort': 8888,
         },
       });
-      expect(restored.tcpServer.localPort, 9000);
-      expect(restored.udp.unicastHost, '10.1.2.3');
-      expect(restored.udp.unicastPort, 8888);
+      expect(restored.tcpServer.localPort, 0);
+      expect(restored.udp.unicastHost, isEmpty);
+      expect(restored.udp.unicastPort, 0);
       expect(restored.udp.broadcastHost, isEmpty);
     });
 
@@ -172,59 +189,61 @@ void main() {
   });
 
   group('回环传输', () {
-    /// broadcast 流不回放已发事件，用记录器 + 轮询规避订阅竞态。
-    List<TransportEvent> recordEvents(ByteTransport transport) {
-      final log = <TransportEvent>[];
-      transport.events.listen(log.add);
+    /// broadcast 流不回放已发状态，用记录器 + 轮询规避订阅竞态。
+    List<CommunicationTransportState> recordStates(
+      CommunicationTransport transport,
+    ) {
+      final log = <CommunicationTransportState>[];
+      transport.states.listen(log.add);
       return log;
     }
 
-    Future<void> waitEvent(
-      List<TransportEvent> log,
-      bool Function(TransportEvent) test,
+    Future<void> waitState(
+      List<CommunicationTransportState> log,
+      bool Function(CommunicationTransportState) test,
     ) async {
       for (var i = 0; i < 100; i++) {
         if (log.any(test)) return;
         await Future<void>.delayed(const Duration(milliseconds: 50));
       }
-      throw StateError('等待传输事件超时');
+      throw StateError('等待传输状态超时');
     }
 
     test('TCP服务端与客户端字节互通，第二连接被拒（Q19）', () async {
       final server = await TcpServerTransport.listen(
         const TcpServerPrefs(nicKey: '127.0.0.1', localPort: 0),
       );
-      final serverEvents = recordEvents(server);
+      final serverStates = recordStates(server);
       final port = server.boundPort;
 
       final client = await TcpClientTransport.connect(
         TcpClientPrefs(remoteHost: '127.0.0.1', remotePort: port),
       );
-      await waitEvent(serverEvents, (e) => e.type.name == 'peerConnected');
+      await waitState(serverStates, (s) => s.writable && s.peer != null);
 
-      final serverReceived = Completer<Uint8List>();
-      server.chunks.listen((data) {
-        if (!serverReceived.isCompleted) serverReceived.complete(data);
+      final serverReceived = Completer<List<int>>();
+      server.incoming.listen((input) {
+        if (!serverReceived.isCompleted) serverReceived.complete(input.bytes);
       });
-      await client.send(Uint8List.fromList([1, 2, 3]));
+      expect(
+        (await client.write(Uint8List.fromList([1, 2, 3]), 1000)).succeeded,
+        isTrue,
+      );
       final serverBytes = await serverReceived.future;
       expect(serverBytes, [1, 2, 3]);
       expect(() => serverBytes[0] = 0, throwsUnsupportedError);
 
-      final adapter = NetworkCommunicationTransport(
-        client,
-        InterfaceProtocol.tcpClient,
-      );
-      final fromAdapter = adapter.incoming.first;
-      final clientReceived = Completer<Uint8List>();
-      client.chunks.listen((data) {
-        if (!clientReceived.isCompleted) clientReceived.complete(data);
+      final clientReceived = Completer<TransportInput>();
+      client.incoming.listen((input) {
+        if (!clientReceived.isCompleted) clientReceived.complete(input);
       });
-      await server.send(Uint8List.fromList([9, 8]));
-      final clientBytes = await clientReceived.future;
-      expect(clientBytes, [9, 8]);
-      expect((await fromAdapter).bytes, same(clientBytes));
-      expect(() => clientBytes[0] = 0, throwsUnsupportedError);
+      expect(
+        (await server.write(Uint8List.fromList([9, 8]), 1000)).succeeded,
+        isTrue,
+      );
+      final clientInput = await clientReceived.future;
+      expect(clientInput.bytes, [9, 8]);
+      expect(() => clientInput.bytes[0] = 0, throwsUnsupportedError);
 
       // 占用中：第二连接应被快速断开（对端 destroy 后读流收到 onDone）
       final extra = await Socket.connect('127.0.0.1', port);
@@ -248,7 +267,7 @@ void main() {
       );
       extra.destroy();
 
-      await adapter.close();
+      await client.close();
       await server.close();
     }, timeout: const Timeout(Duration(seconds: 20)));
 
@@ -256,24 +275,27 @@ void main() {
       final server = await TcpServerTransport.listen(
         const TcpServerPrefs(nicKey: '127.0.0.1', localPort: 0),
       );
-      final events = recordEvents(server);
+      final states = recordStates(server);
       final port = server.boundPort;
 
       final first = await TcpClientTransport.connect(
         TcpClientPrefs(remoteHost: '127.0.0.1', remotePort: port),
       );
-      await waitEvent(events, (e) => e.type.name == 'peerConnected');
+      await waitState(states, (s) => s.writable && s.peer != null);
       await first.close();
-      await waitEvent(events, (e) => e.type.name == 'peerDisconnected');
+      await waitState(states, (s) => !s.writable && s.listening);
 
       final second = await TcpClientTransport.connect(
         TcpClientPrefs(remoteHost: '127.0.0.1', remotePort: port),
       );
       final delivered = Completer<bool>();
-      server.chunks.listen((_) {
+      server.incoming.listen((_) {
         if (!delivered.isCompleted) delivered.complete(true);
       });
-      await second.send(Uint8List.fromList([1]));
+      expect(
+        (await second.write(Uint8List.fromList([1]), 1000)).succeeded,
+        isTrue,
+      );
       expect(
         await delivered.future.timeout(const Duration(seconds: 5)),
         isTrue,
@@ -287,7 +309,7 @@ void main() {
       final server = await TcpServerTransport.listen(
         const TcpServerPrefs(nicKey: '127.0.0.1', localPort: 0),
       );
-      final events = recordEvents(server);
+      final states = recordStates(server);
       // 先占一个临时端口再释放，作为客户端本地端口（回环环境冲突概率极低）
       final reserved = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
       final sourcePort = reserved.port;
@@ -300,14 +322,16 @@ void main() {
           localPort: sourcePort,
         ),
       );
-      // 本地端口绑定成功：服务端可见 peerConnected（见 waitEvent）
-      await waitEvent(events, (e) => e.type.name == 'peerConnected');
+      await waitState(states, (s) => s.writable && s.peer != null);
 
-      final echoed = Completer<Uint8List>();
-      server.chunks.listen((d) {
-        if (!echoed.isCompleted) echoed.complete(d);
+      final echoed = Completer<List<int>>();
+      server.incoming.listen((input) {
+        if (!echoed.isCompleted) echoed.complete(input.bytes);
       });
-      await client.send(Uint8List.fromList([42]));
+      expect(
+        (await client.write(Uint8List.fromList([42]), 1000)).succeeded,
+        isTrue,
+      );
       expect(await echoed.future.timeout(const Duration(seconds: 5)), [42]);
 
       await client.close();
@@ -328,12 +352,9 @@ void main() {
         ),
       );
       final boundPort = udp.boundPort;
-      final adapter = NetworkCommunicationTransport(udp, InterfaceProtocol.udp);
-      final fromAdapter = adapter.incoming.first;
-
-      final received = Completer<Uint8List>();
-      udp.chunks.listen((data) {
-        if (!received.isCompleted) received.complete(data);
+      final received = Completer<TransportInput>();
+      udp.incoming.listen((input) {
+        if (!received.isCompleted) received.complete(input);
       });
       // 对端保持常驻监听：若在 .first 处取消订阅，Windows 下该 socket
       // 后续 send 会返回 0（实测），回包发不出去。
@@ -344,7 +365,10 @@ void main() {
           if (dg != null && !peerGot.isCompleted) peerGot.complete(dg);
         }
       });
-      await udp.send(Uint8List.fromList([7, 7, 7]));
+      expect(
+        (await udp.write(Uint8List.fromList([7, 7, 7]), 1000)).succeeded,
+        isTrue,
+      );
       final datagram = await peerGot.future;
       expect(datagram.data, [7, 7, 7]);
 
@@ -353,16 +377,14 @@ void main() {
         InternetAddress('127.0.0.1'),
         boundPort,
       );
-      final bytes = await received.future;
-      expect(bytes, [4, 5]);
-      final input = await fromAdapter;
-      expect(input.bytes, same(bytes));
+      final input = await received.future;
+      expect(input.bytes, [4, 5]);
       expect(input.datagram, isTrue);
       expect(input.peer, '127.0.0.1:${peer.port}');
-      expect(() => bytes[0] = 0, throwsUnsupportedError);
+      expect(() => input.bytes[0] = 0, throwsUnsupportedError);
 
       peer.close();
-      await adapter.close();
+      await udp.close();
     }, timeout: const Timeout(Duration(seconds: 15)));
   });
 }

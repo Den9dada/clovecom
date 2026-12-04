@@ -1,14 +1,15 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:clovecom/models/serial_port_model.dart';
-import 'package:clovecom/services/serial/serial_byte_transport.dart';
-import 'package:clovecom/services/serial/serial_native_driver.dart';
-import 'package:clovecom/services/serial/win32_serial_driver.dart';
-import 'package:clovecom/src/application/communication_runtime.dart';
-import 'package:clovecom/src/application/communication_transport.dart';
-import 'package:clovecom/src/io/connections.dart';
+import 'package:clovecom/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom/features/communication/application/serial/serial_byte_transport.dart';
+import 'package:clovecom/features/communication/application/serial/serial_native_driver.dart';
+import 'package:clovecom/features/communication/application/serial/win32_serial_driver.dart';
+import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom/features/communication/application/communication_transport.dart';
+import 'package:clovecom/shared/transport/connections.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:win32/win32.dart' show ERROR_SUCCESS, Win32Result;
 
@@ -16,6 +17,45 @@ import 'communication_runtime_test.dart' show eventually;
 
 void main() {
   final loopbackPorts = Platform.environment['CLOVECOM_SERIAL_LOOPBACK_PORTS'];
+  for (final supportsSignal in [false, true]) {
+    final mode = supportsSignal ? '读完成信号' : '轮询兼容';
+    test('$mode 模式空闲时减少查询并继续收包和关闭', () async {
+      final driverMessages = ReceivePort();
+      addTearDown(driverMessages.close);
+      final messages = StreamIterator<dynamic>(driverMessages);
+      addTearDown(messages.cancel);
+      final transport = await Win32SerialTransport.open(
+        SerialPortConfig(portName: 'FAKE1'),
+        driverFactory: _pollProbeFactory(
+          driverMessages.sendPort,
+          supportsSignal,
+        ),
+      );
+      addTearDown(transport.close);
+      final receipt = transport.chunks.first;
+      expect(await messages.moveNext(), isTrue);
+      final controls = messages.current as SendPort;
+
+      final stamps = <int>[];
+      for (var index = 0; index < 8; index++) {
+        expect(await messages.moveNext(), isTrue);
+        stamps.add(messages.current as int);
+      }
+      final idleSpan = stamps.last - stamps[3];
+      // 连续空闲后约隔 20 ms 查询一次，留出平台定时器误差。
+      expect(idleSpan, greaterThanOrEqualTo(60 * 1000));
+
+      controls.send('input');
+      expect(await receipt.timeout(const Duration(seconds: 1)), [0x41]);
+      do {
+        expect(await messages.moveNext(), isTrue);
+      } while (messages.current is int);
+      expect(messages.current, (supportsSignal, 0x41));
+
+      await transport.close().timeout(const Duration(seconds: 1));
+    }, timeout: const Timeout(Duration(seconds: 5)));
+  }
+
   test('互连串口双向循环每 10ms 写 10 字节，收发持续且连接保持打开', () async {
     final ports = loopbackPorts!.split(',').map((p) => p.trim()).toList();
     expect(ports, hasLength(2));
@@ -28,7 +68,6 @@ void main() {
         ConnectionDefinition.serial(
           ConnectionConfig(
             id: port,
-            protocolId: '',
             kind: TransportKind.serial,
             serialPort: port,
           ),
@@ -232,11 +271,9 @@ void main() {
   test('1ms 循环在界面 isolate 忙碌期间继续写入并补齐确认记录', () async {
     const id = 'worker-clock';
     final runtime = CommunicationRuntime(
-      transportFactory: (definition) async => SerialCommunicationTransport(
-        await Win32SerialTransport.open(
-          serialViewConfig(definition.serial!),
-          driverFactory: immediateDriver,
-        ),
+      transportFactory: (definition) => Win32SerialTransport.open(
+        serialViewConfig(definition.serial!),
+        driverFactory: immediateDriver,
       ),
     );
     addTearDown(runtime.dispose);
@@ -255,7 +292,8 @@ void main() {
       if (!first.isCompleted) first.complete();
     });
     addTearDown(unsubscribe);
-    runtime.addListener(() {
+    final loopChanges = runtime.loopChangesFor(id)!;
+    loopChanges.addListener(() {
       final loop = runtime.loopFor(id);
       if (loop?.phase == LoopPhase.stopped &&
           loop?.awaitingSettlement == false &&
@@ -280,11 +318,11 @@ void main() {
       }
     }
 
-    runtime.addListener(watchResume);
+    loopChanges.addListener(watchResume);
     try {
       await resumed.future.timeout(const Duration(seconds: 2));
     } finally {
-      runtime.removeListener(watchResume);
+      loopChanges.removeListener(watchResume);
     }
 
     final before = writes.length;
@@ -299,11 +337,9 @@ void main() {
   test('预设的下一拍等上一笔原生写终结，期间不会重叠发起', () async {
     const id = 'worker-pending-tick';
     final runtime = CommunicationRuntime(
-      transportFactory: (definition) async => SerialCommunicationTransport(
-        await Win32SerialTransport.open(
-          serialViewConfig(definition.serial!),
-          driverFactory: _delayedLoopDriver,
-        ),
+      transportFactory: (definition) => Win32SerialTransport.open(
+        serialViewConfig(definition.serial!),
+        driverFactory: _delayedLoopDriver,
       ),
     );
     addTearDown(runtime.dispose);
@@ -331,11 +367,9 @@ void main() {
   test('工作 isolate 写入超过超时后停止循环并保留实际确认字节', () async {
     const id = 'worker-timeout';
     final runtime = CommunicationRuntime(
-      transportFactory: (definition) async => SerialCommunicationTransport(
-        await Win32SerialTransport.open(
-          serialViewConfig(definition.serial!),
-          driverFactory: blockingDriver,
-        ),
+      transportFactory: (definition) => Win32SerialTransport.open(
+        serialViewConfig(definition.serial!),
+        driverFactory: blockingDriver,
       ),
     );
     addTearDown(runtime.dispose);
@@ -348,7 +382,7 @@ void main() {
     );
     addTearDown(unsubscribe);
     final stopped = Completer<void>();
-    runtime.addListener(() {
+    runtime.loopChangesFor(id)!.addListener(() {
       if (runtime.loopFor(id)?.phase == LoopPhase.stopped &&
           !stopped.isCompleted) {
         stopped.complete();
@@ -370,11 +404,9 @@ void main() {
   test('工作 isolate 循环向手动 FIFO 和协议任务交接发送权', () async {
     const id = 'worker-handoff';
     final runtime = CommunicationRuntime(
-      transportFactory: (definition) async => SerialCommunicationTransport(
-        await Win32SerialTransport.open(
-          serialViewConfig(definition.serial!),
-          driverFactory: immediateDriver,
-        ),
+      transportFactory: (definition) => Win32SerialTransport.open(
+        serialViewConfig(definition.serial!),
+        driverFactory: immediateDriver,
       ),
     );
     addTearDown(runtime.dispose);
@@ -425,11 +457,9 @@ void main() {
   test('原生查询偶发返回 FALSE 和错误码 0 时，循环继续且每轮只确认一次', () async {
     const id = 'ambiguous';
     final runtime = CommunicationRuntime(
-      transportFactory: (definition) async => SerialCommunicationTransport(
-        await Win32SerialTransport.open(
-          serialViewConfig(definition.serial!),
-          driverFactory: _ambiguousCompletionDriver,
-        ),
+      transportFactory: (definition) => Win32SerialTransport.open(
+        serialViewConfig(definition.serial!),
+        driverFactory: _ambiguousCompletionDriver,
       ),
     );
     addTearDown(runtime.dispose);
@@ -448,7 +478,8 @@ void main() {
       }
     }
 
-    runtime.addListener(onChange);
+    final loopChanges = runtime.loopChangesFor(id)!;
+    loopChanges.addListener(onChange);
     try {
       runtime.startLoop(
         id,
@@ -465,7 +496,7 @@ void main() {
       ]);
     } finally {
       runtime.stopLoop(id);
-      runtime.removeListener(onChange);
+      loopChanges.removeListener(onChange);
       stopWatchingWrites();
     }
   });
@@ -490,11 +521,9 @@ void main() {
 
   test('真实 worker 中原生发起同步阻塞时，界面和其他连接仍可推进', () async {
     final runtime = CommunicationRuntime(
-      transportFactory: (d) async => SerialCommunicationTransport(
-        await Win32SerialTransport.open(
-          serialViewConfig(d.serial!),
-          driverFactory: d.id == 'slow' ? blockingDriver : immediateDriver,
-        ),
+      transportFactory: (d) => Win32SerialTransport.open(
+        serialViewConfig(d.serial!),
+        driverFactory: d.id == 'slow' ? blockingDriver : immediateDriver,
       ),
     );
     addTearDown(runtime.dispose);
@@ -537,14 +566,12 @@ void main() {
     expect(received.take(3), [1, 2, 3]);
   });
   test('pending 写入期间同连接接收与定向取消继续，后续FIFO等待原生终结', () async {
-    late SerialCommunicationTransport transport;
+    late Win32SerialTransport transport;
     final runtime = CommunicationRuntime(
       transportFactory: (d) async {
-        return transport = SerialCommunicationTransport(
-          await Win32SerialTransport.open(
-            serialViewConfig(d.serial!),
-            driverFactory: pendingDriver,
-          ),
+        return transport = await Win32SerialTransport.open(
+          serialViewConfig(d.serial!),
+          driverFactory: pendingDriver,
         );
       },
     );
@@ -588,11 +615,9 @@ void main() {
       transportFactory: (d) async {
         final factory = first ? failingDriverFactory : immediateDriver;
         first = false;
-        return SerialCommunicationTransport(
-          await Win32SerialTransport.open(
-            serialViewConfig(d.serial!),
-            driverFactory: factory,
-          ),
+        return Win32SerialTransport.open(
+          serialViewConfig(d.serial!),
+          driverFactory: factory,
         );
       },
     );
@@ -603,26 +628,11 @@ void main() {
     await runtime.openConnection('open');
     expect(runtime.connection('open').writable, isTrue);
   }, timeout: const Timeout(Duration(seconds: 3)));
-  test('兼容串口适配器未提供取消能力时也等待原生 settled', () async {
-    final native = DeferredSerialTransport();
-    final transport = SerialCommunicationTransport(native);
-    final result = await transport.write(Uint8List.fromList([1]), 10);
-    expect(result.acceptedBytes, isNull);
-    var cancelled = false;
-    final cancel = transport.cancelWrite().then((_) => cancelled = true);
-    await Future<void>.delayed(Duration.zero);
-    expect(cancelled, isFalse);
-    native.settled.complete();
-    await cancel;
-    expect(cancelled, isTrue);
-  });
   test('短写通过应用入口返回可证实数量且不透明重发', () async {
     final runtime = CommunicationRuntime(
-      transportFactory: (d) async => SerialCommunicationTransport(
-        await Win32SerialTransport.open(
-          serialViewConfig(d.serial!),
-          driverFactory: shortDriver,
-        ),
+      transportFactory: (d) => Win32SerialTransport.open(
+        serialViewConfig(d.serial!),
+        driverFactory: shortDriver,
       ),
     );
     addTearDown(runtime.dispose);
@@ -668,11 +678,9 @@ void main() {
   test('关闭等待读写分别取消终结，重复关闭共用释放屏障', () async {
     late Win32SerialTransport native;
     final runtime = CommunicationRuntime(
-      transportFactory: (d) async => SerialCommunicationTransport(
-        native = await Win32SerialTransport.open(
-          serialViewConfig(d.serial!),
-          driverFactory: pendingReadWriteDriver,
-        ),
+      transportFactory: (d) async => native = await Win32SerialTransport.open(
+        serialViewConfig(d.serial!),
+        driverFactory: pendingReadWriteDriver,
       ),
     );
     addTearDown(runtime.dispose);
@@ -725,6 +733,86 @@ ConnectionDefinition serialDefinition(String id) => ConnectionDefinition.serial(
 
 SerialNativeDriver blockingDriver() => ScriptedSerialDriver(blockWriteMs: 400);
 SerialNativeDriver immediateDriver() => ScriptedSerialDriver();
+
+SerialNativeDriverFactory _pollProbeFactory(
+  SendPort observer,
+  bool supportsSignal,
+) =>
+    () => _PollProbeSerialDriver(observer, supportsSignal: supportsSignal);
+
+class _PollProbeSerialDriver extends ScriptedSerialDriver
+    implements SerialReadCompletionSignals {
+  _PollProbeSerialDriver(this.observer, {required this.supportsSignal});
+
+  final SendPort observer;
+  final bool supportsSignal;
+  final _controls = ReceivePort();
+  final _clock = Stopwatch()..start();
+  void Function()? _readReady;
+  bool _hasInput = false, _watching = false, _fromSignal = false;
+  bool _readPending = false, _cancelled = false;
+
+  @override
+  void open(SerialPortConfig config) {
+    observer.send(_controls.sendPort);
+    _controls.listen((message) {
+      if (message != 'input') return;
+      _hasInput = true;
+      if (!_watching) return;
+      _watching = false;
+      _fromSignal = true;
+      _readReady!();
+      _fromSignal = false;
+    });
+  }
+
+  @override
+  bool enableReadCompletion(void Function() signal) {
+    _readReady = signal;
+    return supportsSignal;
+  }
+
+  @override
+  void watchReadCompletion() => _watching = true;
+
+  @override
+  int get availableBytes {
+    if (!supportsSignal) observer.send(_clock.elapsedMicroseconds);
+    return _hasInput ? 1 : 0;
+  }
+
+  @override
+  void startRead(int maxBytes) => _readPending = true;
+
+  @override
+  SerialNativeCompletion pollRead() {
+    if (supportsSignal) observer.send(_clock.elapsedMicroseconds);
+    if (_cancelled) {
+      _readPending = false;
+      return const SerialNativeCompletion.failed('读取已取消');
+    }
+    return _hasInput
+        ? const SerialNativeCompletion.completed(1)
+        : const SerialNativeCompletion.pending();
+  }
+
+  @override
+  Uint8List takeReadBytes(int count) {
+    _hasInput = false;
+    _readPending = false;
+    observer.send((_fromSignal, 0x41));
+    return Uint8List.fromList([0x41]);
+  }
+
+  @override
+  void cancelRead() => _cancelled = true;
+
+  @override
+  void close() {
+    if (_readPending) throw StateError('读取尚未结束');
+    _controls.close();
+  }
+}
 
 class ScriptedSerialDriver implements SerialNativeDriver {
   ScriptedSerialDriver({this.blockWriteMs = 0});
@@ -884,19 +972,6 @@ class PendingSerialDriver extends ScriptedSerialDriver {
 }
 
 SerialNativeDriver failingDriverFactory() => throw StateError('驱动初始化失败');
-
-class DeferredSerialTransport implements SerialByteTransport {
-  final settled = Completer<void>();
-  @override
-  Stream<Uint8List> get chunks => const Stream.empty();
-  @override
-  Future<SerialWriteResult> send(Uint8List bytes, int timeoutMs) async =>
-      SerialWriteResult.failure('超时', settled: settled.future);
-  @override
-  void purge() {}
-  @override
-  Future<void> close() => settled.future;
-}
 
 SerialNativeDriver shortDriver() => ShortSerialDriver();
 

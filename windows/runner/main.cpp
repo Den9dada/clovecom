@@ -52,6 +52,15 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   ::MSG msg;
   while (::GetMessage(&msg, nullptr, 0, 0)) {
+    if (msg.message == WM_SYSKEYDOWN && msg.wParam == VK_SPACE &&
+        (HIWORD(msg.lParam) & KF_ALTDOWN) != 0 &&
+        ::GetAncestor(msg.hwnd, GA_ROOT) == window.GetHandle()) {
+      // Alt+空格交给原生窗口菜单，避免 Flutter 把空格用于激活当前按钮。
+      if ((HIWORD(msg.lParam) & KF_REPEAT) == 0) {
+        ::DefWindowProcW(window.GetHandle(), WM_SYSCHAR, L' ', msg.lParam);
+      }
+      continue;
+    }
     ::TranslateMessage(&msg);
     ::DispatchMessage(&msg);
   }

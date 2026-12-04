@@ -1,15 +1,14 @@
 import 'dart:io';
 
-import 'package:clovecom/models/toolbox/crc_params.dart';
-import 'package:clovecom/viewmodels/toolbox/bin_editor_viewmodel.dart';
-import 'package:clovecom/viewmodels/toolbox/bin_link_viewmodel.dart';
-import 'package:clovecom/viewmodels/toolbox/crc_viewmodel.dart';
-import 'package:clovecom/viewmodels/toolbox/hex_to_bin_viewmodel.dart';
+import 'package:clovecom/shared/checksum/crc_params.dart';
+import 'package:clovecom/features/toolbox/application/bin_link_viewmodel.dart';
+import 'package:clovecom/features/toolbox/application/crc_viewmodel.dart';
+import 'package:clovecom/features/toolbox/application/hxe_viewmodel.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('hex to bin view model parses hex content for preview', () {
-    final viewModel = HexToBinViewModel();
+  test('hxe view model parses hex content for preview and editing', () {
+    final viewModel = HxeViewModel();
 
     viewModel.loadHexContent(
       name: 'app.hex',
@@ -17,16 +16,16 @@ void main() {
       content: ':020000000102FB\n:00000001FF',
     );
 
-    expect(viewModel.entries.single.name, 'app.hex');
-    expect(viewModel.selectedBytes, [0x01, 0x02]);
-    expect(viewModel.selectedBaseAddress, 0);
+    expect(viewModel.files.single.name, 'app.hex');
+    expect(viewModel.bytes, [0x01, 0x02]);
+    expect(viewModel.baseAddress, 0);
     expect(viewModel.lastError, isNull);
   });
 
   test(
-    'hex to bin view model rejects duplicate imports and removes entries',
+    'hxe view model rejects duplicate imports and removes files',
     () {
-      final viewModel = HexToBinViewModel();
+      final viewModel = HxeViewModel();
 
       viewModel.loadHexContent(
         name: 'app.hex',
@@ -39,28 +38,28 @@ void main() {
         content: ':020000000102FB\n:00000001FF',
       );
 
-      expect(viewModel.entries, hasLength(1));
+      expect(viewModel.files, hasLength(1));
       expect(viewModel.lastError, contains('已导入'));
 
       viewModel.clearError();
       expect(viewModel.lastError, isNull);
 
-      viewModel.removeEntry(0);
-      expect(viewModel.entries, isEmpty);
-      expect(viewModel.selectedBytes, isEmpty);
+      viewModel.removeFile(0);
+      expect(viewModel.files, isEmpty);
+      expect(viewModel.bytes, isEmpty);
     },
   );
 
-  test('bin editor applies insert and undo', () async {
+  test('hxe applies insert and undo', () async {
     final tempDir = Directory.systemTemp;
     final tempFile = File('${tempDir.path}/test_insert.bin');
     await tempFile.writeAsBytes([0x01, 0x04]);
 
     try {
-      final viewModel = BinEditorViewModel();
+      final viewModel = HxeViewModel();
       await viewModel.importPaths([tempFile.path]);
 
-      viewModel.applyInsert('1', '02 03');
+      viewModel.insertBytesAt(1, [0x02, 0x03]);
 
       expect(viewModel.bytes, [0x01, 0x02, 0x03, 0x04]);
       expect(viewModel.hasUnsavedChanges, isTrue);
@@ -74,13 +73,13 @@ void main() {
     }
   });
 
-  test('bin editor replaces a single preview byte and supports undo', () async {
+  test('hxe replaces a single preview byte and supports undo', () async {
     final tempDir = Directory.systemTemp;
     final tempFile = File('${tempDir.path}/test_replace.bin');
     await tempFile.writeAsBytes([0x01, 0x02, 0x03]);
 
     try {
-      final viewModel = BinEditorViewModel();
+      final viewModel = HxeViewModel();
       await viewModel.importPaths([tempFile.path]);
 
       viewModel.replaceByte(1, 'AA');

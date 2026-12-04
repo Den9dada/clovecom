@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.0+1
+version: 2.0.0+2
 
 environment:
   sdk: ^3.14.0
@@ -32,22 +32,14 @@ dependencies:
   flutter:
     sdk: flutter
 
-  # The following adds the Cupertino Icons font to your application.
-  # Use with the CupertinoIcons class for iOS style icons.
-  cupertino_icons: ^1.0.9
-  
   # 状态管理
   provider: ^6.1.5+1
-  
-  # 串口通信
-  serial_port_win32: ^3.0.0
   
   # FFI 支持（串口读取需要直接调用 Win32 API）
   ffi: ^2.2.0
   win32: ^6.4.0
   
   # 文件选择
-  file_picker: ^13.1.0
   file_selector: ^1.1.0
   crypto: ^3.0.7
   xml: ^6.6.1
@@ -60,9 +52,6 @@ dependencies:
   path_provider: ^2.1.6
   path: ^1.9.1
   
-  # 国际化
-  intl: ^0.20.3
-  
   archive: ^4.3.0
   window_manager: 0.5.2
   material_ui: ^1.11.1
@@ -70,6 +59,7 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  file_selector_platform_interface: ^2.7.0
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
@@ -111,9 +101,9 @@ flutter:
           weight: 700
 
   assets:
-    - assets/protocols/
     - docs/development/lua-host-api.md
     - docs/development/lua-script-guide.md
+    - docs/development/lua-ai-prompt.md
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

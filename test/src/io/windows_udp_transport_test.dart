@@ -2,13 +2,39 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:clovecom/src/application/communication_transport.dart';
-import 'package:clovecom/src/io/byte_transport.dart';
-import 'package:clovecom/src/io/interface_params.dart';
-import 'package:clovecom/src/io/windows_udp_transport.dart';
+import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom/features/communication/application/communication_transport.dart';
+import 'package:clovecom/features/communication/domain/interface_params.dart';
+import 'package:clovecom/features/communication/application/network/windows_udp_transport.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('UDP 启动通知不改变已打开的轮次或取消刚启动的协议任务', () async {
+    final runtime = CommunicationRuntime();
+    addTearDown(runtime.dispose);
+    runtime.addConnection(
+      ConnectionDefinition.network(
+        id: 'udp',
+        name: 'UDP 回环',
+        protocol: InterfaceProtocol.udp,
+        udp: const UdpPrefs(
+          nicKey: '127.0.0.1',
+          unicastHost: '127.0.0.1',
+          unicastPort: 9000,
+        ),
+      ),
+    );
+    await runtime.openConnection('udp');
+    final channel = runtime
+        .beginProtocolTask('udp', ProtocolTaskKind.interaction)!
+        .channel!;
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(runtime.connection('udp').epoch, channel.connection.epoch);
+    expect(runtime.connection('udp').peer, isNull);
+    expect(channel.active, isTrue);
+    await channel.cancel();
+  }, skip: !Platform.isWindows);
+
   test('真实回环保留空数据报的来源并继续接收后续数据报', () async {
     final receiver = await WindowsUdpTransport.open(
       const UdpPrefs(nicKey: '127.0.0.1'),
@@ -23,13 +49,7 @@ void main() {
     );
     addTearDown(sender.close);
     final received = receiver.datagrams.take(2).toList();
-    final chunks = receiver.chunks.take(2).toList();
-    final adapter = NetworkCommunicationTransport(
-      receiver,
-      InterfaceProtocol.udp,
-    );
-    addTearDown(adapter.close);
-    final inputs = adapter.incoming.take(2).toList();
+    final inputs = receiver.incoming.take(2).toList();
 
     await sender.send(Uint8List(0));
     await sender.send(Uint8List.fromList([0x41, 0x00, 0xff]));
@@ -47,10 +67,8 @@ void main() {
       sender.boundPort,
       sender.boundPort,
     ]);
-    final receivedChunks = await chunks.timeout(const Duration(seconds: 2));
     final adapted = await inputs.timeout(const Duration(seconds: 2));
     for (var index = 0; index < packets.length; index++) {
-      expect(receivedChunks[index], same(packets[index].data));
       expect(adapted[index].bytes, same(packets[index].data));
       expect(adapted[index].datagram, isTrue);
       expect(adapted[index].peer, '127.0.0.1:${sender.boundPort}');
@@ -95,15 +113,12 @@ void main() {
       const UdpPrefs(nicKey: '127.0.0.1'),
     );
     final packetsDone = transport.datagrams.drain<void>();
-    final chunksDone = transport.chunks.drain<void>();
-    final events = transport.events.toList();
+    final incomingDone = transport.incoming.drain<void>();
+    final states = transport.states.toList();
     final port = transport.boundPort;
     await Future.wait([transport.close(), transport.close()]);
-    await Future.wait([packetsDone, chunksDone]);
-    expect(
-      (await events).map((event) => event.type),
-      contains(TransportEventType.closed),
-    );
+    await Future.wait([packetsDone, incomingDone]);
+    expect((await states).any((s) => s.closed), isTrue);
     await expectLater(transport.send(Uint8List(0)), throwsStateError);
     final rebound = await WindowsUdpTransport.open(
       UdpPrefs(nicKey: '127.0.0.1', localPort: port),
@@ -269,9 +284,9 @@ void main() {
       0,
     );
     addTearDown(sender.close);
-    final states = <TransportEvent>[];
+    final states = <CommunicationTransportState>[];
     var streamEnded = false;
-    final stateSubscription = receiver.events.listen(states.add);
+    final stateSubscription = receiver.states.listen(states.add);
     addTearDown(stateSubscription.cancel);
     final packets = <Datagram>[];
     final received = Completer<void>();
@@ -326,7 +341,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 30));
     expect(streamEnded, isFalse, reason: '原生事件：$states');
     expect(
-      states.where((event) => event.type == TransportEventType.error),
+      states.where((s) => s.error != null),
       isEmpty,
     );
   }, skip: !Platform.isWindows);

@@ -22,6 +22,8 @@
 
 ## 维护
 
-这是对当前代码的整理快照，实际实现以 `lib/ui/` 和 `assets/map/` 为准。改变主题或共享组件后应同步参考包。原始设计稿在 `.design/`，早期开发说明在 `docs/development/`；它们与当前实现冲突时，以当前代码为依据。
+这是对当前代码的整理快照，实际实现以 `lib/shared/design_system/` 和 `assets/map/` 为准。改变主题或共享组件后应同步参考包。原始设计稿在 `.design/`，早期开发说明在 `docs/development/`，以当前代码为依据。
 
 在仓库根目录执行 `./docs/design/export-design-tokens.ps1` 可更新 JSON/CSS。字体、组件行为和密度条件属于人工核对快照，相关代码变化时需要同步脚本中的快照节与规范。
+
+Flutter 应用从 `ThemeData` 读取语义样式，组件所需的固定字号、间距和圆角使用 `traework_theme.dart` 中的令牌。JSON 和 CSS 由 Flutter 令牌导出。应用源码的字号写法由 `test/ui/theme/typography_tokens_test.dart` 检查。

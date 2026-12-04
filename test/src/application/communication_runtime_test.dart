@@ -2,10 +2,10 @@ import 'dart:io';
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:clovecom/src/application/communication_runtime.dart';
-import 'package:clovecom/src/application/communication_transport.dart';
-import 'package:clovecom/src/io/connections.dart';
-import 'package:clovecom/src/io/interface_params.dart';
+import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom/features/communication/application/communication_transport.dart';
+import 'package:clovecom/shared/transport/connections.dart';
+import 'package:clovecom/features/communication/domain/interface_params.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -58,7 +58,6 @@ void main() {
           ConnectionConfig(
             id: id,
             kind: TransportKind.serial,
-            protocolId: '',
             serialPort: 'COM7',
           ),
         ),
@@ -94,7 +93,6 @@ void main() {
           ConnectionConfig(
             id: id,
             kind: TransportKind.serial,
-            protocolId: '',
             serialPort: 'COM7',
           ),
         ),
@@ -268,7 +266,6 @@ void main() {
       ConnectionConfig(
         id: 'a',
         kind: TransportKind.serial,
-        protocolId: '',
         serialPort: 'COM7',
       ),
     );
@@ -296,7 +293,6 @@ void main() {
           ConnectionConfig(
             id: entry.key,
             kind: TransportKind.serial,
-            protocolId: '',
             serialPort: entry.value,
           ),
         ),

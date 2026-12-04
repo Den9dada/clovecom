@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:clovecom/src/terminal/ghostty_key_mapper.dart';
-import 'package:clovecom/src/terminal/ghostty_terminal_engine.dart';
+import 'package:clovecom/features/communication/application/terminal/ghostty_key_mapper.dart';
+import 'package:clovecom/features/communication/application/terminal/ghostty_terminal_engine.dart';
 import 'package:clovecom/src/third_party/ghostty_vt.g.dart' as vt;
 import 'package:flutter_test/flutter_test.dart';
 

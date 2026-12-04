@@ -1,19 +1,19 @@
-import 'package:clovecom/services/status_bar_service.dart';
-import 'package:clovecom/views/toolbox/toolbox_tool_registry.dart';
+import 'package:clovecom/shared/workbench/status_bar_service.dart';
+import 'package:clovecom/shared/workbench/page_module_id.dart';
+import 'package:clovecom/features/toolbox/presentation/toolbox_tool_registry.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('入口注册表分配槽位', () {
-    test('四个入口 id 映射到互异槽位 0-3', () {
+    test('三个入口 id 映射到互异槽位 0-2', () {
       final ids = [
-        ToolboxToolRegistry.hexToBinId,
-        ToolboxToolRegistry.binEditorId,
+        ToolboxToolRegistry.hxeId,
         ToolboxToolRegistry.binLinkId,
         ToolboxToolRegistry.crcId,
       ];
       final slots = ids.map(ToolboxToolRegistry.slotOf).toList();
-      expect(slots, [0, 1, 2, 3]);
-      expect(slots.toSet().length, 4);
+      expect(slots, [0, 1, 2]);
+      expect(slots.toSet().length, 3);
     });
 
     test('idAt 与 slotOf 往返一致', () {
@@ -37,28 +37,30 @@ void main() {
   });
 
   group('状态栏按入口 id 键控', () {
-    test('活跃入口映射到工具箱主 tab，非活跃不覆盖，切换取缓存', () {
-      // 槽位 1 = 工具箱主 tab（ADR-0005 导航重排后）
+    test('工具箱显示活跃入口的缓存状态', () {
       final bar = StatusBarService();
       const a = StatusBarInfo(text: 'HEX 状态');
       const b = StatusBarInfo(text: '拼接状态');
       const c = StatusBarInfo(text: '拼接状态2');
 
-      bar.setActiveToolboxTool(ToolboxToolRegistry.hexToBinId);
-      bar.updateToolboxStatus(ToolboxToolRegistry.hexToBinId, a);
-      expect(bar.statusFor(1).text, 'HEX 状态');
+      bar.setActiveToolboxTool(ToolboxToolRegistry.hxeId);
+      bar.updateToolboxStatus(ToolboxToolRegistry.hxeId, a);
+      expect(bar.statusFor(PageModuleId.toolbox).text, 'HEX 状态');
 
       // 非活跃入口上报不覆盖当前显示。
       bar.updateToolboxStatus(ToolboxToolRegistry.binLinkId, b);
-      expect(bar.statusFor(1).text, 'HEX 状态');
+      expect(bar.statusFor(PageModuleId.toolbox).text, 'HEX 状态');
 
       // 切换到拼接入口，取其已缓存状态。
       bar.setActiveToolboxTool(ToolboxToolRegistry.binLinkId);
-      expect(bar.statusFor(1).text, '拼接状态');
+      expect(bar.statusFor(PageModuleId.toolbox).text, '拼接状态');
 
       // 活跃入口更新即时反映。
       bar.updateToolboxStatus(ToolboxToolRegistry.binLinkId, c);
-      expect(bar.statusFor(1).text, '拼接状态2');
+      expect(bar.statusFor(PageModuleId.toolbox).text, '拼接状态2');
+
+      bar.setActiveToolboxTool(ToolboxToolRegistry.crcId);
+      expect(bar.statusFor(PageModuleId.toolbox), StatusBarInfo.empty);
     });
   });
 }

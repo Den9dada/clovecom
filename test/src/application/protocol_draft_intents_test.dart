@@ -1,4 +1,5 @@
-import 'package:clovecom/protocol_editor.dart';
+import 'package:clovecom/features/protocol_editor/application/drafts.dart';
+import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -49,27 +50,16 @@ void main() {
     expect(notifications.single['lengthField'], isNull);
   });
 
-  test('重排后按字段身份替换映射，观察者看不到解除后的中间状态', () {
-    draft.addField(ProtocolField(name: 'a', size: 1), semantic: 'x');
-    draft.addField(ProtocolField(name: 'b', size: 1), semantic: 'y');
+  test('重排后字段身份稳定，复合编辑使已有预览失效', () {
+    draft.addField(ProtocolField(name: 'a', size: 1));
+    draft.addField(ProtocolField(name: 'b', size: 1));
     final identity = draft.fieldIdentity(0);
     draft.moveField(0, 1);
-    notifications.clear();
-    draft.assignFieldSemantic(identity, 'y');
-    expect(notifications, hasLength(1));
-    expect(notifications.single['mapping'], {'y': 'a'});
-    draft.removeField(1);
-    final revision = draft.revision;
-    expect(() => draft.assignFieldSemantic(identity, 'x'), throwsStateError);
-    expect(draft.revision, revision);
-  });
-
-  test('复合编辑使已有预览失效', () {
-    draft.addField(ProtocolField(name: 'value', size: 1));
+    expect(draft.fieldIdentity(1), same(identity));
     draft.setFrameMode(ProtocolFrameMode.fixed);
-    draft.testHex('01');
+    draft.testHex('01 02');
     expect(draft.preview, isNotNull);
-    draft.assignFieldSemantic(draft.fieldIdentity(0), 'tagId');
+    draft.updateField(1, {'name': 'a_renamed'});
     expect(draft.preview, isNull);
   });
 }

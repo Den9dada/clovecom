@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:clovecom/src/application/app_update.dart';
-import 'package:clovecom/src/io/app_update_download.dart';
-import 'package:clovecom/src/io/app_update_preferences.dart';
+import 'package:clovecom/app/application/app_update.dart';
+import 'package:clovecom/app/platform/app_update_download.dart';
+import 'package:clovecom/app/platform/app_update_preferences.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 

@@ -1,16 +1,17 @@
 import 'dart:io';
-import 'dart:typed_data';
 
-import 'package:clovecom/models/serial_port_model.dart';
-import 'package:clovecom/services/protocol_library.dart';
-import 'package:clovecom/services/serial/serial_write_result.dart';
-import 'package:clovecom/src/application/communication_runtime.dart';
-import 'package:clovecom/src/application/communication_sessions.dart';
-import 'package:clovecom/src/application/quick_commands_store.dart';
-import 'package:clovecom/src/application/raw_binary_lua_source.dart';
-import 'package:clovecom/src/io/interface_scan.dart';
-import 'package:clovecom/views/serial_port/serial_port_view.dart';
+import 'package:clovecom/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom/features/communication/application/serial/serial_write_result.dart';
+import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
+import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom/features/communication/application/communication_sessions.dart';
+import 'package:clovecom/features/communication/application/quick_commands_store.dart';
+import 'package:clovecom/features/protocol_editor/application/raw_binary_lua_source.dart';
+import 'package:clovecom/features/communication/application/network/interface_scan.dart';
+import 'package:clovecom/features/communication/presentation/quick_command_panel.dart';
+import 'package:clovecom/features/communication/presentation/serial_port_view.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -454,10 +455,13 @@ void main() {
     addTearDown(runtime.dispose);
 
     await tester.pumpWidget(
-      ChangeNotifierProvider<CommunicationRuntime>.value(
-        value: runtime,
-        child: MaterialApp(
-          home: Scaffold(body: SerialPortView(protocolLibrary: library)),
+      ChangeNotifierProvider<ProtocolLibrary>.value(
+        value: library,
+        child: ChangeNotifierProvider<CommunicationRuntime>.value(
+          value: runtime,
+          child: const MaterialApp(
+            home: Scaffold(body: SerialPortView()),
+          ),
         ),
       ),
     );
@@ -553,14 +557,290 @@ void main() {
     final topPaneBefore = tester.getSize(
       find.byKey(const ValueKey('right-sidebar-pane-0')),
     );
-    await tester.drag(
-      find.byKey(const ValueKey('right-sidebar-split-resize-0')),
-      const Offset(0, 80),
-    );
+    final divider = find.byKey(const ValueKey('right-sidebar-split-resize-0'));
+    await tester.drag(divider, const Offset(0, 80));
     await tester.pump();
     final topPaneAfter = tester.getSize(
       find.byKey(const ValueKey('right-sidebar-pane-0')),
     );
     expect(topPaneAfter.height, greaterThan(topPaneBefore.height + 50));
+    await tester.pump(kDoubleTapTimeout);
+    await tester.tap(divider);
+    await tester.pump(kDoubleTapMinTime);
+    await tester.tap(divider);
+    await tester.pump();
+    expect(
+      tester.getSize(find.byKey(const ValueKey('right-sidebar-pane-0'))).height,
+      closeTo(topPaneBefore.height, 1),
+    );
+    await tester.pump(kDoubleTapMinTime);
+  });
+
+  testWidgets('快捷指令面板唤出右键菜单后点击面板空白处可关闭菜单', (tester) async {
+    tester.view.physicalSize = const Size(1280, 820);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final runtime = CommunicationRuntime(
+      transportFactory: (_) async => _RecordingTransport(),
+      interfaceScanner: () async =>
+          const InterfaceScanResult(serialPorts: [], nics: []),
+    );
+    addTearDown(runtime.dispose);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<CommunicationRuntime>.value(
+        value: runtime,
+        child: const MaterialApp(home: Scaffold(body: SerialPortView())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey('right-sidebar-tab-quickCommands')),
+    );
+    await tester.pumpAndSettle();
+
+    final bodyRect = tester.getRect(
+      find.byKey(const ValueKey('quick-command-body')),
+    );
+    // 在快捷指令表格空白区右键唤出菜单
+    await tester.tapAt(
+      bodyRect.center,
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('quick-cmd-menu-new')), findsOneWidget);
+
+    // 点击同一面板内的空白区域，菜单应立即关闭
+    await tester.tapAt(Offset(bodyRect.left + 12, bodyRect.bottom - 12));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('quick-cmd-menu-new')), findsNothing);
+
+    // 再次唤出后点击面板外部空白区域，菜单也应关闭
+    await tester.tapAt(
+      bodyRect.center,
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('quick-cmd-menu-new')), findsOneWidget);
+    await tester.tapAt(const Offset(40, 40));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('quick-cmd-menu-new')), findsNothing);
+
+    // 切回会话列表标签，右键唤出菜单后点击空白区域也应关闭
+    await tester.tap(find.byKey(const ValueKey('right-sidebar-tab-sessions')));
+    await tester.pumpAndSettle();
+    final sessionBodyRect = tester.getRect(
+      find.byKey(const ValueKey('session-list-body')),
+    );
+    await tester.tapAt(
+      sessionBodyRect.center,
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('新建会话'), findsOneWidget);
+    await tester.tapAt(
+      Offset(sessionBodyRect.left + 12, sessionBodyRect.bottom - 12),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('新建会话'), findsNothing);
+  });
+
+  testWidgets('快捷指令支持按住 Ctrl 多选、批量复制与批量删除', (tester) async {
+    tester.view.physicalSize = const Size(1280, 820);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final runtime = CommunicationRuntime(
+      transportFactory: (_) async => _RecordingTransport(),
+      interfaceScanner: () async =>
+          const InterfaceScanResult(serialPorts: [], nics: []),
+    );
+    addTearDown(runtime.dispose);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<CommunicationRuntime>.value(
+        value: runtime,
+        child: const MaterialApp(home: Scaffold(body: SerialPortView())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey('right-sidebar-tab-quickCommands')),
+    );
+    await tester.pumpAndSettle();
+
+    final sessions = tester
+        .state<QuickCommandPanelState>(find.byType(QuickCommandPanel))
+        .sessions;
+    sessions.appendQuickCommands(const [
+      SessionQuickCommand(
+        name: 'CmdA',
+        payload: 'AT+A',
+        kind: QuickCommandKind.text,
+      ),
+      SessionQuickCommand(
+        name: 'CmdB',
+        payload: 'AT+B',
+        kind: QuickCommandKind.text,
+      ),
+      SessionQuickCommand(
+        name: 'CmdC',
+        payload: 'AT+C',
+        kind: QuickCommandKind.text,
+      ),
+    ]);
+    await tester.pumpAndSettle();
+
+    Color? rowBg(int index) {
+      final container = tester.widget<Container>(
+        find.byKey(ValueKey('quick-command-row-$index')),
+      );
+      return (container.decoration as BoxDecoration?)?.color;
+    }
+
+    final context = tester.element(
+      find.byKey(const ValueKey('quick-command-panel')),
+    );
+    final selectedColor = Theme.of(context).colorScheme.secondaryContainer;
+
+    // 1. 普通单击选中第 0 行
+    await tester.tap(find.text('AT+A'));
+    await tester.pump();
+    expect(rowBg(0), selectedColor);
+    expect(rowBg(1), isNot(selectedColor));
+    expect(rowBg(2), isNot(selectedColor));
+
+    // 2. 按住 Ctrl 点击第 2 行加入多选，再 Ctrl 点击第 0 行取消，再 Ctrl 选回第 0 行
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.tap(find.text('AT+C'));
+    await tester.pump();
+    expect(rowBg(0), selectedColor);
+    expect(rowBg(1), isNot(selectedColor));
+    expect(rowBg(2), selectedColor);
+
+    await tester.tap(find.text('AT+A'));
+    await tester.pump();
+    expect(rowBg(0), isNot(selectedColor));
+    expect(rowBg(2), selectedColor);
+
+    await tester.tap(find.text('AT+A'));
+    await tester.pump();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    expect(rowBg(0), selectedColor);
+    expect(rowBg(2), selectedColor);
+
+    // 3. 在已选中的第 2 行上右键，保持多选并展示批量操作菜单
+    await tester.tapAt(
+      tester.getCenter(find.text('AT+C')),
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('quick-cmd-menu-send')), findsNothing);
+    expect(find.byKey(const ValueKey('quick-cmd-menu-edit')), findsNothing);
+    expect(find.text('复制 (2项)'), findsOneWidget);
+    expect(find.text('删除 (2项)'), findsOneWidget);
+
+    // 4. 批量复制
+    await tester.tap(find.byKey(const ValueKey('quick-cmd-menu-duplicate')));
+    await tester.pumpAndSettle();
+    expect(
+      sessions.quickCommands.map((c) => c.name).toList(),
+      ['CmdA', 'CmdB', 'CmdC', 'CmdA 副本', 'CmdC 副本'],
+    );
+    expect(
+      sessions.quickCommands.map((c) => c.payload).toList(),
+      ['AT+A', 'AT+B', 'AT+C', 'AT+A', 'AT+C'],
+    );
+
+    // 5. 原多选仍保留（第 0、2 行），再次右键执行批量删除
+    await tester.tapAt(
+      tester.getCenter(find.text('AT+A').first),
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('删除 (2项)'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('quick-cmd-menu-delete')));
+    await tester.pumpAndSettle();
+    expect(
+      sessions.quickCommands.map((c) => c.name).toList(),
+      ['CmdB', 'CmdA 副本', 'CmdC 副本'],
+    );
+
+    // 6. 在未选中的行上右键应单选该行并显示单条菜单
+    await tester.tapAt(
+      tester.getCenter(find.text('AT+B')),
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('quick-cmd-menu-send')), findsOneWidget);
+    expect(find.byKey(const ValueKey('quick-cmd-menu-edit')), findsOneWidget);
+    expect(find.text('复制'), findsOneWidget);
+    expect(find.text('删除'), findsOneWidget);
+    // 关闭右键菜单
+    await tester.tapAt(const Offset(40, 40));
+    await tester.pumpAndSettle();
+
+    // 7. 按住 Ctrl 长按鼠标左键滑动多选（向下扫选 1..2，回滑到 1 自动撤销 2，再下滑选回 2）
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    final drag = await tester.startGesture(
+      tester.getCenter(find.text('AT+A')),
+      kind: PointerDeviceKind.mouse,
+      buttons: kPrimaryMouseButton,
+    );
+    await tester.pump();
+    expect(rowBg(0), selectedColor);
+    expect(rowBg(1), selectedColor);
+    expect(rowBg(2), isNot(selectedColor));
+
+    await drag.moveTo(tester.getCenter(find.text('AT+C')));
+    await tester.pump();
+    expect(rowBg(0), selectedColor);
+    expect(rowBg(1), selectedColor);
+    expect(rowBg(2), selectedColor);
+
+    // 不松手回滑到第 1 行，第 2 行恢复未选中
+    await drag.moveTo(tester.getCenter(find.text('AT+A')));
+    await tester.pump();
+    expect(rowBg(0), selectedColor);
+    expect(rowBg(1), selectedColor);
+    expect(rowBg(2), isNot(selectedColor));
+
+    // 再次滑到第 2 行并松开鼠标（先松开 Ctrl 再松开鼠标也保留多选）
+    await drag.moveTo(tester.getCenter(find.text('AT+C')));
+    await tester.pump();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(rowBg(0), selectedColor);
+    expect(rowBg(1), selectedColor);
+    expect(rowBg(2), selectedColor);
+
+    // 8. 在已选中的第 0 行按住 Ctrl 左键向下滑到第 1 行，批量取消选中 0..1，仅保留第 2 行
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    final deselectDrag = await tester.startGesture(
+      tester.getCenter(find.text('AT+B')),
+      kind: PointerDeviceKind.mouse,
+      buttons: kPrimaryMouseButton,
+    );
+    await tester.pump();
+    await deselectDrag.moveTo(tester.getCenter(find.text('AT+A')));
+    await tester.pump();
+    await deselectDrag.up();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(rowBg(0), isNot(selectedColor));
+    expect(rowBg(1), isNot(selectedColor));
+    expect(rowBg(2), selectedColor);
   });
 }

@@ -1,4 +1,4 @@
-import 'package:clovecom/protocol_editor.dart';
+import 'package:clovecom/features/protocol_editor/application/drafts.dart';
 import 'package:flutter_test/flutter_test.dart';
 import '../../support/protocol_messages.dart';
 

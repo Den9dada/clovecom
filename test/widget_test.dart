@@ -1,56 +1,155 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:clovecom/main.dart';
-import 'package:clovecom/ui/layout/responsive.dart';
+import 'package:clovecom/shared/design_system/layout/responsive.dart';
 
 void main() {
-  testWidgets('导航完全收起，内容占满宽度并可在紧凑窗口展开', (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1280, 900);
+  test('窗口密度可沿宽度和高度分别进入紧凑档', () {
+    expect(
+      appDensityFor(AppWindowMetrics.minimumSize),
+      AppLayoutDensity.compact,
+    );
+    expect(appDensityFor(const Size(1279, 900)), AppLayoutDensity.compact);
+    expect(appDensityFor(const Size(1440, 719)), AppLayoutDensity.compact);
+    expect(appDensityFor(const Size(1280, 720)), AppLayoutDensity.regular);
+    expect(
+      appDensityFor(AppWindowMetrics.preferredSize),
+      AppLayoutDensity.regular,
+    );
+    expect(appDensityFor(const Size(1599, 720)), AppLayoutDensity.regular);
+    expect(appDensityFor(const Size(1600, 720)), AppLayoutDensity.expanded);
+  });
+
+  testWidgets('窗口缩放只通知依赖尺寸的视图，跨档时通知密度视图', (tester) async {
+    final size = ValueNotifier(const Size(1300, 800));
+    addTearDown(size.dispose);
+    var densityBuilds = 0;
+    var sizeBuilds = 0;
+    final readers = Column(
+      children: [
+        Builder(
+          builder: (context) {
+            densityBuilds++;
+            return Text(Responsive.densityOf(context).name);
+          },
+        ),
+        Builder(
+          builder: (context) {
+            sizeBuilds++;
+            return Text('${Responsive.sizeOf(context).width}');
+          },
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ValueListenableBuilder(
+          valueListenable: size,
+          child: readers,
+          builder: (_, current, child) => Responsive(
+            canvasSize: current,
+            density: appDensityFor(current),
+            child: child!,
+          ),
+        ),
+      ),
+    );
+
+    size.value = const Size(1301, 800);
+    await tester.pump();
+    expect(sizeBuilds, 2);
+    expect(densityBuilds, 1);
+    expect(find.text('1301.0'), findsOneWidget);
+
+    size.value = const Size(1279, 800);
+    await tester.pump();
+    expect(densityBuilds, 2);
+    expect(find.text('compact'), findsOneWidget);
+  });
+
+  testWidgets('导航只手动折叠，缩放和快捷键保留当前页模块', (tester) async {
+    tester.view.physicalSize = const Size(1600, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(const MyApp());
     await tester.pump(const Duration(seconds: 1));
 
-    expect(find.text('接口通信'), findsOneWidget);
-    expect(find.text('工具箱'), findsOneWidget);
-    expect(find.text('CH34x调试'), findsOneWidget);
-    await tester.tap(find.text('工具箱'));
-    await tester.pump();
-    expect(tester.takeException(), isNull);
     final content = find.byKey(const ValueKey('home-content'));
+    final contentElement = tester.element(content);
     final stack = find
         .descendant(of: content, matching: find.byType(IndexedStack))
         .first;
-    final contentElement = tester.element(content);
-    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth);
-    expect(tester.widget<IndexedStack>(stack).index, 1);
+    int? selectedIndex() => tester.widget<IndexedStack>(stack).index;
+    Future<void> pressModule(LogicalKeyboardKey key) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(key);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+    }
 
-    await tester.tap(find.byTooltip('收起导航'));
-    await tester.pump();
-    expect(find.text('接口通信'), findsNothing);
-    expect(find.byTooltip('接口通信'), findsNothing);
-    expect(tester.getTopLeft(content).dx, 0);
-    expect(tester.getSize(content).width, 1280);
-    expect(tester.element(content), same(contentElement));
-    expect(tester.widget<IndexedStack>(stack).index, 1);
-
-    tester.view.physicalSize = const Size(800, 600);
-    await tester.pump();
-    expect(tester.getSize(content).width, 800);
-    expect(tester.takeException(), isNull);
-
-    tester.view.physicalSize = AppWindowMetrics.minimumSize;
-    await tester.pump();
-    await tester.tap(find.byTooltip('展开导航'));
-    await tester.pump();
     expect(find.text('接口通信'), findsOneWidget);
     expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth);
-    expect(tester.widget<IndexedStack>(stack).index, 1);
+    await tester.tap(find.text('工具箱'));
+    await tester.pump();
+    expect(selectedIndex(), 1);
+
+    tester.view.physicalSize = AppWindowMetrics.preferredSize;
+    await tester.pump();
+    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth);
+    for (final scale in [1.0, 1.25, 1.5]) {
+      tester.view.devicePixelRatio = scale;
+      tester.view.physicalSize = AppWindowMetrics.minimumSize * scale;
+      await tester.pump();
+      expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth);
+      expect(selectedIndex(), 1);
+      expect(tester.takeException(), isNull);
+    }
     await tester.tap(find.text('接口通信'));
     await tester.pump();
-    expect(tester.widget<IndexedStack>(stack).index, 0);
+    expect(selectedIndex(), 0);
+    expect(find.textContaining('个连接已打开'), findsOneWidget);
+    await tester.tap(find.byTooltip('收起导航'));
+    await tester.pump();
+    expect(tester.getSize(content).width, AppWindowMetrics.minimumSize.width);
+    expect(find.byKey(const ValueKey('navigate-communication')), findsNothing);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1680, 900);
+    await tester.pump();
+    expect(tester.getTopLeft(content).dx, 0);
+    expect(find.byKey(const ValueKey('navigate-communication')), findsNothing);
+    await pressModule(LogicalKeyboardKey.digit4);
+    expect(selectedIndex(), 3);
+    expect(find.textContaining('协议库：'), findsOneWidget);
+    await pressModule(LogicalKeyboardKey.digit3);
+    expect(selectedIndex(), 2);
+    await pressModule(LogicalKeyboardKey.digit2);
+    expect(selectedIndex(), 1);
+    await pressModule(LogicalKeyboardKey.digit1);
+    expect(selectedIndex(), 0);
+
+    final context = tester.element(content);
+    final dialog = showDialog<void>(
+      context: context,
+      builder: (_) => const AlertDialog(title: Text('模态操作')),
+    );
+    await tester.pumpAndSettle();
+    await pressModule(LogicalKeyboardKey.digit2);
+    expect(find.text('模态操作'), findsOneWidget);
+    Navigator.of(context).pop();
+    await tester.pumpAndSettle();
+    await dialog;
+    expect(selectedIndex(), 0);
+
+    await tester.tap(find.byTooltip('展开导航'));
+    await tester.pump();
+    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth);
+    await tester.tap(find.byTooltip('收起导航'));
+    await tester.pump();
+    expect(tester.getTopLeft(content).dx, 0);
+    expect(tester.element(content), same(contentElement));
     expect(tester.takeException(), isNull);
   });
 }

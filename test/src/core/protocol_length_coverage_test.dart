@@ -1,11 +1,10 @@
-import 'package:clovecom/protocol_editor.dart';
+import 'package:clovecom/features/protocol_editor/application/drafts.dart';
+import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 ProtocolDefinition twoSegments({int maxFrameLength = 65536}) =>
     ProtocolDefinition(
       id: 'segments',
-      kind: PayloadKind.position,
-      mapping: {},
       lengthCoverageMode: true,
       maxFrameLength: maxFrameLength,
       fields: [
@@ -99,8 +98,6 @@ void main() {
   test('覆盖字段全部定长时无需指定自动长度字段', () {
     final protocol = ProtocolDefinition(
       id: 'fixed-coverage',
-      kind: PayloadKind.display,
-      mapping: {},
       lengthCoverageMode: true,
       fields: [
         ProtocolField(name: 'Length', size: 2, role: FieldRole.length),
@@ -138,9 +135,10 @@ void main() {
       '',
     );
     expect(
-      ProtocolDefinition.fromJson(
-        protocol.toJson(),
-      ).lengthCoverages.single.derivedField,
+      ProtocolDefinition.fromJson(protocol.toJson())
+          .lengthCoverages
+          .single
+          .derivedField,
       '',
     );
   });
@@ -159,8 +157,6 @@ void main() {
   test('多字节长度按字段字节序读取原始值，整帧上限包含范围外字段', () {
     final protocol = ProtocolDefinition(
       id: 'endian',
-      kind: PayloadKind.position,
-      mapping: {},
       lengthCoverageMode: true,
       maxFrameLength: 5,
       fields: [
@@ -183,9 +179,10 @@ void main() {
         ),
       ],
     );
-    final frame = FrameDecoder(
-      protocol,
-    ).add([0, 3, 0xAB, 0xCD, 0xEF]).frames.single;
+    final frame = FrameDecoder(protocol)
+        .add([0, 3, 0xAB, 0xCD, 0xEF])
+        .frames
+        .single;
     expect(frame.values['data'], 'ABCDEF');
     expect(frame.layout!.lengthValues['len'], 3);
     expect(frame.layout!.frameLength, 5);
@@ -211,8 +208,6 @@ void main() {
     expect(
       () => ProtocolDefinition(
         id: 'check',
-        kind: PayloadKind.position,
-        mapping: {},
         fields: fields,
         lengthCoverageMode: true,
         lengthCoverages: rules,
@@ -223,8 +218,6 @@ void main() {
     );
     final protocol = ProtocolDefinition(
       id: 'check',
-      kind: PayloadKind.position,
-      mapping: {},
       fields: fields,
       lengthCoverageMode: true,
       lengthCoverages: rules,
@@ -281,8 +274,6 @@ void main() {
   test('单范围三个字段可推导中间字段并移动后续偏移', () {
     final protocol = ProtocolDefinition(
       id: 'middle',
-      kind: PayloadKind.position,
-      mapping: {},
       lengthCoverageMode: true,
       fields: [
         ProtocolField(name: 'len', size: 1, role: FieldRole.length),
@@ -299,9 +290,10 @@ void main() {
         ),
       ],
     );
-    final frame = FrameDecoder(
-      protocol,
-    ).add([7, 1, 2, 3, 4, 5, 6, 7]).frames.single;
+    final frame = FrameDecoder(protocol)
+        .add([7, 1, 2, 3, 4, 5, 6, 7])
+        .frames
+        .single;
     expect(frame.values['b'], '0304');
     expect(frame.values['c'], '050607');
     expect(frame.layout!.offsets['c'], 5);
@@ -310,8 +302,6 @@ void main() {
   test('覆盖范围包含长度字段自身，零长度可解析和生成样例', () {
     final protocol = ProtocolDefinition(
       id: 'self',
-      kind: PayloadKind.position,
-      mapping: {},
       lengthCoverageMode: true,
       fields: [
         ProtocolField(name: 'len', size: 1, role: FieldRole.length),
@@ -331,9 +321,11 @@ void main() {
     expect(frame.values['payload'], '');
     expect(frame.layout!.sizes['payload'], 0);
     expect(
-      FrameDecoder(
-        protocol,
-      ).add([3, 0xAB, 0xCD]).frames.single.values['payload'],
+      FrameDecoder(protocol)
+          .add([3, 0xAB, 0xCD])
+          .frames
+          .single
+          .values['payload'],
       'ABCD',
     );
   });
@@ -341,9 +333,8 @@ void main() {
   test('负长度和超限立即报错，随后可恢复合法帧', () {
     final protocol = twoSegments(maxFrameLength: 20);
     final valid = encodeSample(protocol);
-    final batch = FrameDecoder(
-      protocol,
-    ).add([0x55, 1, 0, 0, 0x55, 21, ...valid]);
+    final batch = FrameDecoder(protocol)
+        .add([0x55, 1, 0, 0, 0x55, 21, ...valid]);
     expect(batch.frames, hasLength(1));
     expect(
       batch.errors.any((e) => e.contains('length1') && e.contains('负数')),
@@ -368,9 +359,9 @@ void main() {
     expect(first.errors, isEmpty);
     expect(decoder.add(bytes.sublist(7)).frames, hasLength(1));
     expect(
-      FrameDecoder(
-        protocol,
-      ).add(bytes.sublist(0, 7), endOfDatagram: true).errors,
+      FrameDecoder(protocol)
+          .add(bytes.sublist(0, 7), endOfDatagram: true)
+          .errors,
       contains('数据报结束时存在不完整帧'),
     );
     final badTail = [...bytes]..[11] = 0;
@@ -431,19 +422,17 @@ void main() {
     ]);
   });
 
-  test('新协议 JSON 往返保留规则；旧协议缺少新增属性时保留乘数调整量', () {
+  test('同一协议版本分别保留长度覆盖规则和乘数调整量', () {
     final original = twoSegments();
     final restored = ProtocolDefinition.fromJson(original.toJson());
     expect(restored.toJson(), original.toJson());
-    expect(restored.toJson()['version'], 2);
+    expect(restored.toJson()['version'], ProtocolDefinition.formatVersion);
     expect(
       FrameDecoder(restored).add(encodeSample(restored)).frames,
       hasLength(1),
     );
     final legacy = ProtocolDefinition(
       id: 'legacy',
-      kind: PayloadKind.position,
-      mapping: {},
       lengthField: 'len',
       lengthMultiplier: 2,
       lengthAdjustment: 1,
@@ -452,12 +441,10 @@ void main() {
         ProtocolField(name: 'data', size: 2, type: FieldType.bytes),
       ],
     );
-    final json = legacy.toJson()
-      ..remove('lengthCoverageMode')
-      ..remove('lengthCoverages');
+    final json = legacy.toJson();
     final old = ProtocolDefinition.fromJson(json);
     expect(old.lengthCoverageMode, isFalse);
-    expect(old.toJson()['version'], 1);
+    expect(old.toJson()['version'], ProtocolDefinition.formatVersion);
     expect(
       FrameDecoder(old).add([1, 0xAA, 0xBB]).frames.single.values['data'],
       'AABB',

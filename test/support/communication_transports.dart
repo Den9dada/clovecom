@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:clovecom/src/application/communication_runtime.dart';
-import 'package:clovecom/src/application/communication_transport.dart';
-import 'package:clovecom/src/io/connections.dart';
+import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom/features/communication/application/communication_transport.dart';
+import 'package:clovecom/shared/transport/connections.dart';
 
 import '../src/application/communication_runtime_test.dart' show FakeTransport;
 
@@ -13,7 +13,6 @@ void add(CommunicationRuntime runtime, String id) {
       ConnectionConfig(
         id: id,
         serialPort: id,
-        protocolId: '',
         kind: TransportKind.serial,
       ),
     ),

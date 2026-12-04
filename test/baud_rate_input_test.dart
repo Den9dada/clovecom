@@ -1,4 +1,4 @@
-import 'package:clovecom/widgets/baud_rate_input.dart';
+import 'package:clovecom/features/communication/presentation/baud_rate_input.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 

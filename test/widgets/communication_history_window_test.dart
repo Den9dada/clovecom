@@ -1,8 +1,8 @@
 import 'dart:typed_data';
 
-import 'package:clovecom/src/application/session_history.dart';
-import 'package:clovecom/src/io/recording.dart';
-import 'package:clovecom/widgets/communication_history_window.dart';
+import 'package:clovecom/features/communication/application/session_history.dart';
+import 'package:clovecom/shared/transport/recording.dart';
+import 'package:clovecom/features/communication/application/communication_history_window.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

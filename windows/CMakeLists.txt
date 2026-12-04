@@ -109,7 +109,6 @@ install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)
 
 # Lua 解释器和宿主 SDK 随应用分发，不依赖用户安装 Dart/Lua。
-install(TARGETS clovertls_lua_runner RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}/lua" COMPONENT Runtime)
+install(TARGETS clovecom_lua_runner RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}/lua" COMPONENT Runtime)
 install(FILES "../native/lua_runner/host_sdk.lua" "../third_party/lua/README" "../third_party/lua/LICENSE"
   DESTINATION "${CMAKE_INSTALL_PREFIX}/lua" COMPONENT Runtime)
-install(FILES "../assets/protocols/point_table.lua" "../assets/protocols/ymodem.lua" DESTINATION "${CMAKE_INSTALL_PREFIX}/lua/examples" COMPONENT Runtime)

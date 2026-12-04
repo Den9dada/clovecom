@@ -1,4 +1,4 @@
-import 'package:clovecom/viewmodels/toolbox/bin_link_viewmodel.dart';
+import 'package:clovecom/features/toolbox/application/bin_link_viewmodel.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

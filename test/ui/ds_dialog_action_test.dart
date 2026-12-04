@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:clovecom/ui/widgets/ds_dialog.dart';
+import 'package:clovecom/shared/design_system/widgets/ds_dialog.dart';
 
 /// DsDialogAction 接口级测试：直接实例化深模块，断言反馈不变量，
 /// 不 pump 整页（接口即测试面）。

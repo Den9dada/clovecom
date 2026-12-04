@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:clovecom/models/serial_port_model.dart';
-import 'package:clovecom/services/serial/serial_port_catalog.dart';
+import 'package:clovecom/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom/features/communication/application/serial/serial_port_catalog.dart';
 
 SerialPortScan ports(List<String> names) => SerialPortScan([
   for (final name in names)

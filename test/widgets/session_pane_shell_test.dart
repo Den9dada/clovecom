@@ -1,10 +1,11 @@
-import 'package:clovecom/models/serial_port_model.dart';
-import 'package:clovecom/src/application/communication_runtime.dart';
-import 'package:clovecom/src/application/communication_sessions.dart';
-import 'package:clovecom/src/application/communication_transport.dart';
-import 'package:clovecom/widgets/session/session_context_menu.dart';
-import 'package:clovecom/widgets/session/session_pane_shell.dart';
-import 'package:clovecom/widgets/session/session_search_bar.dart';
+import 'package:clovecom/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom/features/communication/application/communication_sessions.dart';
+import 'package:clovecom/features/communication/application/communication_transport.dart';
+import 'package:clovecom/features/communication/presentation/session/session_context_menu.dart';
+import 'package:clovecom/features/communication/presentation/session/session_pane_shell.dart';
+import 'package:clovecom/features/communication/presentation/session/session_search_bar.dart';
+import 'package:clovecom/features/communication/presentation/session/session_toolbar.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,9 +14,63 @@ import 'package:material_ui/material_ui.dart';
 import '../support/communication_transports.dart' show add, RecordingTransport;
 
 void main() {
-  testWidgets('SessionPaneShell 渲染精简工具栏并统一处理双模式快捷键与滚轮缩放', (
-    tester,
-  ) async {
+  testWidgets('隐藏会话暂停速率统计，显示后恢复并保留总字节数', (tester) async {
+    final transport = RecordingTransport()..finish();
+    final runtime = CommunicationRuntime(
+      transportFactory: (_) async => transport,
+    );
+    final sessions = CommunicationSessions(
+      runtime: runtime,
+      defaults: DisplayConfig.new,
+    );
+    addTearDown(() async {
+      sessions.dispose();
+      await runtime.dispose();
+    });
+    await sessions.ready;
+    add(runtime, 's1');
+    await sessions.connect('s1', sessions.layout.groups.first);
+    final session = sessions['s1']!;
+    final toolbar = SessionToolbar(
+      session: session,
+      connection: runtime.connection('s1'),
+      onToggleConnection: null,
+      onModeChanged: (_) {},
+    );
+
+    Future<void> showToolbar({required bool active}) => tester.pumpWidget(
+      MaterialApp(
+        home: TickerMode(enabled: active, child: toolbar),
+      ),
+    );
+
+    await showToolbar(active: true);
+    await showToolbar(active: false);
+    transport.input.add(TransportInput(Uint8List.fromList([0x41, 0x42])));
+    await tester.pump(const Duration(seconds: 1));
+    expect(session.receivedBytes, 2);
+    expect(find.textContaining('RX 2 B'), findsNothing);
+
+    await showToolbar(active: true);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.textContaining('RX 2 B'), findsOneWidget);
+    expect(find.textContaining('B/s'), findsNothing);
+
+    transport.input.add(TransportInput(Uint8List.fromList([0x43])));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.textContaining('RX 3 B (2 B/s)'), findsOneWidget);
+
+    session.resetStatistics();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(session.receivedBytes, 0);
+    expect(session.receivedPackets, 0);
+    expect(session.sentBytes, 0);
+    expect(session.sentPackets, 0);
+    expect(find.text('RX 0 B · TX 0 B'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('SessionPaneShell 渲染精简工具栏并统一处理双模式快捷键与滚轮缩放', (tester) async {
     final transport = RecordingTransport()..finish();
     final runtime = CommunicationRuntime(
       transportFactory: (_) async => transport,
@@ -45,8 +100,7 @@ void main() {
             session: session,
             connection: runtime.connection('s1'),
             saveDisplay: () => saveCount++,
-            bodyBuilder:
-                (context, commands, buildFileTransferMenu, onZoom, _) {
+            bodyBuilder: (context, commands, onZoom, _) {
               return ListenableBuilder(
                 listenable: commands,
                 builder: (context, _) {
@@ -171,8 +225,9 @@ void main() {
               includeDirectionMarks: true,
               onMutateGutter: (fn) => fn(),
               onZoomDelta: (d) => zoomDelta = d,
-              fileTransferItems: [sessionMenuCommand('发送文件', () {})],
-              terminalExportItems: [sessionMenuCommand('导出终端纯文本 (.txt)', () {})],
+              terminalExportItems: [
+                sessionMenuCommand('导出终端纯文本 (.txt)', () {}),
+              ],
               onExportRawHistory: (_) {},
               clearItems: [sessionMenuCommand('清空会话历史', () {})],
               onRecoverHistory: () {},
@@ -190,7 +245,7 @@ void main() {
     expect(find.text('模式项'), findsOneWidget);
     expect(find.text('左边距栏'), findsOneWidget);
     expect(find.text('字号缩放'), findsOneWidget);
-    expect(find.text('文件传输'), findsOneWidget);
+    expect(find.text('文件传输'), findsNothing);
     expect(find.text('导出'), findsOneWidget);
     expect(find.text('清空会话历史'), findsOneWidget);
     expect(find.text('会话组布局'), findsOneWidget);

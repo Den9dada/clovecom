@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:clovecom/src/application/communication_runtime.dart';
-import 'package:clovecom/src/io/interface_params.dart';
+import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom/features/communication/domain/interface_params.dart';
 
 // 控制 SDK 的 socket 边界，保留默认生产工厂及真实内核生命周期。
 final class PendingConnect extends IOOverrides {

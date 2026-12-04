@@ -1,5 +1,5 @@
-import 'package:clovecom/models/toolbox/bin_file_entry.dart';
-import 'package:clovecom/views/toolbox/widgets/hex_ascii_viewer.dart';
+import 'package:clovecom/features/toolbox/domain/bin_file_entry.dart';
+import 'package:clovecom/features/toolbox/presentation/widgets/hex_ascii_viewer.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,8 +8,8 @@ Future<void> selectFirstByte(WidgetTester tester) async {
   final paint = find.byWidgetPredicate(
     (w) => w is CustomPaint && w.painter is HexEditorPainter,
   );
-  final rect = tester.getRect(paint);
-  await tester.tapAt(Offset(rect.right - 130, rect.top + 13));
+  final rect = tester.getRect(paint.first);
+  await tester.tapAt(Offset(rect.left + 119, rect.center.dy));
   await tester.pump();
 }
 

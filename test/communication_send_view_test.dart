@@ -1,17 +1,19 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:clovecom/models/serial_port_model.dart';
-import 'package:clovecom/src/application/communication_runtime.dart';
-import 'package:clovecom/src/application/communication_sessions.dart';
-import 'package:clovecom/src/application/communication_transport.dart';
-import 'package:clovecom/src/io/interface_params.dart';
-import 'package:clovecom/ui/desktop_theme.dart';
-import 'package:clovecom/ui/theme/app_theme_controller.dart';
-import 'package:clovecom/views/serial_port/serial_port_view.dart';
-import 'package:clovecom/widgets/communication_session_data_view.dart';
-import 'package:clovecom/widgets/desktop_title_bar.dart';
-import 'package:clovecom/widgets/session/session_pane_shell.dart';
+import 'package:clovecom/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom/features/communication/application/communication_sessions.dart';
+import 'package:clovecom/features/communication/application/communication_transport.dart';
+import 'package:clovecom/features/communication/application/session_history_search.dart';
+import 'package:clovecom/features/communication/domain/interface_params.dart';
+import 'package:clovecom/shared/design_system/desktop_theme.dart';
+import 'package:clovecom/shared/design_system/theme/app_theme_controller.dart';
+import 'package:clovecom/features/communication/presentation/serial_port_view.dart';
+import 'package:clovecom/features/communication/presentation/communication_session_data_view.dart';
+import 'package:clovecom/features/communication/presentation/terminal/terminal_session_view.dart';
+import 'package:clovecom/app/presentation/desktop_title_bar.dart';
+import 'package:clovecom/features/communication/presentation/session/session_pane_shell.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart'
     show
@@ -84,6 +86,178 @@ Finder _tabLabel(String id) => find.byKey(ValueKey('session-tab-label-$id'));
 Finder _close(String id) => find.byKey(ValueKey('session-close-$id'));
 
 void main() {
+  testWidgets('会话快捷键发送、清空、切换标签与断开连接', (tester) async {
+    final a = RecordingTransport()..finish();
+    final b = RecordingTransport()..finish();
+    final runtime = CommunicationRuntime(
+      transportFactory: (definition) async => definition.id == 'a' ? a : b,
+    );
+    add(runtime, 'a');
+    add(runtime, 'b');
+    await _mount(tester, runtime);
+    final savedSession = find.byKey(const ValueKey('session-list-a'));
+    Focus.of(tester.element(savedSession)).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(runtime.connection('a').connected, isTrue);
+    await openSessionFromList(tester, 'b');
+
+    Future<void> chord(LogicalKeyboardKey key, {bool shift = false}) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      if (shift) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(key);
+      if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.enterText(_input('b'), 'hello');
+    await chord(LogicalKeyboardKey.enter);
+    expect(a.written, isEmpty);
+    expect(b.written, [utf8.encode('hello')]);
+    b.input.add(TransportInput(utf8.encode('待清空记录')));
+    await tester.pumpAndSettle();
+    expect(find.text('待清空记录'), findsOneWidget);
+    await chord(LogicalKeyboardKey.keyK, shift: true);
+    expect(find.text('待清空记录'), findsNothing);
+    expect(find.text('hello'), findsOneWidget);
+
+    await chord(LogicalKeyboardKey.tab);
+    expect(_input('a'), findsOneWidget);
+    await chord(LogicalKeyboardKey.tab, shift: true);
+    expect(_input('b'), findsOneWidget);
+
+    final context = tester.element(_input('b'));
+    final dialog = showDialog<void>(
+      context: context,
+      builder: (_) => const AlertDialog(content: TextField(autofocus: true)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await chord(LogicalKeyboardKey.keyL, shift: true);
+    expect(runtime.connection('b').connected, isTrue);
+    Navigator.of(context).pop();
+    await tester.pumpAndSettle();
+    await dialog;
+
+    await tester.showKeyboard(_input('b'));
+    await tester.pump();
+    await chord(LogicalKeyboardKey.keyL, shift: true);
+    expect(runtime.connection('b').connected, isFalse);
+    for (
+      var retry = 0;
+      retry < 80 && !runtime.connection('b').completelyClosed;
+      retry++
+    ) {
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+    expect(
+      runtime.connection('b').completelyClosed,
+      isTrue,
+      reason: '连接状态 ${runtime.connection('b').phase.name}',
+    );
+    expect(runtime.connection('a').connected, isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('右侧面板停靠，折叠后保留最右侧入口和原数据区顶部', (tester) async {
+    final transport = RecordingTransport()..finish();
+    final runtime = CommunicationRuntime(
+      transportFactory: (_) async => transport,
+    );
+    add(runtime, 'a');
+    await _mount(tester, runtime);
+    final sidebar = find.byKey(const ValueKey('workspace-right-sidebar'));
+    final divider = find.byKey(const ValueKey('session-list-resize'));
+    expect(tester.getSize(sidebar).width, 248);
+    await tester.drag(divider, const Offset(-60, 0));
+    await tester.pump();
+    expect(tester.getSize(sidebar).width, greaterThan(248));
+    await tester.tap(divider);
+    await tester.pump(kDoubleTapMinTime);
+    await tester.tap(divider);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(sidebar).width, 248);
+
+    tester.view.physicalSize = const Size(1120, 640);
+    await tester.pumpAndSettle();
+    expect(sidebar, findsOneWidget);
+    await openSessionFromList(tester, 'a');
+    expect(sidebar, findsOneWidget);
+    final data = find.byType(CommunicationSessionDataView);
+    final dataElement = tester.element(data);
+    final width = tester.getSize(data).width;
+    final top = tester.getTopLeft(data).dy;
+    final sidebarState = tester.element(sidebar);
+    final dockedBounds = tester.getRect(sidebar);
+    final expandButton = find.byKey(
+      const ValueKey('session-workspace-sidebar'),
+    );
+    await tester.tap(find.byTooltip('折叠会话列表'));
+    await tester.pumpAndSettle();
+    expect(sidebar, findsNothing);
+    expect(tester.getSize(data).width, greaterThan(width));
+    expect(tester.getTopLeft(data).dy, top);
+    expect(
+      tester.getTopLeft(expandButton).dx,
+      greaterThanOrEqualTo(tester.getTopRight(data).dx),
+    );
+    expect(tester.getTopRight(expandButton).dx, 1120);
+    final collapsedBar = find.byKey(
+      const ValueKey('session-workspace-collapsed-sidebar'),
+    );
+    final collapsedBounds = tester.getRect(collapsedBar);
+    final decoration =
+        tester.widget<DecoratedBox>(collapsedBar).decoration as BoxDecoration;
+    expect(collapsedBounds.top, dockedBounds.top);
+    expect(collapsedBounds.bottom, dockedBounds.bottom);
+    expect(collapsedBounds.left, tester.getTopRight(data).dx);
+    final dividerColor = Theme.of(tester.element(collapsedBar))
+        .colorScheme
+        .outlineVariant;
+    expect((decoration.border as Border).left, BorderSide(color: dividerColor));
+
+    for (final scale in [1.25, 1.5]) {
+      tester.view.devicePixelRatio = scale;
+      tester.view.physicalSize = const Size(1120, 640) * scale;
+      await tester.pumpAndSettle();
+      expect(tester.getRect(collapsedBar), collapsedBounds);
+      expect(tester.getTopRight(expandButton).dx, 1120);
+      expect(tester.element(data), same(dataElement));
+    }
+
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 820);
+    await tester.pumpAndSettle();
+    expect(sidebar, findsNothing);
+    await tester.tap(expandButton);
+    await tester.pumpAndSettle();
+    expect(tester.element(sidebar), same(sidebarState));
+
+    await tester.enterText(_input('a'), '草稿');
+    await tester.sendKeyEvent(LogicalKeyboardKey.f11);
+    await tester.pumpAndSettle();
+    expect(_input('a'), findsNothing);
+    expect(_tab('a'), findsNothing);
+    expect(find.byKey(const ValueKey('session-toolbar-a')), findsNothing);
+    expect(tester.element(data), same(dataElement));
+    transport.input.add(TransportInput(utf8.encode('专注时接收')));
+    await tester.pumpAndSettle();
+    expect(find.text('专注时接收'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.f11);
+    await tester.pumpAndSettle();
+    expect(_tab('a'), findsOneWidget);
+    expect(find.text('草稿'), findsOneWidget);
+    expect(tester.element(data), same(dataElement));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('双击打开会话，可直接收发并从会话断开', (tester) async {
     final transport = RecordingTransport()..finish();
     final runtime = CommunicationRuntime(
@@ -103,7 +277,7 @@ void main() {
       tester.widget<Text>(_tab('a')).style!.color,
       theme.colorScheme.onSurface,
     );
-    expect(find.byTooltip('已连接'), findsOneWidget);
+    expect(find.byTooltip('已连接 · 点击断开'), findsOneWidget);
     expect(find.text('已连接'), findsNothing);
 
     final toolbar = tester.getRect(
@@ -112,7 +286,7 @@ void main() {
     final button = tester.getRect(find.byKey(const ValueKey('session-link-a')));
     final statistics = find.byKey(const ValueKey('session-statistics-a'));
     final counters = tester.getRect(statistics);
-    expect(button.left, toolbar.left);
+    expect(button.left - toolbar.left, closeTo(8, 1));
     expect(toolbar.right - counters.right, closeTo(8, 1));
     expect(button.center.dy, counters.center.dy);
     expect(tester.getRect(_tabLabel('a')).left - toolbar.left, closeTo(8, 1));
@@ -142,7 +316,7 @@ void main() {
     }
 
     expect(runtime.connection('b').completelyClosed, isTrue);
-    expect(tester.widget<IconButton>(_send('a')).onPressed, isNotNull);
+    expect(tester.widget<FilledButton>(_send('a')).onPressed, isNotNull);
     await tester.runAsync(() async {
       await tester.tap(find.byKey(const ValueKey('session-link-a')));
       await Future<void>.delayed(Duration.zero);
@@ -155,7 +329,7 @@ void main() {
       tester.widget<Text>(_tab('a')).style!.color,
       theme.colorScheme.error,
     );
-    expect(tester.widget<IconButton>(_send('a')).onPressed, isNull);
+    expect(tester.widget<FilledButton>(_send('a')).onPressed, isNull);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -297,7 +471,6 @@ void main() {
       await session.history.flush();
       return session;
     }))!;
-    var menuBuilds = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -305,18 +478,13 @@ void main() {
             session: session,
             connection: runtime.connection('a'),
             saveDisplay: () {},
-            bodyBuilder: (_, commands, fileTransferMenu, onZoomDelta, _) =>
+            bodyBuilder: (_, commands, onZoomDelta, _) =>
                 CommunicationSessionDataView(
                   session: session,
                   saveDisplay: () {},
                   layoutMenu: const [],
                   commands: commands,
-                  fileTransferMenu: fileTransferMenu,
                   onZoomDelta: onZoomDelta,
-                  sendSettings: (_) {
-                    menuBuilds++;
-                    return const [];
-                  },
                 ),
           ),
         ),
@@ -350,7 +518,6 @@ void main() {
     }
 
     // 滚动条定位到未挂载的实时记录，首帧布局完成即可确认锚点。
-    final beforeSeekBuilds = menuBuilds;
     final directTarget = session.latest.first.sequence + 60;
     expect(find.text('记录 $directTarget'), findsNothing);
     final directTrack = tester.getRect(
@@ -371,7 +538,6 @@ void main() {
     );
     await tester.pump();
     expect(session.historyAnchor?.sequence, directTarget);
-    expect(menuBuilds, beforeSeekBuilds, reason: '滚动条定位无需重建右键菜单');
     expect(find.text('记录 $directTarget'), findsOneWidget);
 
     // 按住滑块时，近处的定位也应在第一帧显示。
@@ -537,7 +703,6 @@ void main() {
 
     // 750 和实时缓冲首条之间的记录只能从磁盘顺序补齐。
     expect(session.latest.first.sequence, 801);
-    final beforePageBuilds = menuBuilds;
     final oldTail = controller.position.maxScrollExtent;
     controller.jumpTo(oldTail);
     await tester.pump();
@@ -564,7 +729,6 @@ void main() {
       await tester.pumpAndSettle();
     }
     await untilVisible('记录 751');
-    expect(menuBuilds, beforePageBuilds, reason: '历史补页只需刷新数据和滚动范围');
     expect(find.text('记录 1200'), findsNothing);
     await tester.tap(find.text('回到最新'));
     await tester.pumpAndSettle();
@@ -613,7 +777,6 @@ void main() {
     await tester.drag(thumb, Offset(0, bounds.height + 10));
     await untilVisible('记录 1200');
     expect(tester.getBottomLeft(thumb).dy, closeTo(bounds.bottom, 1));
-    final idleMenuBuilds = menuBuilds;
     for (var batch = 0; batch < 4; batch++) {
       final last = 1200 + (batch + 1) * 20;
       await tester.runAsync(() async {
@@ -625,7 +788,6 @@ void main() {
       await tester.pump(const Duration(milliseconds: 40));
       await untilVisible('记录 $last');
     }
-    expect(menuBuilds, idleMenuBuilds, reason: '实时数据刷新无需重建右键菜单');
     await tester.runAsync(() async {
       await session.write(Uint8List.fromList(utf8.encode('历史中的发送')));
       for (var index = 1281; index <= 1700; index++) {
@@ -758,7 +920,6 @@ void main() {
             session: session,
             saveDisplay: () {},
             layoutMenu: const [],
-            sendSettings: (_) => const [],
           ),
         ),
       ),
@@ -971,15 +1132,16 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      tester.getRect(find.text('发送配置')).bottom,
+      tester.getRect(find.text('显示格式')).bottom,
       lessThanOrEqualTo(pointer.dy),
     );
+    expect(find.text('发送配置'), findsNothing);
     await tester.tapAt(
       Offset(bounds.left + 5, pointer.dy),
       kind: PointerDeviceKind.mouse,
     );
     await tester.pumpAndSettle();
-    expect(find.text('发送配置'), findsNothing);
+    expect(find.text('显示格式'), findsNothing);
 
     await _openDataMenu(tester, aDataView);
     expect(find.text('向前回看历史'), findsNothing);
@@ -1016,7 +1178,8 @@ void main() {
       lessThan(tester.getTopLeft(dataView.last).dy),
     );
     await _openDataMenu(tester, dataView.first);
-    expect(find.text('发送配置'), findsOneWidget);
+    expect(find.text('显示格式'), findsOneWidget);
+    expect(find.text('发送配置'), findsNothing);
     final gutter = find.byKey(const ValueKey('session-gutter-a'));
     await tester.tapAt(
       tester.getCenter(gutter),
@@ -1025,7 +1188,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('会话组布局'), findsOneWidget);
-    expect(find.text('发送配置'), findsOneWidget);
+    expect(find.text('发送配置'), findsNothing);
     await tester.tap(find.text('左边距栏'));
     await tester.pumpAndSettle();
     expect(find.text('行号'), findsOneWidget);
@@ -1252,6 +1415,14 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 20));
     await tester.pump(const Duration(milliseconds: 40));
+    // 补齐长行尾部的布局后，两个实时窗口仍须在相邻帧完成更新。
+    for (
+      var frame = 0;
+      frame < 2 && lastA.evaluate().isEmpty && lastB.evaluate().isEmpty;
+      frame++
+    ) {
+      await tester.pump();
+    }
     expect(lastA.evaluate().length + lastB.evaluate().length, 1);
     await tester.pump();
     expect(lastA, findsOneWidget);
@@ -1321,28 +1492,35 @@ void main() {
     await _mount(tester, runtime);
     await openSessionFromList(tester, 'a');
 
-    Future<void> openSendSettings() async {
-      await _openDataMenu(tester, find.byType(CommunicationSessionDataView));
-      await tester.tap(find.text('发送配置'));
+    Future<void> openSendMenu() async {
+      await tester.tap(find.byKey(const ValueKey('session-send-menu-a')));
       await tester.pumpAndSettle();
     }
 
-    await openSendSettings();
-    await tester.tap(find.text('HEX 发送'));
-    await tester.tap(find.text('追加 CR'));
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await openSendMenu();
+    await tester.tap(find.textContaining('发送格式'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('HEX'));
+    await tester.pumpAndSettle();
+
+    await openSendMenu();
+    await tester.tap(find.textContaining('行尾设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(r'CR (\r)'));
+    await tester.pumpAndSettle();
+
     await tester.enterText(_input('a'), '0A FF');
-    await openSendSettings();
+    await openSendMenu();
+    await tester.tap(find.textContaining('循环发送'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('开始循环发送'));
     await tester.pumpAndSettle();
     expect(transport.written.first, orderedEquals([10, 255, 13]));
 
-    await openSendSettings();
-    await tester.tap(find.text('追加 LF'));
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await openSendMenu();
+    await tester.tap(find.textContaining('行尾设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(r'CRLF (\r\n)'));
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 1100));
     expect(transport.written.last, orderedEquals([10, 255, 13, 10]));
@@ -1350,16 +1528,19 @@ void main() {
     await tester.enterText(_input('a'), '');
     await tester.pump(const Duration(milliseconds: 1100));
     expect(transport.written.last, orderedEquals([13, 10]));
-    await openSendSettings();
-    await tester.tap(find.text('追加 CR'));
-    await tester.tap(find.text('追加 LF'));
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+
+    await openSendMenu();
+    await tester.tap(find.textContaining('行尾设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('无行尾'));
     await tester.pumpAndSettle();
     final writeCount = transport.written.length;
     await tester.pump(const Duration(milliseconds: 1100));
     expect(transport.written, hasLength(writeCount));
-    await openSendSettings();
+
+    await openSendMenu();
+    await tester.tap(find.textContaining('循环发送'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('停止循环发送'));
     await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox());
@@ -1388,8 +1569,9 @@ void main() {
       await openSessionFromList(tester, id);
       await tester.pump();
       await tester.enterText(_input(id), id);
-      await _openDataMenu(tester, find.byType(CommunicationSessionDataView));
-      await tester.tap(find.text('发送配置'));
+      await tester.tap(find.byKey(ValueKey('session-send-menu-$id')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('循环发送'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('开始循环发送'));
       await tester.pumpAndSettle();
@@ -1437,16 +1619,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(_tab('a'), findsOneWidget);
     expect(find.text('未连接'), findsNothing);
-    expect(find.byTooltip('未连接'), findsOneWidget);
-    expect(tester.widget<IconButton>(_send('a')).onPressed, isNull);
+    expect(find.byTooltip('未连接 · 点击连接'), findsOneWidget);
+    expect(tester.widget<FilledButton>(_send('a')).onPressed, isNull);
     expect(tester.widget<TextField>(_input('a')).controller!.text, '保留草稿');
     await tester.runAsync(() async {
       await tester.tap(find.byKey(const ValueKey('session-link-a')));
       await Future<void>.delayed(Duration.zero);
     });
     await tester.pumpAndSettle();
-    expect(find.byTooltip('未连接'), findsNothing);
-    expect(tester.widget<IconButton>(_send('a')).onPressed, isNotNull);
+    expect(find.byTooltip('已连接 · 点击断开'), findsOneWidget);
+    expect(tester.widget<FilledButton>(_send('a')).onPressed, isNotNull);
     runtime.stopLoop('b');
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: 100));
@@ -1501,6 +1683,19 @@ void main() {
     final afterSecondTop = tester.getTopLeft(find.text('AFTER-CLEAR-2')).dy;
     expect(afterFirstTop, closeTo(viewportTop, 2.0));
     expect(afterSecondTop, greaterThan(afterFirstTop));
+
+    for (var i = 1; i <= 128; i++) {
+      transport.input.add(TransportInput(utf8.encode('BURST-$i')));
+    }
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.pump(const Duration(milliseconds: 40));
+    await tester.pumpAndSettle();
+    expect(find.text('AFTER-CLEAR-1'), findsNothing);
+    expect(
+      tester.getBottomLeft(find.text('BURST-128')).dy,
+      closeTo(tester.getBottomLeft(viewport).dy, 2.0),
+    );
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: 100));
@@ -1561,34 +1756,72 @@ void main() {
     );
     expect(initialBg.color, const Color(0xfffafafa));
 
+    // 通过二级菜单切换明暗模式为深色（One Half Dark）
     await tester.tap(find.byKey(const ValueKey('app-theme-button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('color-scheme-dracula')));
+    await tester.tap(find.byKey(const ValueKey('theme-mode-submenu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('theme-mode-dark')));
     await tester.pumpAndSettle();
 
     final bg = tester.widget<ColoredBox>(
       find.byKey(const ValueKey('session-terminal-bg-a')),
     );
-    expect(bg.color, const Color(0xff282a36));
-    final toolbarDecoration = tester
-        .widget<DecoratedBox>(
-          find.descendant(
-            of: find.byKey(const ValueKey('session-toolbar-a')),
-            matching: find.byType(DecoratedBox),
-          ).first,
-        )
-        .decoration as BoxDecoration;
-    expect(toolbarDecoration.color, const Color(0xff21222c));
+    expect(bg.color, const Color(0xff282c34));
+    final toolbarDecoration =
+        tester
+                .widget<DecoratedBox>(
+                  find
+                      .descendant(
+                        of: find.byKey(const ValueKey('session-toolbar-a')),
+                        matching: find.byType(DecoratedBox),
+                      )
+                      .first,
+                )
+                .decoration
+            as BoxDecoration;
+    final toolbarContext = tester.element(
+      find.byKey(const ValueKey('session-toolbar-a')),
+    );
+    expect(toolbarDecoration.color, toolbarContext.tokens.bgPanel);
 
     final rxText = tester.widget<Text>(find.text('[I/USB] Clock: 72000000 Hz'));
-    expect(rxText.style?.color, const Color(0xfff8f8f2));
-    final spans = (rxText.textSpan! as TextSpan).children!.cast<TextSpan>().toList();
-    expect(spans[0].style?.color, const Color(0xff69ff94));
-    expect(spans[2].style?.color, const Color(0xffff92df));
+    expect(rxText.style?.color, const Color(0xffdcdfe4));
+    final spans = (rxText.textSpan! as TextSpan).children!
+        .cast<TextSpan>()
+        .toList();
+    expect(spans[0].style?.color, const Color(0xff98c379));
+    expect(spans[2].style?.color, const Color(0xffc678dd));
+
+    // 切换主题预设为 GitHub（保持深色模式 -> GitHub Dark）
+    await tester.tap(find.byKey(const ValueKey('app-theme-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('theme-preset-submenu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('theme-preset-github')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<ColoredBox>(
+            find.byKey(const ValueKey('session-terminal-bg-a')),
+          )
+          .color,
+      const Color(0xff0d1117),
+    );
+
+    // 切回浅色 + 默认主题（One Half Light）
+    await tester.tap(find.byKey(const ValueKey('app-theme-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('theme-mode-submenu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('theme-mode-light')));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('app-theme-button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('color-scheme-one-half-light')));
+    await tester.tap(find.byKey(const ValueKey('theme-preset-submenu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('theme-preset-one-half')));
     await tester.pumpAndSettle();
 
     final resetBg = tester.widget<ColoredBox>(
@@ -1602,5 +1835,260 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('调试模式发送区菜单支持在数据发送与文件传输模式间切换', (tester) async {
+    final transport = RecordingTransport()..finish();
+    final runtime = CommunicationRuntime(
+      transportFactory: (_) async => transport,
+    );
+    add(runtime, 'a');
+    await _mount(tester, runtime);
+    await openSessionFromList(tester, 'a');
+
+    // 默认处于数据发送模式
+    expect(_input('a'), findsOneWidget);
+    expect(_send('a'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('session-file-transfer-panel-a')),
+      findsNothing,
+    );
+
+    await tester.enterText(_input('a'), 'keep-draft');
+    await tester.pump();
+
+    // 打开发送区菜单 -> 发送模式 -> 文件传输
+    await tester.tap(find.byKey(const ValueKey('session-send-menu-a')));
+    await tester.pumpAndSettle();
+    expect(find.text('发送模式 (数据发送)'), findsOneWidget);
+    await tester.tap(find.text('发送模式 (数据发送)'));
+    await tester.pumpAndSettle();
+    expect(find.text('数据发送'), findsOneWidget);
+    expect(find.text('文件传输'), findsOneWidget);
+    await tester.tap(find.text('文件传输'));
+    await tester.pumpAndSettle();
+
+    // 已切换为文件传输发送区（默认：文件发送）
+    expect(
+      find.byKey(const ValueKey('session-file-transfer-panel-a')),
+      findsOneWidget,
+    );
+    expect(_input('a'), findsNothing);
+    expect(_send('a'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('session-transfer-action-a')),
+      findsOneWidget,
+    );
+
+    final sendKindFinder = find.byKey(
+      const ValueKey('session-transfer-kind-fileSend-a'),
+    );
+    final receiveKindFinder = find.byKey(
+      const ValueKey('session-transfer-kind-fileReceive-a'),
+    );
+    final interactionKindFinder = find.byKey(
+      const ValueKey('session-transfer-kind-interaction-a'),
+    );
+    final sendPathFinder = find.byKey(
+      const ValueKey('session-transfer-send-path-a'),
+    );
+    final receivePathFinder = find.byKey(
+      const ValueKey('session-transfer-receive-path-a'),
+    );
+    final progressFinder = find.byKey(
+      const ValueKey('session-transfer-progress-a'),
+    );
+
+    expect(sendKindFinder, findsOneWidget);
+    expect(receiveKindFinder, findsOneWidget);
+    expect(interactionKindFinder, findsOneWidget);
+    expect(sendPathFinder, findsOneWidget);
+    expect(receivePathFinder, findsNothing);
+    expect(progressFinder, findsOneWidget);
+
+    // 验证自上而下顺序：传输类型 -> 协议选择 -> 发送路径 -> 传输进度条
+    final kindTop = tester.getTopLeft(sendKindFinder).dy;
+    final protocolTop = tester.getTopLeft(find.text('传输协议')).dy;
+    final sendPathTop = tester.getTopLeft(sendPathFinder).dy;
+    final progressTop = tester.getTopLeft(progressFinder).dy;
+    expect(kindTop, lessThan(protocolTop));
+    expect(protocolTop, lessThan(sendPathTop));
+    expect(sendPathTop, lessThan(progressTop));
+
+    // 验证进度条状态文本和进度数值位于进度条右侧且水平对齐
+    final progressBarRect = tester.getRect(
+      find.byKey(const ValueKey('session-transfer-progress-bar-a')),
+    );
+    final progressStatusRect = tester.getRect(
+      find.byKey(const ValueKey('session-transfer-progress-status-a')),
+    );
+    expect(progressStatusRect.left, greaterThan(progressBarRect.right));
+    expect(
+      (progressStatusRect.center.dy - progressBarRect.center.dy).abs(),
+      lessThan(2.0),
+    );
+
+    // 验证传输类型行右侧的「日志」按键：点击后向上弹出与数据区同尺寸的日志窗口
+    final logToggleFinder = find.byKey(
+      const ValueKey('session-transfer-log-toggle-a'),
+    );
+    final logOverlayFinder = find.byKey(
+      const ValueKey('session-protocol-log-overlay-a'),
+    );
+    expect(logToggleFinder, findsOneWidget);
+    expect(logOverlayFinder, findsNothing);
+    expect(
+      tester.getRect(logToggleFinder).left,
+      greaterThan(tester.getRect(interactionKindFinder).right),
+    );
+    expect(
+      (tester.getRect(logToggleFinder).center.dy -
+              tester.getRect(interactionKindFinder).center.dy)
+          .abs(),
+      lessThan(2.0),
+    );
+
+    final dataViewRect = tester.getRect(
+      find.byType(CommunicationSessionDataView),
+    );
+    await tester.tap(logToggleFinder);
+    await tester.pumpAndSettle();
+    expect(logOverlayFinder, findsOneWidget);
+    expect(tester.getRect(logOverlayFinder), dataViewRect);
+
+    // 在协议日志窗口中右键不会弹出底层数据区的右键菜单
+    await _openDataMenu(tester, logOverlayFinder);
+    expect(find.text('显示格式'), findsNothing);
+    expect(find.text('清空会话历史'), findsNothing);
+
+    await tester.tap(
+      find.byKey(const ValueKey('session-protocol-log-close-a')),
+    );
+    await tester.pumpAndSettle();
+    expect(logOverlayFinder, findsNothing);
+
+    // 切换传输类型为文件接收：仅显示接收路径
+    await tester.tap(receiveKindFinder);
+    await tester.pumpAndSettle();
+    expect(sendPathFinder, findsNothing);
+    expect(receivePathFinder, findsOneWidget);
+    expect(find.text('选择目录'), findsOneWidget);
+
+    // 切换传输类型为协议交互：同时显示发送与接收路径，支持手动输入，进度条在最下方
+    await tester.tap(interactionKindFinder);
+    await tester.pumpAndSettle();
+    expect(sendPathFinder, findsOneWidget);
+    expect(receivePathFinder, findsOneWidget);
+    await tester.enterText(sendPathFinder, 'C:/tmp/fw.bin');
+    await tester.enterText(receivePathFinder, 'C:/tmp/out');
+    await tester.pump();
+    expect(find.text('C:/tmp/fw.bin'), findsOneWidget);
+    expect(find.text('C:/tmp/out'), findsOneWidget);
+    expect(
+      tester.getTopLeft(sendPathFinder).dy,
+      lessThan(tester.getTopLeft(receivePathFinder).dy),
+    );
+    expect(
+      tester.getTopLeft(receivePathFinder).dy,
+      lessThan(tester.getTopLeft(progressFinder).dy),
+    );
+
+    // 通过菜单切回数据发送，草稿保持不变；同时确认文件传输菜单不含冗余的传输类型与选择文件项
+    await tester.tap(find.byKey(const ValueKey('session-send-menu-a')));
+    await tester.pumpAndSettle();
+    expect(find.text('发送模式 (文件传输)'), findsOneWidget);
+    expect(find.textContaining('传输类型 ('), findsNothing);
+    expect(find.text('选择发送文件...'), findsNothing);
+    expect(find.text('选择接收路径...'), findsNothing);
+    await tester.tap(find.text('发送模式 (文件传输)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('数据发送'));
+    await tester.pumpAndSettle();
+
+    expect(_input('a'), findsOneWidget);
+    expect(_send('a'), findsOneWidget);
+    expect(find.text('keep-draft'), findsOneWidget);
+
+    // 右键菜单不含「文件传输」项，切换到终端模式后扩展区常驻且默认折叠，点击折叠条展开/收起
+    await _openDataMenu(tester, find.byType(CommunicationSessionDataView));
+    expect(find.text('文件传输'), findsNothing);
+    await tester.tap(find.text('会话模式'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('session-mode-terminal-a')).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(TerminalSessionView), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('session-send-collapse-a')),
+      findsOneWidget,
+    );
+    expect(_input('a'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('session-send-collapse-a')));
+    await tester.pumpAndSettle();
+    expect(_input('a'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('session-send-collapse-a')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('session-send-collapse-a')),
+      findsOneWidget,
+    );
+    expect(_input('a'), findsNothing);
+
+    // 验证 SessionDisplay 的 sendMode 与 terminalSendBarCollapsed 持久化往返
+    final display = SessionDisplay(DisplayConfig());
+    expect(display.sendMode, SessionSendMode.data);
+    expect(display.terminalSendBarCollapsed, isTrue);
+    display.sendMode = SessionSendMode.fileTransfer;
+    display.terminalSendBarCollapsed = false;
+    final restored = SessionDisplay(DisplayConfig())..restore(display.toJson());
+    expect(restored.sendMode, SessionSendMode.fileTransfer);
+    expect(restored.terminalSendBarCollapsed, isFalse);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  testWidgets('findSessionSequenceAtTimestamp 定位最接近目标时间戳的会话记录', (
+    tester,
+  ) async {
+    late final RecordingTransport transport;
+    late final CommunicationRuntime runtime;
+    late final CommunicationSessions sessions;
+    late final Directory root;
+    late final DateTime midTime;
+    final session = (await tester.runAsync(() async {
+      transport = RecordingTransport()..finish();
+      runtime = CommunicationRuntime(transportFactory: (_) async => transport);
+      root = await Directory.systemTemp.createTemp('timestamp-seek-');
+      sessions = CommunicationSessions(
+        runtime: runtime,
+        defaults: DisplayConfig.new,
+        historyRoot: () async => root,
+      );
+      await sessions.ready;
+      add(runtime, 'a');
+      await sessions.connect('a', sessions.layout.groups.first);
+      final session = sessions['a']!;
+      transport.input.add(TransportInput(utf8.encode('first')));
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+      midTime = DateTime.now();
+      transport.input.add(TransportInput(utf8.encode('second')));
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+      transport.input.add(TransportInput(utf8.encode('third')));
+      await eventually(() => session.receivedPackets == 3);
+      await session.history.flush();
+      return session;
+    }))!;
+    addTearDown(() => _disposeHistoryFixture(tester, runtime, sessions, root));
+
+    final matchedSeq = await tester.runAsync(
+      () => findSessionSequenceAtTimestamp(session, midTime),
+    );
+    expect(matchedSeq, isNotNull);
+    final matched = session.latest.firstWhere((r) => r.sequence == matchedSeq);
+    expect(utf8.decode(matched.packet!.bytes), 'second');
   });
 }

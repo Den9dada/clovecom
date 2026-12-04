@@ -5,20 +5,26 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
+import 'dart:ui' show FramePhase;
 
-import 'package:clovecom/models/serial_port_model.dart';
-import 'package:clovecom/services/serial/serial_byte_transport.dart';
-import 'package:clovecom/src/application/communication_runtime.dart';
-import 'package:clovecom/src/application/communication_sessions.dart';
-import 'package:clovecom/src/application/communication_transport.dart';
-import 'package:clovecom/src/application/session_history.dart';
-import 'package:clovecom/widgets/communication_session_data_view.dart';
+import 'package:clovecom/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom/features/communication/application/serial/serial_byte_transport.dart';
+import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom/features/communication/application/communication_sessions.dart';
+import 'package:clovecom/features/communication/application/communication_transport.dart';
+import 'package:clovecom/features/communication/application/network/windows_udp_transport.dart';
+import 'package:clovecom/features/communication/application/session_history.dart';
+import 'package:clovecom/features/communication/domain/interface_params.dart';
+import 'package:clovecom/features/communication/presentation/communication_session_data_view.dart';
+import 'package:clovecom/shared/transport/recording.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart'
     show ClearSelectionEvent, SelectWordSelectionEvent;
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
+
+part 'benchmark_session_udp.dart';
 
 typedef _CpuWindow = ({String phase, int start, int end});
 
@@ -337,6 +343,13 @@ Future<void> _measureSessionBurst() async {
 
 Future<void> _run() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.environment['CLOVECOM_BENCH_UDP_PPS'] case final rate?) {
+    await _measureUdpSession(
+      int.parse(rate),
+      showSession: Platform.environment['CLOVECOM_BENCH_UDP_NO_VIEW'] != '1',
+    );
+    return;
+  }
   if (Platform.environment['CLOVECOM_BENCH_SESSION_BURST'] == '1') {
     await _measureSessionBurst();
     return;

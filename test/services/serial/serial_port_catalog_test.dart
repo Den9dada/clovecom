@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:clovecom/models/serial_port_model.dart';
-import 'package:clovecom/services/serial/serial_port_catalog.dart';
+import 'package:clovecom/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom/features/communication/application/serial/serial_port_catalog.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -87,6 +87,20 @@ void main() {
     test('真实 Win32 枚举在后台 isolate 成功返回', () async {
       final scan = await SerialPortCatalog().scan();
       expect(scan.warning, isNull);
+      expect(
+        scan.devices.map((port) => port.portName),
+        everyElement(matches(r'^COM[0-9]+$')),
+      );
+    });
+
+    test('原生主扫描不可用时使用真实设备映射备用扫描', () async {
+      final primary = await const SerialPortCatalog().scan();
+      final catalog = SerialPortCatalog(
+        scanNative: () async => throw StateError('模拟主扫描失败'),
+      );
+      final scan = await catalog.scan();
+      expect(scan.warning, contains('模拟主扫描失败'));
+      if (primary.devices.isNotEmpty) expect(scan.devices, isNotEmpty);
       expect(
         scan.devices.map((port) => port.portName),
         everyElement(matches(r'^COM[0-9]+$')),

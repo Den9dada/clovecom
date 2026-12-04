@@ -1,0 +1,1113 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart'
+    show kPrimaryMouseButton, kSecondaryMouseButton;
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+
+import '../../domain/hex_ascii_line_formatter.dart';
+import '../../domain/hex_lookup_tables.dart';
+import '../../../../shared/design_system/theme/traework_theme.dart';
+
+/// 闭区间字节选区 `[start, end]`（`start <= end`）。
+typedef HexByteRange = ({int start, int end});
+
+/// HEX 查看器支持的快捷编辑与选区语义动作。
+enum HexViewerAction {
+  undo,
+  cut,
+  copy,
+  insertPaste,
+  overwritePaste,
+  delete,
+  fillSelection,
+  selectRange,
+  selectAll,
+  copyOffset,
+  exportBin,
+  exportHex,
+  exportBatchBin,
+  exportBatchHex,
+}
+
+/// `HexAsciiViewer` 的光标与多字节选区控制器。
+class HexAsciiViewerController extends ChangeNotifier {
+  int _cursorOffset = -1;
+  int? _selectionAnchor;
+  int _scrollVersion = 0;
+
+  int get cursorOffset => _cursorOffset;
+  int? get selectionAnchor => _selectionAnchor;
+  int get scrollVersion => _scrollVersion;
+
+  HexByteRange? get selection {
+    final anchor = _selectionAnchor;
+    if (anchor == null || _cursorOffset < 0) return null;
+    return anchor <= _cursorOffset
+        ? (start: anchor, end: _cursorOffset)
+        : (start: _cursorOffset, end: anchor);
+  }
+
+  bool get hasSelection => selection != null;
+
+  int get selectionLength {
+    final range = selection;
+    return range == null ? 0 : range.end - range.start + 1;
+  }
+
+  void setCursor(int offset, {bool extendSelection = false}) {
+    if (extendSelection) {
+      _selectionAnchor ??= _cursorOffset >= 0 ? _cursorOffset : offset;
+    } else {
+      _selectionAnchor = null;
+    }
+    if (_cursorOffset == offset && !extendSelection) {
+      notifyListeners();
+      return;
+    }
+    _cursorOffset = offset;
+    notifyListeners();
+  }
+
+  void selectRange(int start, int end) {
+    final lo = start <= end ? start : end;
+    final hi = start <= end ? end : start;
+    _selectionAnchor = lo;
+    _cursorOffset = hi;
+    _scrollVersion++;
+    notifyListeners();
+  }
+
+  void selectAll(int byteLength) {
+    if (byteLength <= 0) {
+      clearSelection();
+      return;
+    }
+    _selectionAnchor = 0;
+    _cursorOffset = byteLength - 1;
+    notifyListeners();
+  }
+
+  void clearSelection() {
+    if (_selectionAnchor == null) return;
+    _selectionAnchor = null;
+    notifyListeners();
+  }
+
+  void clampToLength(int byteLength) {
+    if (byteLength <= 0) {
+      if (_cursorOffset != -1 || _selectionAnchor != null) {
+        _cursorOffset = -1;
+        _selectionAnchor = null;
+        notifyListeners();
+      }
+      return;
+    }
+    var changed = false;
+    if (_cursorOffset >= byteLength) {
+      _cursorOffset = byteLength - 1;
+      changed = true;
+    }
+    if (_selectionAnchor != null && _selectionAnchor! >= byteLength) {
+      _selectionAnchor = byteLength - 1;
+      changed = true;
+    }
+    if (changed) notifyListeners();
+  }
+}
+
+class HexAsciiViewer extends StatefulWidget {
+  const HexAsciiViewer({
+    super.key,
+    required this.bytes,
+    this.baseAddress = 0,
+    this.controller,
+    this.onByteChanged,
+    this.onScrollChanged,
+    this.onContextMenu,
+    this.onAction,
+  });
+
+  final List<int> bytes;
+  final int baseAddress;
+  final HexAsciiViewerController? controller;
+  final void Function(int index, int value)? onByteChanged;
+  final ValueChanged<ScrollMetrics>? onScrollChanged;
+  final void Function(Offset globalPosition)? onContextMenu;
+  final bool Function(HexViewerAction action)? onAction;
+
+  @override
+  State<HexAsciiViewer> createState() => _HexAsciiViewerState();
+}
+
+class _HexAsciiViewerState extends State<HexAsciiViewer> {
+  static const _bytesPerLine = 16;
+  static const _headerHeight = 36.0;
+  static const _lineHeight = 26.0;
+  static const _addressColWidth = 100.0;
+  static const _asciiColWidth = 132.0;
+  static const _gap = TraeWorkSpacers.s6;
+  static const _hPad = TraeWorkSpacers.s12;
+
+  final _scrollCtrl = ScrollController();
+  final _horizontalCtrl = ScrollController();
+  final _focusNode = FocusNode();
+  final _editBuffer = <int, int>{};
+  late HexAsciiViewerController _controller;
+  late bool _ownsController;
+  int _lastScrollVersion = 0;
+  bool _dragSelecting = false;
+  int _dragAnchor = -1;
+  int get _cursorOffset => _controller.cursorOffset;
+  set _cursorOffset(int value) => _controller.setCursor(value);
+  var _highNibble = true;
+  var _addressRadix = 16;
+  static const _navIntervalUs = 50000;
+  static const _navInitialDelayMs = 1000;
+  static const _doubleClickWindowUs = 400000;
+  Timer? _navDelayTimer;
+  Timer? _navRepeatTimer;
+  LogicalKeyboardKey? _navDirection;
+  LogicalKeyboardKey? _lastNavUpKey;
+  var _lastNavUpMicros = 0;
+  double? _cachedCharW;
+
+  HexPainterCache? _cache;
+
+  @override
+  void initState() {
+    super.initState();
+    _ownsController = widget.controller == null;
+    _controller = widget.controller ?? HexAsciiViewerController();
+    _lastScrollVersion = _controller.scrollVersion;
+    _controller.addListener(_onControllerChanged);
+    _scrollCtrl.addListener(_onScroll);
+    _focusNode.addListener(_onFocusChange);
+  }
+
+  @override
+  void dispose() {
+    _navDelayTimer?.cancel();
+    _navRepeatTimer?.cancel();
+    _controller.removeListener(_onControllerChanged);
+    if (_ownsController) _controller.dispose();
+    _focusNode.removeListener(_onFocusChange);
+    _scrollCtrl.removeListener(_onScroll);
+    _scrollCtrl.dispose();
+    _horizontalCtrl.dispose();
+    _focusNode.dispose();
+    _cache?.dispose();
+    super.dispose();
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    if (_controller.scrollVersion != _lastScrollVersion) {
+      _lastScrollVersion = _controller.scrollVersion;
+      final sel = _controller.selection;
+      _scrollToOffset(sel?.start ?? _controller.cursorOffset);
+    }
+    setState(() {});
+  }
+
+  void _onFocusChange() {
+    if (!_focusNode.hasFocus) {
+      _discardDraft();
+      _navDelayTimer?.cancel();
+      _navRepeatTimer?.cancel();
+      _navDelayTimer = null;
+      _navRepeatTimer = null;
+      _navDirection = null;
+      if (widget.onContextMenu == null && _cursorOffset >= 0) {
+        _cursorOffset = -1;
+        setState(() {});
+      }
+    }
+  }
+
+  @override
+  void didUpdateWidget(HexAsciiViewer old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.controller, widget.controller)) {
+      _controller.removeListener(_onControllerChanged);
+      if (_ownsController) _controller.dispose();
+      _ownsController = widget.controller == null;
+      _controller = widget.controller ?? HexAsciiViewerController();
+      _lastScrollVersion = _controller.scrollVersion;
+      _controller.addListener(_onControllerChanged);
+    }
+
+    if (!identical(old.bytes, widget.bytes) ||
+        old.baseAddress != widget.baseAddress) {
+      _editBuffer.clear();
+      _controller.clampToLength(widget.bytes.length);
+      _highNibble = true;
+    }
+  }
+
+  void _onScroll() {
+    if (_scrollCtrl.hasClients && _scrollCtrl.position.hasContentDimensions) {
+      widget.onScrollChanged?.call(_scrollCtrl.position);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final addrColor = cs.primary;
+    final style = _mono(context);
+    if (_cache?.monoStyle != style ||
+        _cache?.hexColor != cs.onSurface ||
+        _cache?.addressColor != addrColor) {
+      _cache?.dispose();
+      _cachedCharW = null;
+      _cache = HexPainterCache(
+        hexColor: cs.onSurface,
+        asciiColor: cs.onSurface,
+        addressColor: addrColor,
+        monoStyle: style,
+      );
+    }
+    final charW = _cachedCharW ??= () {
+      final tp = TextPainter(
+        text: TextSpan(text: '0', style: style),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final width = tp.width;
+      tp.dispose();
+      return width;
+    }();
+
+    return TapRegion(
+      onTapOutside: (_) => _focusNode.unfocus(),
+      child: Card(
+        clipBehavior: Clip.hardEdge,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final asciiWidth = (_bytesPerLine * charW + _gap).clamp(
+              _asciiColWidth,
+              double.infinity,
+            );
+            final hexWidth = (_bytesPerLine * 3 - 1) * charW;
+            final asciiGap = charW * 3;
+            final minimumWidth =
+                _hPad +
+                _addressColWidth +
+                _gap +
+                hexWidth +
+                asciiGap +
+                asciiWidth +
+                _gap;
+            final width = minimumWidth > constraints.maxWidth
+                ? minimumWidth
+                : constraints.maxWidth;
+            final hasHorizontalScroll = width > constraints.maxWidth;
+            final header = SizedBox(
+              height: _headerHeight,
+              child: ClipRect(
+                child: AnimatedBuilder(
+                  animation: _horizontalCtrl,
+                  builder: (context, child) {
+                    final dx = _horizontalCtrl.hasClients
+                        ? _horizontalCtrl.offset
+                        : 0.0;
+                    return Transform.translate(
+                      offset: Offset(-dx, 0),
+                      child: child,
+                    );
+                  },
+                  child: OverflowBox(
+                    alignment: Alignment.centerLeft,
+                    minWidth: width,
+                    maxWidth: width,
+                    child: _header(context, cs, addrColor, asciiWidth, charW),
+                  ),
+                ),
+              ),
+            );
+            final body = widget.bytes.isEmpty
+                ? _empty(context, cs)
+                : Scrollbar(
+                    controller: _scrollCtrl,
+                    thumbVisibility: true,
+                    notificationPredicate: (notification) =>
+                        notification.metrics.axis == Axis.vertical &&
+                        notification.depth == 1,
+                    child: ScrollConfiguration(
+                      behavior: ScrollConfiguration.of(context)
+                          .copyWith(scrollbars: false),
+                      child: Scrollbar(
+                        controller: _horizontalCtrl,
+                        thumbVisibility: hasHorizontalScroll,
+                        notificationPredicate: (notification) =>
+                            notification.metrics.axis == Axis.horizontal,
+                        child: SingleChildScrollView(
+                          controller: _horizontalCtrl,
+                          scrollDirection: Axis.horizontal,
+                          child: SizedBox(
+                            width: width,
+                            child: _buildRows(width, asciiWidth, charW, cs),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
+                Expanded(child: body),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRows(
+    double width,
+    double asciiWidth,
+    double charW,
+    ColorScheme cs,
+  ) {
+    final count = (widget.bytes.length + _bytesPerLine - 1) ~/ _bytesPerLine;
+    final selection = _controller.selection;
+
+    int hitByte(Offset localPosition, {bool clampRow = false}) {
+      final scrollY = _scrollCtrl.hasClients ? _scrollCtrl.offset : 0.0;
+      var row = ((localPosition.dy + scrollY) / _lineHeight).floor();
+      if (row < 0 || row >= count) {
+        if (!clampRow || count <= 0) return -1;
+        row = row.clamp(0, count - 1);
+      }
+      return _hitByteInRow(
+        localPosition.dx,
+        row * _bytesPerLine,
+        width,
+        asciiWidth,
+        charW,
+        clampHorizontal: clampRow,
+      );
+    }
+
+    return Focus(
+      focusNode: _focusNode,
+      onKeyEvent: _onKeyEvent,
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (event) {
+          if ((event.buttons & kSecondaryMouseButton) != 0) {
+            _discardDraft();
+            final hit = hitByte(event.localPosition);
+            if (hit >= 0) {
+              final sel = _controller.selection;
+              final insideSel =
+                  sel != null && hit >= sel.start && hit <= sel.end;
+              if (!insideSel) {
+                _controller.setCursor(hit);
+              }
+            }
+            _focusNode.requestFocus();
+            widget.onContextMenu?.call(event.position);
+            return;
+          }
+          if ((event.buttons & kPrimaryMouseButton) != 0) {
+            _discardDraft();
+            final hit = hitByte(event.localPosition);
+            if (hit < 0) {
+              if (widget.onContextMenu == null) _focusNode.unfocus();
+              return;
+            }
+            _focusNode.requestFocus();
+            final shift = HardwareKeyboard.instance.isShiftPressed;
+            if (shift) {
+              _controller.setCursor(hit, extendSelection: true);
+              _dragSelecting = false;
+            } else {
+              _dragSelecting = true;
+              _dragAnchor = hit;
+              _controller.setCursor(hit);
+            }
+          }
+        },
+        onPointerMove: (event) {
+          if (!_dragSelecting || (event.buttons & kPrimaryMouseButton) == 0) {
+            return;
+          }
+          final hit = hitByte(event.localPosition, clampRow: true);
+          if (hit >= 0 && hit != _cursorOffset) {
+            if (hit == _dragAnchor) {
+              _controller.setCursor(hit);
+            } else {
+              _controller.selectRange(_dragAnchor, hit);
+            }
+          }
+        },
+        onPointerUp: (_) => _dragSelecting = false,
+        onPointerCancel: (_) => _dragSelecting = false,
+        child: NotificationListener<ScrollMetricsNotification>(
+          onNotification: (notification) {
+            widget.onScrollChanged?.call(notification.metrics);
+            return false;
+          },
+          child: ListView.builder(
+            controller: _scrollCtrl,
+            padding: EdgeInsets.zero,
+            itemExtent: _lineHeight,
+            itemCount: count,
+            itemBuilder: (context, row) {
+              final firstByte = row * _bytesPerLine;
+              final cursor =
+                  _cursorOffset >= firstByte &&
+                      _cursorOffset < firstByte + _bytesPerLine
+                  ? _cursorOffset
+                  : -1;
+              return CustomPaint(
+                painter: HexEditorPainter(
+                  bytes: widget.bytes,
+                  baseAddress: widget.baseAddress,
+                  draftByte: _editBuffer[cursor],
+                  cursorOffset: cursor,
+                  selectionStart: selection?.start ?? -1,
+                  selectionEnd: selection?.end ?? -1,
+                  highNibble: _highNibble,
+                  addressRadix: _addressRadix,
+                  addressColWidth: _addressColWidth,
+                  asciiColWidth: asciiWidth,
+                  gap: _gap,
+                  hPad: _hPad,
+                  editable: widget.onByteChanged != null,
+                  cursorColor: cs.primary,
+                  charWidth: charW,
+                  firstByte: firstByte,
+                  cache: _cache!,
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _header(
+    BuildContext c,
+    ColorScheme cs,
+    Color ac,
+    double asciiWidth,
+    double charW,
+  ) {
+    final r = _radixLabel;
+    return Container(
+      height: _headerHeight,
+      padding: const EdgeInsets.only(left: _hPad, right: _gap),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        border: Border(bottom: BorderSide(color: cs.outlineVariant)),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: _addressColWidth,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Material(
+                color: ac.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(TraeWorkRadius.r4),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(TraeWorkRadius.r4),
+                  onTap: _cycleRadix,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: TraeWorkSpacers.s4,
+                      vertical: 1,
+                    ),
+                    child: Text(
+                      'offset($r)',
+                      style: Theme.of(c).textTheme.labelSmall
+                          ?.copyWith(color: ac, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: _gap),
+          _buildHeaderHexRow(c, charW),
+          SizedBox(width: charW * 3),
+          SizedBox(
+            width: asciiWidth,
+            child: Text('ASCII', style: Theme.of(c).textTheme.labelSmall),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _empty(BuildContext c, ColorScheme cs) => Center(
+    child: Text(
+      '拖入或导入文件后显示 HEX/ASCII 数据',
+      style: Theme.of(c).textTheme.bodyMedium
+          ?.copyWith(color: cs.onSurfaceVariant),
+    ),
+  );
+
+  Widget _buildHeaderHexRow(BuildContext c, double charW) {
+    final headerStyle = _mono(
+      c,
+    ).copyWith(color: Theme.of(c).colorScheme.onSurfaceVariant);
+    final cellW = charW * 2;
+    return Row(
+      children: [
+        for (var i = 0; i < _bytesPerLine; i++) ...[
+          if (i > 0) SizedBox(width: charW),
+          SizedBox(
+            width: cellW,
+            child: Center(
+              child: Text(
+                _fmtHdr(i),
+                maxLines: 1,
+                softWrap: false,
+                textScaler: TextScaler.noScaling,
+                style: headerStyle,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  String _fmtHdr(int i) => switch (_addressRadix) {
+    8 => i.toRadixString(8).padLeft(2, '0').toUpperCase(),
+    10 => i.toString().padLeft(2, '0'),
+    _ => i.toRadixString(16).padLeft(2, '0').toUpperCase(),
+  };
+  String get _radixLabel => switch (_addressRadix) {
+    8 => 'o',
+    10 => 'd',
+    _ => 'h',
+  };
+
+  void _cycleRadix() {
+    const r = [16, 8, 10];
+    final i = r.indexOf(_addressRadix);
+    setState(() => _addressRadix = r[(i + 1) % 3]);
+  }
+
+  int _getByte(int o) => (o < 0 || o >= widget.bytes.length)
+      ? 0
+      : (_editBuffer[o] ?? widget.bytes[o]);
+
+  void _discardDraft() {
+    _editBuffer.clear();
+    _highNibble = true;
+  }
+
+  int _hitByteInRow(
+    double dx,
+    int firstByte,
+    double width,
+    double asciiWidth,
+    double cw, {
+    bool clampHorizontal = false,
+  }) {
+    final rowBytes = (widget.bytes.length - firstByte).clamp(0, _bytesPerLine);
+    if (rowBytes <= 0) return -1;
+    final maxCol = rowBytes - 1;
+
+    final addrRight = _hPad + _addressColWidth;
+    final hexStart = addrRight + _gap;
+    final hexEnd = hexStart + (_bytesPerLine * 3 - 1) * cw;
+    final aStart = hexEnd + cw * 3;
+    final aEnd = aStart + asciiWidth;
+    final hexAsciiMid = (hexEnd + aStart) / 2;
+    final pitch = cw * 3;
+
+    if (!clampHorizontal && (dx < addrRight || dx >= aEnd)) {
+      return -1;
+    }
+
+    int column;
+    if (dx < hexAsciiMid) {
+      // HEX 区域及字节间空白：按列中心中点就近吸附到相邻字节。
+      final offX = dx - hexStart;
+      column = ((offX + cw * 0.5) / pitch).floor().clamp(0, maxCol);
+    } else {
+      // ASCII 区域及靠近 ASCII 一侧的间隔：就近吸附到对应 ASCII 字节。
+      column = ((dx - aStart) / cw).floor().clamp(0, maxCol);
+    }
+
+    return firstByte + column;
+  }
+
+  KeyEventResult _onKeyEvent(FocusNode node, KeyEvent e) {
+    final k = e.logicalKey;
+
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isMetaPressed) {
+      if (e is! KeyDownEvent) return KeyEventResult.ignored;
+
+      // Alt+Insert: 复制当前位置
+      if (keyboard.isAltPressed &&
+          !keyboard.isControlPressed &&
+          k == LogicalKeyboardKey.insert) {
+        if (widget.onAction?.call(HexViewerAction.copyOffset) == true) {
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      }
+
+      if (keyboard.isControlPressed && !keyboard.isAltPressed) {
+        final action = switch (k) {
+          LogicalKeyboardKey.keyZ => HexViewerAction.undo,
+          LogicalKeyboardKey.keyX => HexViewerAction.cut,
+          LogicalKeyboardKey.keyC => HexViewerAction.copy,
+          LogicalKeyboardKey.keyV => HexViewerAction.insertPaste,
+          LogicalKeyboardKey.keyB => HexViewerAction.overwritePaste,
+          LogicalKeyboardKey.keyE => HexViewerAction.selectRange,
+          LogicalKeyboardKey.keyA => HexViewerAction.selectAll,
+          _ => null,
+        };
+        if (action != null) {
+          if (action == HexViewerAction.copy) {
+            if (_controller.hasSelection &&
+                widget.onAction?.call(HexViewerAction.copy) == true) {
+              return KeyEventResult.handled;
+            }
+            if (_cursorOffset >= 0) {
+              final start = _cursorOffset ~/ _bytesPerLine * _bytesPerLine;
+              final end = (start + _bytesPerLine).clamp(0, widget.bytes.length);
+              final line = HexAsciiLineFormatter.formatLine(
+                bytes: widget.bytes,
+                start: start,
+                end: end,
+                address: widget.baseAddress + start,
+              );
+              unawaited(
+                Clipboard.setData(
+                  ClipboardData(
+                    text: '${line.offset}  ${line.hex}  ${line.ascii}',
+                  ),
+                ),
+              );
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          }
+          if (widget.onAction?.call(action) == true) {
+            return KeyEventResult.handled;
+          }
+          if (action == HexViewerAction.selectAll && widget.bytes.isNotEmpty) {
+            _controller.selectAll(widget.bytes.length);
+            return KeyEventResult.handled;
+          }
+        }
+      }
+      return KeyEventResult.ignored;
+    }
+
+    if (e is KeyDownEvent &&
+        k == LogicalKeyboardKey.delete &&
+        widget.onAction?.call(HexViewerAction.delete) == true) {
+      return KeyEventResult.handled;
+    }
+
+    // --- Arrow key navigation (common: preview + edit) ---
+    final isArrow =
+        k == LogicalKeyboardKey.arrowLeft ||
+        k == LogicalKeyboardKey.arrowRight ||
+        k == LogicalKeyboardKey.arrowUp ||
+        k == LogicalKeyboardKey.arrowDown;
+
+    if (_cursorOffset < 0) {
+      if (e is! KeyDownEvent || !isArrow || !_scrollCtrl.hasClients) {
+        return KeyEventResult.ignored;
+      }
+      final row = (_scrollCtrl.offset / _lineHeight).ceil();
+      setState(() {
+        _cursorOffset = (row * _bytesPerLine).clamp(0, widget.bytes.length - 1);
+      });
+      _scrollToCursor();
+      return KeyEventResult.handled;
+    }
+
+    if (isArrow && e is KeyDownEvent) {
+      _highNibble = true;
+      _doNav(k); // always move one step
+
+      _navDelayTimer?.cancel();
+      _navRepeatTimer?.cancel();
+
+      final now = e.timeStamp.inMicroseconds;
+      final isDoubleClick =
+          _lastNavUpKey == k && now - _lastNavUpMicros < _doubleClickWindowUs;
+
+      if (isDoubleClick) {
+        _navDirection = k;
+        _navDelayTimer = Timer(
+          const Duration(milliseconds: _navInitialDelayMs),
+          () {
+            _navRepeatTimer = Timer.periodic(
+              const Duration(microseconds: _navIntervalUs),
+              (_) {
+                final dir = _navDirection;
+                if (dir != null) _doNav(dir);
+              },
+            );
+          },
+        );
+      }
+
+      return KeyEventResult.handled;
+    }
+
+    if (isArrow && e is KeyUpEvent) {
+      _lastNavUpKey = k;
+      _lastNavUpMicros = e.timeStamp.inMicroseconds;
+      _navDelayTimer?.cancel();
+      _navRepeatTimer?.cancel();
+      _navDelayTimer = null;
+      _navRepeatTimer = null;
+      _navDirection = null;
+      return KeyEventResult.handled;
+    }
+
+    if (e is! KeyDownEvent) return KeyEventResult.ignored;
+    final isRepeat = e is KeyRepeatEvent;
+
+    // --- Preview mode: enter + escape ---
+    if (widget.onByteChanged == null) {
+      // Enter: move focus to next byte
+      if (k == LogicalKeyboardKey.enter) {
+        _discardDraft();
+        if (_cursorOffset < widget.bytes.length - 1) _cursorOffset++;
+        _scrollToCursor();
+        setState(() {});
+        return KeyEventResult.handled;
+      }
+
+      // Escape: cancel selection
+      if (k == LogicalKeyboardKey.escape) {
+        _discardDraft();
+        _cursorOffset = -1;
+        _highNibble = true;
+        _focusNode.unfocus();
+        setState(() {});
+        return KeyEventResult.handled;
+      }
+
+      return KeyEventResult.ignored;
+    }
+
+    // --- Edit mode: hex input ---
+    // Escape: cancel selection
+    if (k == LogicalKeyboardKey.escape) {
+      _discardDraft();
+      _cursorOffset = -1;
+      _highNibble = true;
+      _focusNode.unfocus();
+      setState(() {});
+      return KeyEventResult.handled;
+    }
+
+    // Enter: commit and move to next byte
+    if (k == LogicalKeyboardKey.enter) {
+      _discardDraft();
+      _highNibble = true;
+      if (_cursorOffset < widget.bytes.length - 1) _cursorOffset++;
+      _scrollToCursor();
+      setState(() {});
+      return KeyEventResult.handled;
+    }
+
+    // Hex input: nibble-mode entry
+    if (!isRepeat) {
+      final h = _keyHex(k);
+      if (h != null) {
+        _inputHex(h);
+        _scrollToCursor();
+        setState(() {});
+        return KeyEventResult.handled;
+      }
+    }
+
+    return KeyEventResult.ignored;
+  }
+
+  void _doNav(LogicalKeyboardKey k) {
+    if (_cursorOffset < 0) return;
+    _discardDraft();
+    var next = _cursorOffset;
+    if (k == LogicalKeyboardKey.arrowLeft) {
+      if (next > 0) next--;
+    } else if (k == LogicalKeyboardKey.arrowRight) {
+      if (next < widget.bytes.length - 1) next++;
+    } else if (k == LogicalKeyboardKey.arrowUp) {
+      if (next >= _bytesPerLine) next -= _bytesPerLine;
+    } else if (k == LogicalKeyboardKey.arrowDown) {
+      if (next + _bytesPerLine < widget.bytes.length) {
+        next += _bytesPerLine;
+      }
+    }
+    final shift = HardwareKeyboard.instance.isShiftPressed;
+    _controller.setCursor(next, extendSelection: shift);
+    _scrollToCursor();
+  }
+
+  void _inputHex(int hv) {
+    final target = _cursorOffset;
+    if (target < 0 || target >= widget.bytes.length) return;
+    if (_highNibble) {
+      _editBuffer[target] = (hv << 4) | (widget.bytes[target] & 0x0F);
+      _highNibble = false;
+    } else {
+      final value = (_getByte(target) & 0xF0) | hv;
+      _discardDraft();
+      widget.onByteChanged?.call(target, value);
+      if (target < widget.bytes.length - 1) {
+        _controller.setCursor(target + 1);
+      } else {
+        _controller.clearSelection();
+      }
+    }
+  }
+
+  int? _keyHex(LogicalKeyboardKey k) => switch (k) {
+    LogicalKeyboardKey.digit0 => 0,
+    LogicalKeyboardKey.digit1 => 1,
+    LogicalKeyboardKey.digit2 => 2,
+    LogicalKeyboardKey.digit3 => 3,
+    LogicalKeyboardKey.digit4 => 4,
+    LogicalKeyboardKey.digit5 => 5,
+    LogicalKeyboardKey.digit6 => 6,
+    LogicalKeyboardKey.digit7 => 7,
+    LogicalKeyboardKey.digit8 => 8,
+    LogicalKeyboardKey.digit9 => 9,
+    LogicalKeyboardKey.keyA => 0xA,
+    LogicalKeyboardKey.keyB => 0xB,
+    LogicalKeyboardKey.keyC => 0xC,
+    LogicalKeyboardKey.keyD => 0xD,
+    LogicalKeyboardKey.keyE => 0xE,
+    LogicalKeyboardKey.keyF => 0xF,
+    _ => null,
+  };
+
+  void _scrollToCursor() => _scrollToOffset(_cursorOffset);
+
+  void _scrollToOffset(int offset) {
+    if (offset < 0) return;
+    final y = (offset ~/ _bytesPerLine) * _lineHeight;
+    if (!_scrollCtrl.hasClients) return;
+    final vp = _scrollCtrl.position;
+    if (y < vp.pixels) {
+      _scrollCtrl.jumpTo(y);
+    } else if (y + _lineHeight > vp.pixels + vp.viewportDimension) {
+      final t = y + _lineHeight - vp.viewportDimension;
+      _scrollCtrl.jumpTo(t.clamp(0, vp.maxScrollExtent));
+    }
+  }
+
+  TextStyle _mono(BuildContext context) => traeworkMono(
+    size: TraeWorkFontSizes.bodyBase,
+    color: Theme.of(context).colorScheme.onSurface,
+  ).copyWith(height: 1.35);
+}
+
+class HexPainterCache {
+  final Color hexColor, asciiColor, addressColor;
+  final TextStyle monoStyle;
+  final List<TextPainter> hexTP, ascTP;
+
+  HexPainterCache({
+    required this.hexColor,
+    required this.asciiColor,
+    required this.addressColor,
+    required this.monoStyle,
+  }) : hexTP = List<TextPainter>.generate(256, (i) {
+         final tp = TextPainter(
+           text: TextSpan(
+             text: HexLookupTables.hexTable[i],
+             style: monoStyle.copyWith(color: hexColor),
+           ),
+           textDirection: TextDirection.ltr,
+         )..layout();
+         return tp;
+       }),
+       ascTP = List<TextPainter>.generate(256, (i) {
+         final tp = TextPainter(
+           text: TextSpan(
+             text: HexLookupTables.asciiTable[i],
+             style: monoStyle.copyWith(color: asciiColor),
+           ),
+           textDirection: TextDirection.ltr,
+         )..layout();
+         return tp;
+       });
+
+  void dispose() {
+    for (final painter in hexTP) {
+      painter.dispose();
+    }
+    for (final painter in ascTP) {
+      painter.dispose();
+    }
+  }
+}
+
+class HexEditorPainter extends CustomPainter {
+  static const _bpl = 16;
+  final List<int> bytes;
+  final int baseAddress;
+  final int? draftByte;
+  final int cursorOffset;
+  final int selectionStart;
+  final int selectionEnd;
+  final bool highNibble;
+  final int addressRadix;
+  final double addressColWidth, asciiColWidth, gap, hPad;
+  final bool editable;
+  final Color cursorColor;
+  final double charWidth;
+  final int firstByte;
+  final HexPainterCache cache;
+
+  HexEditorPainter({
+    required this.bytes,
+    required this.baseAddress,
+    required this.draftByte,
+    required this.cursorOffset,
+    this.selectionStart = -1,
+    this.selectionEnd = -1,
+    required this.highNibble,
+    required this.addressRadix,
+    required this.addressColWidth,
+    required this.asciiColWidth,
+    required this.gap,
+    required this.hPad,
+    required this.editable,
+    required this.cursorColor,
+    required this.charWidth,
+    required this.firstByte,
+    required this.cache,
+  });
+
+  bool _isSelected(int index) =>
+      selectionStart >= 0 && index >= selectionStart && index <= selectionEnd;
+
+  double get _cw => charWidth;
+  double get _cellW => _cw * 2;
+
+  int _byte(int index) =>
+      (index == cursorOffset ? draftByte ?? bytes[index] : bytes[index]) & 0xFF;
+
+  @override
+  void paint(Canvas cv, Size sz) {
+    if (sz.width <= 0 || bytes.isEmpty) return;
+    final hStart = hPad + addressColWidth + gap;
+    final aStart = hStart + (_bpl * 3 - 1) * _cw + _cw * 3;
+    final addrX = hPad;
+
+    const y = 0.0;
+    final lineHeight = sz.height;
+    final bo = firstByte;
+    final end = (bo + _bpl).clamp(0, bytes.length);
+
+    final addr = baseAddress + bo;
+    final atp = TextPainter(
+      text: TextSpan(
+        text: _fmtAddr(addr),
+        style: cache.monoStyle.copyWith(color: cache.addressColor),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    atp.paint(cv, Offset(addrX, y + (lineHeight - atp.height) / 2));
+    atp.dispose();
+
+    var x = hStart;
+    for (var i = bo; i < end; i++) {
+      final b = _byte(i);
+      final selected = _isSelected(i);
+      if (selected) {
+        cv.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(x - 1, y + 2, _cellW + _cw, lineHeight - 4),
+            const Radius.circular(TraeWorkRadius.r4),
+          ),
+          Paint()..color = cursorColor.withValues(alpha: 0.2),
+        );
+      }
+      if (i == cursorOffset) {
+        cv.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(x, y + 2, _cellW, lineHeight - 4),
+            const Radius.circular(TraeWorkRadius.r4),
+          ),
+          Paint()..color = cursorColor.withValues(alpha: 0.28),
+        );
+        if (editable) {
+          final no = highNibble ? 0.0 : _cw;
+          cv.drawLine(
+            Offset(x + no + 1, y + 2),
+            Offset(x + no + 1, y + lineHeight - 2),
+            Paint()
+              ..color = cursorColor
+              ..strokeWidth = 1.5,
+          );
+        }
+      }
+      final tp = cache.hexTP[b];
+      tp.paint(
+        cv,
+        Offset(x + (_cellW - tp.width) / 2, y + (lineHeight - tp.height) / 2),
+      );
+      x += _cellW + _cw;
+    }
+
+    x = aStart;
+    for (var i = bo; i < end; i++) {
+      if (_isSelected(i)) {
+        cv.drawRect(
+          Rect.fromLTWH(x, y + 2, _cw, lineHeight - 4),
+          Paint()..color = cursorColor.withValues(alpha: 0.2),
+        );
+      }
+      if (i == cursorOffset) {
+        cv.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(x, y + 2, _cw, lineHeight - 4),
+            const Radius.circular(TraeWorkRadius.r4),
+          ),
+          Paint()..color = cursorColor.withValues(alpha: 0.28),
+        );
+      }
+      final tp = cache.ascTP[_byte(i)];
+      tp.paint(cv, Offset(x, y + (lineHeight - tp.height) / 2));
+      x += _cw;
+    }
+  }
+
+  String _fmtAddr(int a) => switch (addressRadix) {
+    8 => a.toRadixString(8).padLeft(8, '0').toUpperCase(),
+    10 => a.toString().padLeft(8, '0'),
+    _ => a.toRadixString(16).padLeft(8, '0').toUpperCase(),
+  };
+
+  @override
+  bool shouldRepaint(HexEditorPainter o) =>
+      bytes != o.bytes ||
+      draftByte != o.draftByte ||
+      cursorOffset != o.cursorOffset ||
+      selectionStart != o.selectionStart ||
+      selectionEnd != o.selectionEnd ||
+      highNibble != o.highNibble ||
+      addressRadix != o.addressRadix ||
+      firstByte != o.firstByte ||
+      cache != o.cache ||
+      editable != o.editable ||
+      asciiColWidth != o.asciiColWidth ||
+      baseAddress != o.baseAddress;
+}

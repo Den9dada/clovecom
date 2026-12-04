@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:clovecom/src/application/communication_transport.dart';
+import 'package:clovecom/features/communication/application/communication_transport.dart';
 
 /// 两台独立响应设备只实现线上的Ymodem对端；应用使用真实协议。
 class YmodemDevice implements CommunicationTransport {
@@ -28,9 +28,9 @@ class YmodemDevice implements CommunicationTransport {
   Future<SerialWriteResult> write(Uint8List bytes, int timeoutMs) async {
     writes.add(List.of(bytes));
     if (bytes[0] == 4) {
-      reply([++eots == 1 ? 0x15 : 6]);
+      reply(++eots == 1 ? [0x15] : [6, 0x43]);
     } else if (bytes[0] == 2) {
-      reply([6, 0x43]);
+      reply([6]);
     } else if (bytes[0] == 1 && bytes[3] == 0) {
       reply([6]);
     } else if (!holdHeader) {

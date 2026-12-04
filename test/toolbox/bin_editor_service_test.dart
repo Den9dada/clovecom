@@ -1,4 +1,4 @@
-import 'package:clovecom/services/toolbox/bin_editor_service.dart';
+import 'package:clovecom/features/toolbox/domain/bin_editor_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

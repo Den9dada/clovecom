@@ -1,6 +1,6 @@
 # 应用通信内核已实现契约（T1–T10）
 
-公共入口为 `lib/src/application/communication_runtime.dart`；传输边界为 `communication_transport.dart`。本文件记录最终接管后的公共契约；全故事证据见 [验收记录](communication-management-acceptance.md)。
+应用装配通过 `lib/features/communication/communication.dart` 取得运行时。传输契约位于该功能的 `application/communication_transport.dart`。完整验收记录见 [通信管理验收](communication-management-acceptance.md)。
 
 - `CommunicationRuntime(transportFactory:, retryBase:, receiveBudget:, sendBudget:, receiveProcessorFactory:, logAppend:)` 是配置、连接所有权、订阅和接收处理的唯一权威，应用根 `await dispose()`；隐藏或销毁视图不会释放注入的应用内核。
 - `ConnectionDefinition.serial(ConnectionConfig)` 和 `.network(...)` 明确接口协议。`addConnection` / `updateConnection` / `removeConnection` 管配置；修改和删除要求已完全关闭。`openConnection` / `closeConnection` 管生命周期；迟到打开回收，关闭失败保留占用。删除同时移除全部收发关系。
@@ -106,11 +106,11 @@ adapter → runtime ingress 只生成一次不可变 `RawPacket`，带 connectio
 生产 `main` 显式创建 `FileCommunicationConfigurationStore` 并注入根内核，等待 `initialize()` 后呈现应用。纯 `CommunicationRuntime()` 和默认/测试 `MyApp` 不访问用户配置；外部注入的内核默认由调用方释放，生产根通过 `ownsRuntime` 明确持有。
 
 - `initialize()` 可重复等待；`configurationReady` 在失败时同样结束等待。载入前或载入期间已有管理命令时保留用户当前意图，不用晚到文件覆盖；通过 `configurationError` 保留原因并由根以 DsToast 提示，管理标题提供持续可见的存储状态图标。
-- 配置文件为应用支持目录的 communication_connections.json，版本为 1。文件保存连接定义、稳定连接 ID、接收页列表和发送持有页。旧文件缺少订阅字段时按无订阅载入。
+- 配置文件为应用支持目录的 `communication_connections-v3.json`，版本为 3。文件保存稳定连接 ID、名称、驱动及其参数。串口记录不再包含网络参数或重复的身份字段。升级使用新文件，旧通信配置文件留在原位置。
 - 仅明确的连接配置或订阅变化安排保存，快照相同去重；首个变更后 200ms 固定期限不会被持续 RX/进度通知推迟。写入串行且只保留一个最新待写快照，`flushConfiguration()` 等待当前和后续快照；失败保留最新快照可重试。
 - 文件先在同目录 `.tmp` 完整写入并 flush，再 rename 替换；替换失败保留上一份完整文件。单应用根内核是唯一文件写入者，不提供多个进程同时编辑同一配置的合并能力。
 - 重建仅产生未打开的连接；epoch、历史、半包、接收异常、发送结果/队列、原生结束屏障、任务和循环均不保存。TCP 客户端 `autoReconnect` 只恢复参数，不触发启动打开或重试。
-- 损坏 JSON、不支持版本保留原文件并报告错误；单项无效/重复 ID 跳过并报告，未知订阅页编码忽略并报告。缺少关键接口/目标字段不会回退为另一串口或默认网络地址。旧 `interface_settings.json` 仅为页面草稿，本票不自动把旧草稿导入为全局事实。
+- 损坏 JSON、旧版和未来版本均保留原文件并报告错误。无效条目及重复 ID 会跳过并报告。接口偏好独立于连接定义。
 - 根注入既有 `scanInterfaceEndpoints`，`refreshInterfaceAvailability()` 只更新瞬态 `interfaceAvailable` / `availabilityDetail`。缺失接口显示不可用且保留原目标；枚举失败为未知，真实打开成功或手动刷新可更新，迟到扫描不否决实际打开的链路。纯内核不默认扫描，也不会因扫描结果拒绝用户再次打开。
 - `completelyClosed` 同时检查生命周期 phase 与打开、重连、关闭、teardown、传输、未确认写/发送资格释放及任务owner独占残留；打开/关闭操作 Future 清空后再次通知，使两处管理操作及时更新。主动断开、链路故障或 TCP 服务端失去客户端时保留收发订阅。链路不可用时，原订阅在页面和管理窗口标为不可用，可删除当前页的收发订阅。重新连接后恢复收发资格。已有写入仍按原来的结束屏障释放，已停止的任务和发送循环需重新启动。修改增加 epoch，后续链路不拼旧半包。
 - 桌面根拦截原生/标题栏 close，等待刷盘及拥有的内核释放后直接 destroy，重复请求合并；刷盘或资源关闭失败保留窗口、提示并允许重试。隐藏、最小化和视图卸载不触发退出。初始化已 ready 后清理不重复等待初始化 Future，避免跨调度区域重复等待。
@@ -137,7 +137,7 @@ adapter → runtime ingress 只生成一次不可变 `RawPacket`，带 connectio
 
 `HomeView` 只呈现一个 `CommunicationManagementWindow`，由 LayoutBuilder 约束在主窗口内容区域。标题空白/标题文字拖动，右下手柄调尺寸；标题按钮独立命中。几何在每次约束变化后夹紧，最小 380×280（宿主更小时让位于宿主边界）；不持久化几何，不创建第二个 OS 窗口。重复入口请求该实例焦点，隐藏只改变 Visibility，保留编辑草稿与几何，不改变内核、循环或任务。
 
-`runtime.interfaceScan` 是最近一次既有接口扫描的只读列表快照，管理可用性与编辑器共用。刷新失败保留最后结果并显示扫描原因。编辑器先选串口/网卡，本机网卡选择后另选三种接口协议，参数区本地 IP 只读；保留自动（全部网卡）、手动虚拟串口、缺失原目标和 UDP 两模式的独立目的。各协议本地参数草稿独立，刚明确选择的网卡随本次协议切换保留，不因扫描结果换首项。配置保存格式仍为版本 1。
+`runtime.interfaceScan` 是最近一次接口扫描的只读快照。运行时经 `InterfaceRegistry` 分派配置编码、打开连接、可用性检查、物理资源占用和 Lua 来源快照。编辑器先选串口或网卡，网卡再选接口协议。各协议的本地草稿和 UDP 两模式的目的地址各自保留，刚选定的网卡可随下一次协议切换使用。配置按版本 2 保存，读取时兼容版本 1。
 
 页面和管理均从稳定页入口读取已连接接口的 RX/TX、故障、占用和释放状态。发送、循环和任务摘要在业务页面呈现。接口管理的网络列表显示具体网卡和已有的具体网卡配置。本地接受、协议成功、100% 和资源释放仍分别显示；状态摘要不持有任务或第二份运行态。生产两业务页没有旧配置/连接组件调用，兼容 VM connect/bind/write 和旧会话工具类只保留已有独立入口/测试，不驱动生产文件与升级。
 

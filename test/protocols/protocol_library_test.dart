@@ -1,88 +1,60 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter_test/flutter_test.dart';
-import 'package:clovecom/protocol_editor.dart';
-import 'package:clovecom/services/firmware_protocol_binding.dart';
-import 'package:clovecom/src/application/lua_runtime.dart';
-import 'package:clovecom/src/application/raw_binary_lua_source.dart';
-import 'package:clovecom/src/application/ymodem_lua_source.dart';
 
-class ControlledRuntime extends LuaRuntime {
-  Completer<List<ScriptDiagnostic>>? pending;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:clovecom/features/protocol_editor/application/drafts.dart';
+import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
+import 'package:clovecom/features/protocol_editor/application/lua_runtime.dart';
+import 'package:clovecom/features/protocol_editor/application/raw_binary_lua_source.dart';
+import 'package:clovecom/features/protocol_editor/application/raw_binary_receive_lua_source.dart';
+import 'package:clovecom/features/protocol_editor/application/ymodem_lua_source.dart';
+import 'package:clovecom/features/protocol_editor/application/ymodem_receive_lua_source.dart';
+
+class CountingRuntime extends LuaRuntime {
+  int validateCalls = 0;
+  List<ScriptDiagnostic> nextResult = const [];
+
   @override
-  Future<List<ScriptDiagnostic>> validate(InteractionProtocol protocol) async =>
-      pending == null ? <ScriptDiagnostic>[] : pending!.future;
+  Future<List<ScriptDiagnostic>> validate(InteractionProtocol protocol) async {
+    validateCalls++;
+    return nextResult;
+  }
 }
 
 void main() {
-  test('旧协议库补齐 YMODEM 一次，不覆盖同名脚本或恢复已删点表', () async {
+  test('首次初始化预置四份内置脚本，落盘重开删除后不会再次补回', () async {
     final dir = await Directory.systemTemp.createTemp(
-      'clovecom-script-migration-',
-    );
-    addTearDown(() => dir.delete(recursive: true));
-    final file = File('${dir.path}/library.json');
-    final original = InteractionProtocol(
-      id: 'custom',
-      name: '标准 YMODEM—Lua',
-      source: newInteractionSource('用户脚本', InteractionPurpose.upgrade),
-    );
-    await file.writeAsString(
-      jsonEncode({
-        'version': 1,
-        'pointTableSeeded': true,
-        'protocols': [],
-        'interactions': [original.toJson()],
-      }),
-    );
-    final app = ProtocolLibrary();
-    await app.initialize(file: file);
-    expect(app.savedInteraction('custom')!.source, original.source);
-    expect(app.savedInteractions, hasLength(3));
-    final ymodem = app.savedInteractions.singleWhere(
-      (p) => p.source == ymodemLuaSource,
-    );
-    final rawBinary = app.savedInteractions.singleWhere(
-      (p) => p.source == rawBinaryLuaSource,
-    );
-    expect(ymodem.name, '标准 YMODEM—Lua 1');
-    expect(rawBinary.name, rawBinaryProtocolName);
-    final persisted = jsonDecode(await file.readAsString());
-    expect(persisted['ymodemSeeded'], isTrue);
-    expect(persisted['rawBinarySeeded'], isTrue);
-    await app.deleteInteraction(ymodem.id);
-    await app.deleteInteraction(rawBinary.id);
-    final reopened = ProtocolLibrary();
-    await reopened.initialize(file: file);
-    expect(reopened.savedInteractions.single.id, 'custom');
-    app.dispose();
-    reopened.dispose();
-  });
-
-  test('协议库落盘重开，删除预置脚本后不会再次补回', () async {
-    final dir = await Directory.systemTemp.createTemp(
-      'clovecom-protocol-test-',
+      'clovecom-protocol-seed-',
     );
     addTearDown(() => dir.delete(recursive: true));
     final file = File('${dir.path}/library.json');
     final app = ProtocolLibrary();
     await app.initialize(file: file);
-    expect(app.savedInteractions, hasLength(2));
+    expect(app.savedInteractions, hasLength(4));
     expect(
       app.savedInteractions.map((p) => p.source),
-      containsAll([ymodemLuaSource, rawBinaryLuaSource]),
+      containsAll([
+        ymodemLuaSource,
+        ymodemReceiveLuaSource,
+        rawBinaryLuaSource,
+        rawBinaryReceiveLuaSource,
+      ]),
     );
     for (final item in app.savedInteractions.toList()) {
       await app.deleteInteraction(item.id);
     }
-    final second = ProtocolLibrary();
-    await second.initialize(file: file);
-    expect(second.savedInteractions, isEmpty);
+    final reopened = ProtocolLibrary();
+    await reopened.initialize(file: file);
+    expect(reopened.savedInteractions, isEmpty);
     final persisted = jsonDecode(await file.readAsString());
-    expect(persisted['ymodemSeeded'], isTrue);
-    expect(persisted['rawBinarySeeded'], isTrue);
+    expect(persisted, {
+      'version': 6,
+      'interactions': [],
+      'protocols': [],
+      'validatedDigests': {},
+    });
     app.dispose();
-    second.dispose();
+    reopened.dispose();
   });
 
   test('保存失败保留草稿和旧持久化版本', () async {
@@ -104,91 +76,160 @@ void main() {
     app.dispose();
   });
 
-  test('载入固定版本、保存后提示更新、引用保护与明确卸载', () async {
-    final app = ProtocolLibrary(runtime: ControlledRuntime());
-    await app.initialize();
-    final binding = FirmwareProtocolBinding(app);
-    final d = app.interactionDrafts.first;
-    await binding.load(d.id, locked: () => false);
-    final old = binding.loaded!;
-    d.setSource('${d.source}\n-- 新版本');
-    await app.saveInteraction(d.id);
-    expect(binding.loaded!.digest, old.digest);
-    expect(binding.hasNewVersion, isTrue);
-    await expectLater(app.deleteInteraction(d.id), throwsStateError);
-    binding.unload();
-    await app.deleteInteraction(d.id);
-    expect(app.savedInteraction(d.id), isNull);
-    binding.dispose();
-    app.dispose();
+  test('校验通过的脚本持久化摘要，未改动前（含重启后）不再重复校验；改动后自动重验', () async {
+    final dir = await Directory.systemTemp.createTemp(
+      'clovecom-protocol-cache-',
+    );
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/library.json');
+
+    final runtime1 = CountingRuntime();
+    final app1 = ProtocolLibrary(runtime: runtime1);
+    await app1.initialize(file: file);
+    final id = app1.savedInteractions.first.id;
+
+    // 首次获取租约触发一次真实校验
+    final lease1 = await app1.acquireInteractionLease(
+      id,
+      holder: '会话 COM1',
+    );
+    expect(runtime1.validateCalls, 1);
+    expect(app1.isInteractionValidated(id), isTrue);
+    lease1.release();
+
+    // 同一摘要再次获取租约，不再调用 runtime.validate
+    final lease2 = await app1.acquireInteractionLease(
+      id,
+      holder: '会话 TCP1',
+    );
+    expect(runtime1.validateCalls, 1);
+    lease2.release();
+    app1.dispose();
+
+    // 模拟重启重新加载，校验缓存仍然有效
+    final runtime2 = CountingRuntime();
+    final app2 = ProtocolLibrary(runtime: runtime2);
+    await app2.initialize(file: file);
+    expect(app2.isInteractionValidated(id), isTrue);
+    expect(app2.interaction(id).runnable, isTrue);
+    final lease3 = await app2.acquireInteractionLease(
+      id,
+      holder: '会话 UDP1',
+    );
+    expect(runtime2.validateCalls, 0);
+    lease3.release();
+
+    // 修改并保存新版本后缓存失效，再次获取租约会重新校验
+    final draft = app2.interaction(id);
+    draft.setSource('${draft.source}\n-- 改动');
+    await app2.saveInteraction(id);
+    expect(app2.isInteractionValidated(id), isFalse);
+    final lease4 = await app2.acquireInteractionLease(
+      id,
+      holder: '会话 COM2',
+    );
+    expect(runtime2.validateCalls, 1);
+    lease4.release();
+    app2.dispose();
   });
 
-  test('错误脚本允许保存，但校验失败不能替换已载入内容', () async {
-    final runtime = ControlledRuntime();
+  test('活跃租约固定快照并阻止删除，静态引用检查与删除事件广播同步生效', () async {
+    final runtime = CountingRuntime();
     final app = ProtocolLibrary(runtime: runtime);
     await app.initialize();
-    final binding = FirmwareProtocolBinding(app);
-    final original = app.interactionDrafts.first;
-    Future<void> load(String id) => binding.load(id, locked: () => false);
-    await load(original.id);
-    final invalid = app.createInteraction(
-      '错误脚本',
-      InteractionPurpose.upgrade,
-      source:
-          '${newInteractionSource('错误脚本', InteractionPurpose.upgrade)}\nthis is invalid lua',
+    final id = app.savedInteractions.first.id;
+    final deletedEvents = <ProtocolDeletedEvent>[];
+    final sub = app.onProtocolDeleted.listen(deletedEvents.add);
+    addTearDown(sub.cancel);
+
+    final lease = await app.acquireInteractionLease(
+      id,
+      holder: '会话 COM3',
     );
-    await app.saveInteraction(invalid.id);
-    runtime.pending = Completer()..complete([const ScriptDiagnostic('语法错误')]);
-    await expectLater(load(invalid.id), throwsStateError);
-    expect(binding.loaded!.id, original.id);
-    binding.dispose();
+    final oldDigest = lease.protocol.digest;
+    expect(app.isLeased(id), isTrue);
+    expect(app.isReferenced(id), isTrue);
+
+    // 编辑并保存新版本不影响在途租约持有的快照
+    final draft = app.interaction(id);
+    draft.setSource('${draft.source}\n-- 新版');
+    await app.saveInteraction(id);
+    expect(lease.protocol.digest, oldDigest);
+
+    // 活跃租约期间禁止删除，报错不含旧“升级页”字样且包含持有方名称
+    await expectLater(
+      app.deleteInteraction(id),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('会话 COM3'), isNot(contains('升级页'))),
+        ),
+      ),
+    );
+    lease.release();
+    expect(app.isLeased(id), isFalse);
+
+    // 静态引用标记：isReferenced 返回 true，但不阻止二次确认后的删除，删除后广播事件
+    var referenced = true;
+    final unregister = app.registerReferenceCheck(
+      (pid) => referenced && pid == id,
+    );
+    expect(app.isReferenced(id), isTrue);
+    await app.deleteInteraction(id);
+    await Future<void>.delayed(Duration.zero);
+    expect(deletedEvents, hasLength(1));
+    expect(deletedEvents.single.id, id);
+    expect(deletedEvents.single.isInteraction, isTrue);
+    unregister();
     app.dispose();
   });
 
-  test('载入只保留不可变配置建议，实际配置由通信管理负责', () async {
-    final app = ProtocolLibrary(runtime: ControlledRuntime());
+  test('协议库对外暴露已保存解析协议及编解码能力，删除后同步广播', () async {
+    final app = ProtocolLibrary();
     await app.initialize();
-    final source = newInteractionSource('升级', InteractionPurpose.upgrade)
-        .replaceFirst(
-          '"purpose": "upgrade",',
-          '"purpose": "upgrade", "data_source": {"persistent":{"baud_rate":115200}},',
-        );
-    final draft = app.createInteraction(
-      '升级',
-      InteractionPurpose.upgrade,
-      source: source,
+    final draft = app.createProtocol('通用控制帧');
+    draft.addConfiguredField(
+      ProtocolField(
+        name: 'head',
+        size: 2,
+        role: FieldRole.header,
+        type: FieldType.bytes,
+        fixed: const [0xAA, 0x55],
+      ),
     );
-    await app.saveInteraction(draft.id);
-    final binding = FirmwareProtocolBinding(app);
-    Future<void> load() => binding.load(draft.id, locked: () => false);
-    await load();
-    expect(binding.loaded, isNotNull);
-    expect(binding.configSuggestion, {'baud_rate': 115200});
-    expect(
-      () => binding.configSuggestion['baud_rate'] = 1,
-      throwsUnsupportedError,
+    draft.addConfiguredField(
+      ProtocolField(name: 'cmd', size: 1, sampleValue: '10'),
     );
-    await load();
-    expect(binding.loaded, isNotNull);
-    binding.dispose();
-    app.dispose();
-  });
+    draft.addConfiguredField(
+      ProtocolField(name: 'value', size: 2, sampleValue: '258'),
+    );
+    draft.addConfiguredField(
+      ProtocolField(name: 'crc', size: 2, role: FieldRole.checksum),
+    );
+    draft.set('checksum', ChecksumKind.crc16Modbus.name);
+    draft.setFrameMode(ProtocolFrameMode.fixed);
+    await app.saveProtocol(draft.id);
 
-  test('卸载使晚到校验失效，不得重新建立绑定', () async {
-    final runtime = ControlledRuntime()..pending = Completer();
-    final app = ProtocolLibrary(runtime: runtime);
-    await app.initialize();
-    final binding = FirmwareProtocolBinding(app);
-    final loading = binding.load(
-      app.savedInteractions.first.id,
-      locked: () => false,
+    expect(app.savedProtocols, hasLength(1));
+    final wire = app.encodeFrame(
+      draft.id,
+      fieldValues: const {'cmd': '7', 'value': '513'},
     );
-    binding.unload();
-    runtime.pending!.complete([]);
-    expect(await loading, isFalse);
-    expect(binding.loaded, isNull);
-    expect(binding.loading, isFalse);
-    binding.dispose();
+    final batch = app.createDecoder(draft.id).add(wire, endOfDatagram: true);
+    expect(batch.errors, isEmpty);
+    expect(batch.frames, hasLength(1));
+    expect(batch.frames.single.values['cmd'], 7);
+    expect(batch.frames.single.values['value'], 513);
+
+    final deleted = <ProtocolDeletedEvent>[];
+    final sub = app.onProtocolDeleted.listen(deleted.add);
+    addTearDown(sub.cancel);
+    await app.deleteProtocol(draft.id);
+    await Future<void>.delayed(Duration.zero);
+    expect(app.savedProtocol(draft.id), isNull);
+    expect(deleted.single.id, draft.id);
+    expect(deleted.single.isInteraction, isFalse);
     app.dispose();
   });
 }

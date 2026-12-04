@@ -1,21 +1,20 @@
 import 'dart:io';
 
-import 'package:clovecom/viewmodels/toolbox/bin_editor_viewmodel.dart';
-import 'package:clovecom/viewmodels/toolbox/bin_link_viewmodel.dart';
-import 'package:clovecom/viewmodels/toolbox/hex_to_bin_viewmodel.dart';
+import 'package:clovecom/features/toolbox/application/bin_link_viewmodel.dart';
+import 'package:clovecom/features/toolbox/application/hxe_viewmodel.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// C7 通知域细分的契约测试：查看器/规划域 Selector 依赖
 /// “内容身份仅在真正变化时改变”这一不变量，此处直接锁定 VM 侧身份语义。
 void main() {
-  group('BinEditorViewModel 内容域身份', () {
-    late BinEditorViewModel vm;
+  group('HxeViewModel 内容域身份', () {
+    late HxeViewModel vm;
     late Directory tmp;
     late String path;
 
     setUp(() async {
-      vm = BinEditorViewModel();
-      tmp = await Directory.systemTemp.createTemp('bin_editor_domain');
+      vm = HxeViewModel();
+      tmp = await Directory.systemTemp.createTemp('hxe_domain');
       path = '${tmp.path}${Platform.pathSeparator}a.bin';
       await File(path).writeAsBytes([0x00, 0x11]);
     });
@@ -43,39 +42,18 @@ void main() {
       expect(identical(vm.bytes, before), isFalse);
     });
 
-    test('清错误不换 bytes 身份', () async {
+    test('清错误/重复选中不换 bytes 身份，切换文件换 bytes 身份', () async {
       await vm.importPaths([path]);
       final before = vm.bytes;
       vm.clearError();
       expect(identical(vm.bytes, before), isTrue);
-    });
-  });
+      vm.switchToFile(0);
+      expect(identical(vm.bytes, before), isTrue);
 
-  group('HexToBinViewModel 内容域身份', () {
-    late HexToBinViewModel vm;
-    setUp(() => vm = HexToBinViewModel());
-    tearDown(() => vm.dispose());
-
-    test('空态 selectedBytes 为规范化 const 空列表（身份稳定）', () {
-      expect(identical(vm.selectedBytes, vm.selectedBytes), isTrue);
-      expect(vm.selectedBytes, isEmpty);
-    });
-
-    test('清错误/重复选中不换 selectedBytes 身份', () {
-      vm.loadBinBytes(name: 'a.bin', path: 'a.bin', bytes: [1, 2]);
-      final before = vm.selectedBytes;
-      vm.clearError();
-      expect(identical(vm.selectedBytes, before), isTrue);
-      vm.selectEntry(0);
-      expect(identical(vm.selectedBytes, before), isTrue);
-    });
-
-    test('切换条目换 selectedBytes 身份', () {
-      vm.loadBinBytes(name: 'a.bin', path: 'a.bin', bytes: [1, 2]);
       vm.loadBinBytes(name: 'b.bin', path: 'b.bin', bytes: [3, 4]);
-      final bBytes = vm.selectedBytes;
-      vm.selectEntry(0);
-      expect(identical(vm.selectedBytes, bBytes), isFalse);
+      final bBytes = vm.bytes;
+      vm.switchToFile(0);
+      expect(identical(vm.bytes, bBytes), isFalse);
     });
   });
 

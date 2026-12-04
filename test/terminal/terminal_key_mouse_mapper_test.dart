@@ -1,9 +1,9 @@
-import 'package:clovecom/src/terminal/ghostty_key_mapper.dart';
-import 'package:clovecom/src/terminal/ghostty_mouse_mapper.dart';
-import 'package:clovecom/src/terminal/terminal_engine.dart';
+import 'package:clovecom/features/communication/application/terminal/ghostty_key_mapper.dart';
+import 'package:clovecom/features/communication/presentation/terminal/ghostty_mouse_mapper.dart';
+import 'package:clovecom/features/communication/application/terminal/terminal_engine.dart';
 import 'package:clovecom/src/third_party/ghostty_vt.g.dart' as vt;
-import 'package:clovecom/ui/theme/terminal_color_schemes.dart';
-import 'package:clovecom/ui/theme/terminal_text_highlighter.dart';
+import 'package:clovecom/shared/design_system/theme/terminal_color_schemes.dart';
+import 'package:clovecom/features/communication/presentation/terminal/terminal_text_highlighter.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

@@ -1,8 +1,8 @@
 import 'dart:ui' as ui;
 
-import 'package:clovecom/models/serial_port_model.dart';
-import 'package:clovecom/src/application/communication_sessions.dart';
-import 'package:clovecom/widgets/session/session_gutter_kernel.dart';
+import 'package:clovecom/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom/features/communication/application/communication_sessions.dart';
+import 'package:clovecom/features/communication/presentation/session/session_gutter_kernel.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

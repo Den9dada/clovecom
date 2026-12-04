@@ -132,7 +132,9 @@ Future<void> _generateSerialLoop(Uri root, Uri? libclang) {
     ],
     output: Output(
       dart: DartOutput(
-        path: root.resolve('lib/services/serial/native_serial_loop.g.dart'),
+        path: root.resolve(
+          'lib/features/communication/application/serial/native_serial_loop.g.dart',
+        ),
       ),
       style: const DynamicLibraryBindings(wrapperName: 'NativeSerialLoopApi'),
       preamble: '''

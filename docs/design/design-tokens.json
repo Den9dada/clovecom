@@ -4,7 +4,7 @@
     "reviewedOn": "2026-10-15",
     "theme": "light",
     "sizeUnit": "Flutter logical pixel; CSS export uses px",
-    "source": "lib/ui/theme/traework_theme.dart",
+    "source": "lib/shared/design_system/theme/traework_theme.dart",
     "note": "颜色及尺寸类自动提取；字体、组件及断点为人工核对快照。"
   },
   "colors": {
@@ -263,14 +263,21 @@
     "full": 999.0
   },
   "fontSizes": {
+    "dataAnnotation": 9.0,
+    "badgeCompact": 9.5,
     "bodyXs": 10.0,
+    "sectionLabel": 10.5,
     "bodySm": 11.0,
+    "monoCompact": 11.5,
     "bodyMd": 12.0,
+    "helpBody": 12.5,
+    "bodyCompact": 13.0,
     "bodyBase": 14.0,
     "bodyLg": 18.0,
     "heading3xs": 11.0,
     "heading2xs": 12.0,
     "headingXs": 13.0,
+    "headingCompact": 15.0,
     "headingSm": 16.0,
     "headingMd": 20.0,
     "headingLg": 22.0,
@@ -364,9 +371,7 @@
   "window": {
     "minimumLogicalWidth": 1120.0,
     "minimumLogicalHeight": 640.0,
-    "minContentWidth": 960.0,
     "navWidth": 200.0,
-    "navRailWidth": 56.0,
     "preferredWidth": 1440.0,
     "preferredHeight": 900.0
   },

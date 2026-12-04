@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:clovecom/services/serial/serial_config_translation.dart';
+import 'package:clovecom/features/communication/application/serial/serial_config_translation.dart';
 
 /// 翻译缝接口级测试：断言三套词汇对照与往返一致、null/未知归一。
 void main() {

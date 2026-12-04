@@ -1,7 +1,7 @@
 import 'dart:math';
 
-import 'package:clovecom/models/toolbox/crc_params.dart';
-import 'package:clovecom/services/toolbox/crc_calculator.dart';
+import 'package:clovecom/shared/checksum/crc_params.dart';
+import 'package:clovecom/shared/checksum/crc_calculator.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 独立逐位 oracle：复刻查表优化前的原始算法，用于对拍验证

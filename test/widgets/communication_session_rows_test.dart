@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:clovecom/src/application/session_history.dart';
-import 'package:clovecom/src/io/recording.dart';
-import 'package:clovecom/widgets/communication_session_rows.dart';
+import 'package:clovecom/features/communication/application/session_history.dart';
+import 'package:clovecom/shared/transport/recording.dart';
+import 'package:clovecom/features/communication/application/communication_session_rows.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 SessionRecord _record(int sequence, List<int> bytes, {bool sent = false}) =>

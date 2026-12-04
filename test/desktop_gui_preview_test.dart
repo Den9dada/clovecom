@@ -6,7 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:clovecom/main.dart';
-import 'package:clovecom/widgets/communication_session_workspace.dart';
+import 'package:clovecom/features/communication/presentation/communication_session_workspace.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -60,7 +60,7 @@ void main() {
           find.byType(CommunicationSessionWorkspace),
         );
         final sidebar = tester.getRect(
-          find.byKey(const ValueKey('communication-session-list')),
+          find.byKey(const ValueKey('workspace-right-sidebar')),
         );
         expect(workspace, content);
         expect(sidebar.top, content.top);

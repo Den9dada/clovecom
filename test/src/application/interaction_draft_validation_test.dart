@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:clovecom/src/application/interaction_draft.dart';
-import 'package:clovecom/src/core/interaction_protocol.dart';
+import 'package:clovecom/features/protocol_editor/application/interaction_draft.dart';
+import 'package:clovecom/features/protocol_editor/domain/interaction_protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

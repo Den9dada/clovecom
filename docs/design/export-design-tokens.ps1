@@ -1,8 +1,8 @@
 # 从当前 Flutter 主题导出可跨技术栈使用的设计令牌。
 # 不导出业务组件代码；输出为本脚本同目录下的 JSON 与 CSS。
 $ErrorActionPreference = 'Stop'
-$themePath = Join-Path $PSScriptRoot '../../lib/ui/theme/traework_theme.dart'
-$layoutPath = Join-Path $PSScriptRoot '../../lib/ui/layout/responsive.dart'
+$themePath = Join-Path $PSScriptRoot '../../lib/shared/design_system/theme/traework_theme.dart'
+$layoutPath = Join-Path $PSScriptRoot '../../lib/shared/design_system/layout/responsive.dart'
 $themeSource = Get-Content -LiteralPath $themePath -Raw -Encoding utf8
 $layoutSource = Get-Content -LiteralPath $layoutPath -Raw -Encoding utf8
 
@@ -40,11 +40,13 @@ $spacing = Get-NumericTokens 'TraeWorkSpacers'
 $radius = Get-NumericTokens 'TraeWorkRadius'
 $fontSizes = Get-NumericTokens 'TraeWorkFontSizes'
 $window = [ordered]@{}
-foreach ($name in @('minimumLogicalWidth', 'minimumLogicalHeight', 'minContentWidth', 'navWidth', 'navRailWidth')) {
-    $value = [regex]::Match($layoutSource, 'static const double ' + $name + ' = ([\d.]+);').Groups[1].Value
-    if (!$value) { throw "找不到窗口尺寸 $name" }
-    $window[$name] = [double]::Parse($value, [cultureinfo]::InvariantCulture)
-}
+$minimum = [regex]::Match($layoutSource, 'minimumSize = Size\(([\d.]+), ([\d.]+)\)')
+if (!$minimum.Success) { throw '找不到最小窗口尺寸。' }
+$window['minimumLogicalWidth'] = [double]::Parse($minimum.Groups[1].Value, [cultureinfo]::InvariantCulture)
+$window['minimumLogicalHeight'] = [double]::Parse($minimum.Groups[2].Value, [cultureinfo]::InvariantCulture)
+$navWidth = [regex]::Match($layoutSource, 'static const double navWidth = ([\d.]+);')
+if (!$navWidth.Success) { throw '找不到导航栏宽度。' }
+$window['navWidth'] = [double]::Parse($navWidth.Groups[1].Value, [cultureinfo]::InvariantCulture)
 $preferred = [regex]::Match($layoutSource, 'preferredSize = Size\(([\d.]+), ([\d.]+)\)')
 if (!$preferred.Success) { throw '找不到默认窗口尺寸。' }
 $window['preferredWidth'] = [double]::Parse($preferred.Groups[1].Value, [cultureinfo]::InvariantCulture)
@@ -57,7 +59,7 @@ $snapshot = [ordered]@{
         reviewedOn = '2026-10-15'
         theme = 'light'
         sizeUnit = 'Flutter logical pixel; CSS export uses px'
-        source = 'lib/ui/theme/traework_theme.dart'
+        source = 'lib/shared/design_system/theme/traework_theme.dart'
         note = '颜色及尺寸类自动提取；字体、组件及断点为人工核对快照。'
     }
     colors = $colors

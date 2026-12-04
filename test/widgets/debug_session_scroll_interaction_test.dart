@@ -1,0 +1,397 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom/features/communication/application/communication_sessions.dart';
+import 'package:clovecom/features/communication/application/communication_transport.dart';
+import 'package:clovecom/features/communication/domain/serial_port_model.dart'
+    show DisplayConfig;
+import 'package:clovecom/features/communication/presentation/communication_session_data_view.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../support/communication_transports.dart' show add, RecordingTransport;
+
+Future<void> _sendWheel(
+  WidgetTester tester,
+  Offset position,
+  Offset scrollDelta,
+) async {
+  tester.binding.handlePointerEvent(
+    PointerScrollEvent(
+      position: position,
+      scrollDelta: scrollDelta,
+      kind: PointerDeviceKind.mouse,
+    ),
+  );
+  await tester.pump();
+}
+
+int _countVisibleDataRowsInViewport(WidgetTester tester, Rect viewport) {
+  var visible = 0;
+  final rowFinder = find.byWidgetPredicate(
+    (widget) => widget.key is ValueKey<(int, int)>,
+  );
+  for (final element in rowFinder.evaluate()) {
+    final ro = element.renderObject;
+    if (ro is! RenderBox || !ro.attached || !ro.hasSize) continue;
+    final rect = ro.localToGlobal(Offset.zero) & ro.size;
+    if (rect.overlaps(viewport) && rect.height > 0 && rect.width > 0) {
+      visible++;
+    }
+  }
+  return visible;
+}
+
+Future<({
+  CommunicationRuntime runtime,
+  CommunicationSessions sessions,
+  OpenCommunicationSession openSession,
+})> _createSession(
+  WidgetTester tester, {
+  required String id,
+  required RecordingTransport transport,
+  Directory? historyRoot,
+}) async {
+  final root =
+      historyRoot ??
+      await tester.runAsync(
+        () => Directory.systemTemp.createTemp('clovecom-debug-scroll-'),
+      );
+  final runtime = CommunicationRuntime(
+    transportFactory: (_) async => transport,
+  );
+  add(runtime, id);
+  final sessions = CommunicationSessions(
+    runtime: runtime,
+    defaults: DisplayConfig.new,
+    historyRoot: () async => root!,
+  );
+  addTearDown(() async {
+    var cleaned = false;
+    final cleanup = runtime.dispose().then((_) async {
+      sessions.dispose();
+      if (historyRoot == null && root != null && await root.exists()) {
+        await root.delete(recursive: true);
+      }
+      cleaned = true;
+    });
+    for (var retry = 0; retry < 80 && !cleaned; retry++) {
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+    await cleanup;
+  });
+  await tester.runAsync(() async {
+    await sessions.ready;
+    await sessions.connect(id, sessions.layout.groups.first);
+  });
+  return (
+    runtime: runtime,
+    sessions: sessions,
+    openSession: sessions.activeSession!,
+  );
+}
+
+void main() {
+  testWidgets('场景A：非跟底态切换分帧合并行数后不应出现整屏空白且可继续滚轮滚动', (tester) async {
+    tester.view.physicalSize = const Size(900, 500);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final transport = RecordingTransport()..finish();
+    final fixture = await _createSession(
+      tester,
+      id: 's1',
+      transport: transport,
+    );
+    final openSession = fixture.openSession;
+
+    // 注入 120 条短 RX 包（无换行符，开启按换行断行后会合并为 1 行）
+    for (var i = 0; i < 120; i++) {
+      transport.input.add(TransportInput(utf8.encode('pkt$i ')));
+    }
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox.expand(
+            child: CommunicationSessionDataView(
+              session: openSession,
+              layoutMenu: const [],
+              saveDisplay: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final viewFinder = find.byType(CommunicationSessionDataView);
+    final viewportRect = tester.getRect(viewFinder);
+    final center = viewportRect.center;
+
+    // 向上滚动脱离跟底，先切换自动换行触发 _recenter 设置 _center，再切到按换行断行（120 条合并为 1 条）
+    await _sendWheel(tester, center, const Offset(0, -180));
+    await tester.pumpAndSettle();
+    await tester.tapAt(
+      center,
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('视图选项'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('自动换行'));
+    await tester.pumpAndSettle();
+
+    await tester.tapAt(
+      center,
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('分包方式'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(SessionFramingMode.newline.label));
+    await tester.pumpAndSettle();
+
+    final visibleAfterFraming = _countVisibleDataRowsInViewport(
+      tester,
+      viewportRect,
+    );
+    final scrollable = tester.state<ScrollableState>(
+      find.descendant(of: viewFinder, matching: find.byType(Scrollable)).first,
+    );
+    expect(
+      visibleAfterFraming,
+      greaterThan(0),
+      reason:
+          '切换分帧合并行数后视口变成空白 (pixels=${scrollable.position.pixels}, '
+          'min=${scrollable.position.minScrollExtent}, '
+          'max=${scrollable.position.maxScrollExtent})',
+    );
+    // 进一步断言：合并后的唯一一行必须真实落在视口可见区域内（不能挂在 y < 0 的视口上方）
+    final rowFinder = find.byWidgetPredicate(
+      (widget) => widget.key is ValueKey<(int, int)>,
+    );
+    expect(rowFinder, findsWidgets);
+    final rowRect = tester.getRect(rowFinder.first);
+    expect(
+      rowRect.bottom,
+      greaterThan(viewportRect.top + 1),
+      reason: '合并后的行被挤到视口上方不可见区 (rowRect=$rowRect, viewport=$viewportRect)',
+    );
+  });
+
+  testWidgets('场景B：不换行模式下带横向分量的斜向滚轮不应被行内横向滚动条吞掉导致无法上下滚动', (tester) async {
+    tester.view.physicalSize = const Size(900, 400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final transport = RecordingTransport()..finish();
+    final fixture = await _createSession(
+      tester,
+      id: 's2',
+      transport: transport,
+    );
+    final openSession = fixture.openSession;
+    openSession.display.wrap = false;
+
+    for (var i = 0; i < 80; i++) {
+      transport.input.add(
+        TransportInput(utf8.encode('line-$i ${'X' * 160}')),
+      );
+    }
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox.expand(
+            child: CommunicationSessionDataView(
+              session: openSession,
+              layoutMenu: const [],
+              saveDisplay: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final viewFinder = find.byType(CommunicationSessionDataView);
+    final viewportRect = tester.getRect(viewFinder);
+    final scrollable = tester.state<ScrollableState>(
+      find.descendant(of: viewFinder, matching: find.byType(Scrollable)).first,
+    );
+    final before = scrollable.position.pixels;
+
+    await _sendWheel(
+      tester,
+      Offset(viewportRect.center.dx, viewportRect.center.dy),
+      const Offset(2, -120),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      scrollable.position.pixels,
+      lessThan(before),
+      reason: '不换行模式下带微小横向分量的滚轮事件被横向滚动吞掉，垂直方向未滚动',
+    );
+  });
+
+  testWidgets('场景C：跨页历史向上滚轮翻页并裁剪窗口尾部后不应出现空白且可继续上下滚动', (tester) async {
+    tester.view.physicalSize = const Size(900, 400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final transport = RecordingTransport()..finish();
+    final fixture = await _createSession(
+      tester,
+      id: 's3',
+      transport: transport,
+    );
+    final openSession = fixture.openSession;
+
+    // 写入 1000 条记录（超过单窗口 800 条上限，触发磁盘分页和尾部裁剪）
+    for (var i = 0; i < 1000; i++) {
+      transport.input.add(
+        TransportInput(utf8.encode('record-${i.toString().padLeft(4, '0')}')),
+      );
+    }
+    await tester.runAsync(() => openSession.history.flush());
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox.expand(
+            child: CommunicationSessionDataView(
+              session: openSession,
+              layoutMenu: const [],
+              saveDisplay: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final viewFinder = find.byType(CommunicationSessionDataView);
+    final viewportRect = tester.getRect(viewFinder);
+    final center = viewportRect.center;
+
+    // 连续大步向上滚动穿越窗口边界，触发 _loadPage(older: true) 和尾部裁剪
+    for (var step = 0; step < 30; step++) {
+      await _sendWheel(tester, center, const Offset(0, -600));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+
+    expect(
+      _countVisibleDataRowsInViewport(tester, viewportRect),
+      greaterThan(0),
+      reason: '连续向上翻页后视口出现空白',
+    );
+
+    // 滚动条跳转到接近末尾但未到 100% 的位置（使 target 落在倒数第 3~5 条，验证不应底部大片空白）
+    // 1000 条记录，点击 98%（减去 thumb/2 偏移后 fraction 约为 0.996 左右但 < 1.0，或点在 0.94..0.96）
+    final scrollbar = find.byKey(const ValueKey('session-history-scrollbar-s3'));
+    final sbRect = tester.getRect(scrollbar);
+    // thumb = 28px, travel = 400 - 28 = 372px；onTapUp 时 _dragOffset = 14px
+    // 要让 fraction = 0.995（即 target = 995，后面仅剩 5 条 < 视口可显示的 18 条）:
+    // y = 14 + 372 * 0.995 = 384.14
+    await tester.tapAt(Offset(sbRect.center.dx, sbRect.top + 384.0));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      _countVisibleDataRowsInViewport(tester, viewportRect),
+      greaterThanOrEqualTo(10),
+      reason: '滚动条跳转到接近底部位置后视口出现大片空白（只有极少行可见）',
+    );
+  });
+
+  testWidgets('场景D：HEX+ASCII 模式下滚动到最后一条长包续行后切回文本模式不应整屏空白', (tester) async {
+    tester.view.physicalSize = const Size(900, 400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final transport = RecordingTransport()..finish();
+    final fixture = await _createSession(
+      tester,
+      id: 's4',
+      transport: transport,
+    );
+    final openSession = fixture.openSession;
+    openSession.display.hexAscii = true;
+
+    // 注入 30 条 256 字节报文（每条在 HEX+ASCII 下拆成 16 行，共 480 行）
+    for (var i = 0; i < 30; i++) {
+      transport.input.add(
+        TransportInput(List<int>.filled(256, 0x41 + (i % 26))),
+      );
+    }
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox.expand(
+            child: CommunicationSessionDataView(
+              session: openSession,
+              layoutMenu: const [],
+              saveDisplay: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final viewFinder = find.byType(CommunicationSessionDataView);
+    final viewportRect = tester.getRect(viewFinder);
+    final center = viewportRect.center;
+
+    // 稍微向上滚一点，让视口顶部落在最后一条长包的续行（byteOffset > 0）上
+    await _sendWheel(tester, center, const Offset(0, -100));
+    await tester.pumpAndSettle();
+
+    // 切换一次自动换行触发 _recenter，把 _center 锚定在 (30, byteOffset > 0)
+    await tester.tapAt(
+      center,
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('视图选项'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('自动换行'));
+    await tester.pumpAndSettle();
+
+    // 再通过右键菜单从 HEX+ASCII 切回文本格式（最后一条变为单行 (30, 0)）
+    await tester.tapAt(
+      center,
+      buttons: kSecondaryMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('显示格式'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('文本'));
+    await tester.pumpAndSettle();
+
+    expect(
+      _countVisibleDataRowsInViewport(tester, viewportRect),
+      greaterThan(0),
+      reason: '从 HEX+ASCII 长包续行切回文本模式后视口变成整屏空白',
+    );
+  });
+}

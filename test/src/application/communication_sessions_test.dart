@@ -3,14 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:clovecom/models/serial_port_model.dart';
-import 'package:clovecom/src/application/communication_configuration_store.dart';
-import 'package:clovecom/src/application/communication_runtime.dart';
-import 'package:clovecom/src/application/communication_sessions.dart';
-import 'package:clovecom/src/application/communication_transport.dart';
-import 'package:clovecom/src/application/session_history.dart';
-import 'package:clovecom/src/application/session_layout.dart';
-import 'package:clovecom/src/io/recording.dart';
+import 'package:clovecom/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom/features/communication/application/communication_configuration_store.dart';
+import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom/features/communication/application/communication_sessions.dart';
+import 'package:clovecom/features/communication/application/communication_transport.dart';
+import 'package:clovecom/features/communication/application/session_history.dart';
+import 'package:clovecom/features/communication/application/session_layout.dart';
+import 'package:clovecom/shared/transport/recording.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'communication_runtime_test.dart' show eventually;
@@ -199,6 +199,40 @@ void main() {
     expect(sessions['a']!.sentBytes, 0);
     expect(await sessions['a']!.history.read(), isNull);
     expect(previous.closed, isTrue);
+  });
+
+  test('清空会话历史同步复位收发字节与包数统计', () async {
+    final transport = RecordingTransport()..finish();
+    final runtime = CommunicationRuntime(
+      transportFactory: (_) async => transport,
+    );
+    add(runtime, 'a');
+    final sessions = CommunicationSessions(
+      runtime: runtime,
+      defaults: DisplayConfig.new,
+      historyRoot: () async => root,
+    );
+    addTearDown(() async {
+      await runtime.dispose();
+      sessions.dispose();
+    });
+    await sessions.ready;
+    await sessions.connect('a', sessions.layout.groups.first);
+    final session = sessions['a']!;
+
+    await (await session.write(Uint8List.fromList([0x01, 0x02, 0x03]))).settled;
+    transport.input.add(TransportInput(Uint8List.fromList([0x10, 0x20])));
+    await eventually(() => session.receivedBytes == 2);
+    expect(session.sentBytes, 3);
+    expect(session.sentPackets, 1);
+    expect(session.receivedPackets, 1);
+
+    await session.clear();
+    expect(session.receivedBytes, 0);
+    expect(session.sentBytes, 0);
+    expect(session.receivedPackets, 0);
+    expect(session.sentPackets, 0);
+    expect(session.latest, isEmpty);
   });
 
   test('嵌套拆分与关闭状态在重启恢复，合并保持会话身份', () async {
@@ -579,6 +613,51 @@ void main() {
     final saved = await history.readPage(after: 0);
     expect(saved.records.map((row) => row.packet!.bytes.first), [1, 2]);
     expect(history.truncated, isFalse);
+  });
+
+  test('历史存储短时未就绪时可保留超过 4 MiB 的已接收报文', () async {
+    final storageRequested = Completer<void>();
+    final storageReady = Completer<Directory>();
+    final history = SessionHistory(() {
+      storageRequested.complete();
+      return storageReady.future;
+    }, () {});
+    addTearDown(history.close);
+
+    final input = TransportInput(Uint8List(1200), datagram: true);
+    final timestamp = DateTime.utc(2026);
+    void append(int sequence) {
+      history.appendPacket(
+        RawPacket.fromInput(
+          input,
+          connectionId: 'udp',
+          receivedAt: timestamp,
+          epoch: 1,
+          sequence: sequence,
+        ),
+      );
+    }
+
+    try {
+      for (var i = 1; i <= 100; i++) {
+        append(i);
+      }
+      await storageRequested.future.timeout(const Duration(seconds: 2));
+      for (var i = 101; i <= 4000; i++) {
+        append(i);
+      }
+      expect(history.pendingWriteBytes, greaterThan(4 * 1024 * 1024));
+      expect(history.publishedSequence, 0);
+      expect(history.truncated, isFalse);
+    } finally {
+      storageReady.complete(root);
+      await history.flush();
+    }
+    expect(history.error, isNull);
+    expect(history.pendingWriteBytes, 0);
+    expect(history.publishedSequence, 4000);
+    final tail = await history.readPage(before: 4001, limit: 1);
+    expect(tail.records.single.packet!.sequence, 4000);
   });
 
   test('历史写入缺口隔离磁盘前缀，实时视图保留完整 UTF-8', () async {
