@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../support/material_ui_finders.dart';
+
 class _FakeUpdateHost implements AppUpdateHost {
   @override
   Future<InstalledApp> installedApp() => throw UnimplementedError();
@@ -58,7 +60,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final menuRect = tester.getRect(find.byTooltip('收起导航'));
+    final menuRect = tester.getRect(findMaterialTooltip('收起导航'));
     final updateRect = tester.getRect(
       find.byKey(const ValueKey('app-update-check-button')),
     );
@@ -68,7 +70,7 @@ void main() {
     final dividerRect = tester.getRect(
       find.byKey(const ValueKey('title-bar-window-divider')),
     );
-    final minRect = tester.getRect(find.byTooltip('最小化'));
+    final minRect = tester.getRect(findMaterialTooltip('最小化'));
 
     // 更新按键在左侧（紧跟导航菜单右侧，远在标题栏左半区）
     expect(updateRect.left, greaterThanOrEqualTo(menuRect.right - 1));

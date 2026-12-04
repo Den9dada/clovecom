@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:clovecom/main.dart';
 import 'package:clovecom/shared/design_system/layout/responsive.dart';
 
+import 'support/material_ui_finders.dart';
+
 void main() {
   test('窗口密度可沿宽度和高度分别进入紧凑档', () {
     expect(
@@ -111,7 +113,7 @@ void main() {
     await tester.pump();
     expect(selectedIndex(), 0);
     expect(find.textContaining('个连接已打开'), findsOneWidget);
-    await tester.tap(find.byTooltip('收起导航'));
+    await tester.tap(findMaterialTooltip('收起导航'));
     await tester.pump();
     expect(tester.getSize(content).width, AppWindowMetrics.minimumSize.width);
     expect(find.byKey(const ValueKey('navigate-communication')), findsNothing);
@@ -143,10 +145,10 @@ void main() {
     await dialog;
     expect(selectedIndex(), 0);
 
-    await tester.tap(find.byTooltip('展开导航'));
+    await tester.tap(findMaterialTooltip('展开导航'));
     await tester.pump();
     expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth);
-    await tester.tap(find.byTooltip('收起导航'));
+    await tester.tap(findMaterialTooltip('收起导航'));
     await tester.pump();
     expect(tester.getTopLeft(content).dx, 0);
     expect(tester.element(content), same(contentElement));

@@ -8,6 +8,7 @@ import 'package:clovecom/features/communication/application/communication_runtim
 
 import 'support/communication_store.dart'
     show ControlledStore, serialDefinition;
+import 'support/material_ui_finders.dart';
 
 void main() {
   testWidgets('关闭窗口等待配置保存，失败可重试且重复请求只退出一次', (tester) async {
@@ -51,14 +52,14 @@ void main() {
     );
     await tester.pump();
     runtime.addConnection(serialDefinition('a'));
-    await tester.tap(find.byTooltip('关闭'));
+    await tester.tap(findMaterialTooltip('关闭'));
     await tester.pump();
     expect(nativeCloses, 0);
     expect(runtime.configurationError, contains('保存失败'));
     store.failWrites = false;
     final gate = Completer<void>();
     store.writeGate = gate.future;
-    await tester.tap(find.byTooltip('关闭'));
+    await tester.tap(findMaterialTooltip('关闭'));
     await tester.pump();
     await nativeClose();
     expect(nativeCloses, 0);
