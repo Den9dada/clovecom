@@ -435,6 +435,8 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
                             ),
                             isExpanded: true,
                             isDense: true,
+                            dropdownColor: context.tokens.bgElevated,
+                            borderRadius: AppRadius.lgBorder,
                             style: labelStyle,
                             items: [
                               for (final proto in protocols)

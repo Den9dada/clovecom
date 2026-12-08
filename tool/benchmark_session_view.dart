@@ -190,7 +190,7 @@ Future<void> _measureSerialReceipts(
     for (final port in ports) {
       links.add(
         await Win32SerialTransport.open(
-          SerialPortConfig(portName: port, baudRate: baud),
+          SerialInterfaceParams(serialPort: port, baudRate: baud),
         ),
       );
     }
@@ -303,8 +303,10 @@ Future<void> _measureSessionBurst() async {
     await sessions.ready;
     const id = 'burst';
     runtime.addConnection(
-      ConnectionDefinition.serial(
-        serialConnectionConfig(id, SerialPortConfig(portName: id)),
+      ConnectionDefinition.forSerial(
+        id: id,
+        name: id,
+        params: SerialInterfaceParams(serialPort: id),
       ),
     );
     await sessions.connect(id, sessions.layout.groups.first);
@@ -449,11 +451,10 @@ Future<void> _run() async {
     final views = <OpenCommunicationSession>[];
     for (final port in ports) {
       runtime.addConnection(
-        ConnectionDefinition.serial(
-          serialConnectionConfig(
-            port,
-            SerialPortConfig(portName: port, baudRate: baudRate),
-          ),
+        ConnectionDefinition.forSerial(
+          id: port,
+          name: port,
+          params: SerialInterfaceParams(serialPort: port, baudRate: baudRate),
         ),
       );
       await sessions.connect(port, sessions.layout.groups.first);

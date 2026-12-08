@@ -1,6 +1,18 @@
 # Changelog
 
-## 2026-12-08
+## 2026-12-08 · v1.0.0+3
+
+### feat: 采用 Winc 主题系统架构、内置 16 套明暗主题并支持自定义 Winc JSON 主题
+
+- **内置 16 套 Winc 明暗主题与派生引擎**：新增 [winc_themes.dart](lib/shared/design_system/theme/winc_themes.dart)，完整收录 Winc 8 套浅色（`winc-day` 晴昼、`winc-paper` 宣纸、`sky` 晴空、`paper` 素纸、`vermilion` 朱砂、`mist` 晨雾、`veil-snow` 雪幕、`veil-linen` 纱幕）与 8 套深色（`winc-night` 夜航、`winc-slate` 远山、`ink` 墨蓝、`ember` 炭火、`midnight` 深夜、`dusk` 暮紫、`veil-night` 夜幕、`veil-umber` 檀幕）主题，按 `WincThemePalette.build` 统一派生界面、编辑区与终端 `ansi[16]` 调色板。
+- **原生兼容 Winc 自定义主题 JSON/JSONC**：新增 [winc_theme_parser.dart](lib/shared/design_system/theme/winc_theme_parser.dart)，支持 JSONC 注释与尾随逗号、`base` 继承、`#RGB`/`#RRGGBB` 解析及缺省/非法字段安全回退告警；`AppThemeController` 扫描 `${appSupportDir}/themes/*.json` 加载自定义主题（允许覆盖同名内置主题，损坏文件跳过并通过 `DSToast` 提示），并提供导入 JSON、导出标准 Winc 模板、打开主题目录与刷新入口。
+- **全量沿用 Winc 配色与代码编辑器联动**：升级 `AppDesignTokens.fromWinc`（引入 `accentFill` 并跳过 `_calibrateAccent`，状态色与 `dataPalette` 均由 Winc 令牌直接派生），扩展 `CodeSyntaxTokens` 并打通 [lua_code_editor_view.dart](lib/features/lua/presentation/lua_code_editor_view.dart) 语法高亮与选区/行号联动；`app_theme.json` 升级至 `version: 2`（`theme`/`lightTheme`/`darkTheme` 三键解耦并兼容 `version: 1` 自动迁移）。
+- **调研与架构文档**：新增调研报告 [winc-themes-integration.md](docs/research/winc-themes-integration.md) 与架构决定 [ADR-0012](docs/adr/0012-winc-theme-architecture.md)。
+- **优化主题子菜单紧凑高度**：移除标题栏外观菜单及明暗主题子菜单的 `420px` 高度截断，统一收紧菜单项高度（30px）与分组间距，一屏完整展示全部 8 套浅色/深色主题而不再出现多余滚动条。
+- **优化控件与输入框底色融合度**：在 `AppDesignTokens` 中拆分内嵌控件底色 `bgControl` 与输入框底色 `bgInput`（均由当前主题的 `card`/`frame` 同色系派生），使输入框、下拉框、次要按钮与分组卡片随各明暗主题自然融合，避免浅色主题下沿用纯白浮层色 `bgElevated` 造成的突兀泛白。
+- **修复深色主题黑色文本并强化控件边界可见度**：将 [traework_theme.dart](lib/shared/design_system/theme/traework_theme.dart) 中 `traeworkText` / `traeworkMono` 的默认 `color` 改为 `null` 以继承当前主题 `DefaultTextStyle`（根治深色模式下未显式传色文字显示为 `#171717` 黑色的问题）；强化 `borderSubtle` / `borderDefault` / `borderStrong` 对比度与 `textMuted` 最低可读性保护，并在 `desktop_theme.dart` 补全 `TextTheme`、`MenuButtonThemeData`、`CheckboxThemeData`、`RadioThemeData` 与 `ListTileThemeData` 的明暗配色。
+- **全面优化下拉列表与菜单样式**：统一 `AppPopupMenuButton`、`AppDropdownFormField`、`DsSelect`、标题栏外观菜单、会话右键菜单、发送工具菜单以及搜索/侧边栏筛选菜单的视觉表现——菜单容器四周留 4px 内边距，列表项悬浮去除外框并启用 6px 圆角；彻底移除所有列表项中的复选框与勾选图标（`CheckedPopupMenuItem`、`CheckboxMenuButton`、`Icons.check`），选中项直接以主题强调色浅底（`accentSubtle`）与高亮粗体文字呈现。
+- **彻底根除下拉列表悬浮触发 Windows `ui::AXTree` 报错**：将 [app_dropdown.dart](lib/shared/design_system/widgets/app_dropdown.dart) 中的 `AppPopupMenuButton` / `AppDropdownFormField` 从存在 Windows `OverlayPortal` 语义树更新缺陷的 `MenuAnchor` 重构为独立顶层 `OverlayEntry` + `AppPopupMenuOption`（零 `OverlayPortal`、零 `MergeSemantics`、弹出层整体 `ExcludeSemantics`），并对剩余 `MenuAnchor`/`SubmenuButton` 菜单项关闭 `requestFocusOnHover` 与隔离瞬态语义，彻底消除 `accessibility_bridge.cc(114) Failed to update ui::AXTree, error: ... will not be in the tree and is not the new root`。
 
 ### refactor: 深化通信核心、快捷指令、控制器与 Lua/协议库接缝
 

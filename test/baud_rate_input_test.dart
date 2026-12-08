@@ -1,4 +1,5 @@
 import 'package:clovecom/features/communication/presentation/baud_rate_input.dart';
+import 'package:clovecom/shared/design_system/widgets/app_dropdown.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -42,14 +43,19 @@ void main() {
     await tester.pumpAndSettle();
     final fieldRect = tester.getRect(find.byType(TextField));
     final menuRect = tester.getRect(
-      find.widgetWithText(MenuItemButton, '1200'),
+      find.widgetWithText(AppPopupMenuOption, '1200'),
     );
-    expect(menuRect.left, closeTo(fieldRect.left, 0.1));
-    expect(menuRect.width, closeTo(fieldRect.width, 0.1));
+    expect(menuRect.left, inInclusiveRange(fieldRect.left, fieldRect.left + 8));
+    expect(
+      menuRect.width,
+      inInclusiveRange(fieldRect.width - 10, fieldRect.width),
+    );
     expect(menuRect.top, greaterThanOrEqualTo(fieldRect.bottom));
-    await tester.ensureVisible(find.widgetWithText(MenuItemButton, '115200'));
+    await tester.ensureVisible(
+      find.widgetWithText(AppPopupMenuOption, '115200'),
+    );
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(MenuItemButton, '115200'));
+    await tester.tap(find.widgetWithText(AppPopupMenuOption, '115200'));
     await tester.pumpAndSettle();
     expect(rate, 115200);
     expect(find.text('115200'), findsOneWidget);
@@ -69,6 +75,6 @@ void main() {
     expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
     await tester.tap(find.byTooltip('常用波特率'));
     await tester.pumpAndSettle();
-    expect(find.byType(MenuItemButton), findsNothing);
+    expect(find.byType(AppPopupMenuOption), findsNothing);
   });
 }

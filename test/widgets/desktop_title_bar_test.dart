@@ -31,7 +31,7 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
 
-    tester.view.physicalSize = const Size(1200, 120);
+    tester.view.physicalSize = const Size(1200, 600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -47,7 +47,7 @@ void main() {
       AppThemeScope(
         controller: themeController,
         child: MaterialApp(
-          theme: buildDesktopTheme(scheme: themeController.scheme),
+          theme: buildDesktopTheme(wincTheme: themeController.activeTheme),
           home: Scaffold(
             body: DesktopTitleBar(
               navigationExpanded: true,
@@ -80,11 +80,16 @@ void main() {
     expect(dividerRect.left, greaterThanOrEqualTo(themeRect.right));
     expect(dividerRect.right, lessThanOrEqualTo(minRect.left));
 
-    // 打开主题菜单，包含「明暗模式」与「主题」两个子菜单
+    // 打开主题菜单，包含「明暗模式」「浅色主题」「深色主题」与自定义主题操作
     await tester.tap(find.byKey(const ValueKey('app-theme-button')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('theme-mode-submenu')), findsOneWidget);
-    expect(find.byKey(const ValueKey('theme-preset-submenu')), findsOneWidget);
+    expect(find.byKey(const ValueKey('theme-light-submenu')), findsOneWidget);
+    expect(find.byKey(const ValueKey('theme-dark-submenu')), findsOneWidget);
+    expect(find.byKey(const ValueKey('theme-action-import')), findsOneWidget);
+    expect(find.byKey(const ValueKey('theme-action-export')), findsOneWidget);
+    expect(find.byKey(const ValueKey('theme-action-open-dir')), findsOneWidget);
+    expect(find.byKey(const ValueKey('theme-action-reload')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('theme-mode-submenu')));
     await tester.pumpAndSettle();
@@ -92,14 +97,19 @@ void main() {
     expect(find.byKey(const ValueKey('theme-mode-light')), findsOneWidget);
     expect(find.byKey(const ValueKey('theme-mode-dark')), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('theme-preset-submenu')));
+    await tester.tap(find.byKey(const ValueKey('theme-light-submenu')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('theme-preset-one-half')), findsOneWidget);
-    expect(find.byKey(const ValueKey('theme-preset-github')), findsOneWidget);
+    expect(find.byKey(const ValueKey('theme-light-winc-day')), findsOneWidget);
     expect(
-      find.byKey(const ValueKey('theme-preset-catppuccin')),
+      find.byKey(const ValueKey('theme-light-winc-paper')),
       findsOneWidget,
     );
-    expect(find.byKey(const ValueKey('theme-preset-gruvbox')), findsOneWidget);
+    expect(find.byKey(const ValueKey('theme-light-vermilion')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('theme-dark-submenu')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('theme-dark-winc-night')), findsOneWidget);
+    expect(find.byKey(const ValueKey('theme-dark-ember')), findsOneWidget);
+    expect(find.byKey(const ValueKey('theme-dark-veil-umber')), findsOneWidget);
   });
 }

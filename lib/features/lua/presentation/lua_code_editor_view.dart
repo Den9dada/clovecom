@@ -26,37 +26,36 @@ class LuaCodeEditorView extends StatelessWidget {
   final ValueChanged<CodeLineEditingValue>? onChanged;
 
   static Map<String, TextStyle> buildHighlightTheme(BuildContext context) {
-    final tokens = context.tokens;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final keyword = isDark ? const Color(0xFFC792EA) : const Color(0xFF7C3AED);
-    final string = isDark ? const Color(0xFFC3E88D) : const Color(0xFF15803D);
-    final number = isDark ? const Color(0xFFF78C6C) : const Color(0xFFB45309);
-    final comment = tokens.textMuted;
-    final builtIn = isDark ? const Color(0xFF82AAFF) : const Color(0xFF1D4ED8);
-    final title = isDark ? const Color(0xFF89DDFF) : const Color(0xFF0369A1);
-    final literal = isDark ? const Color(0xFFFF5370) : const Color(0xFFBE123C);
+    final code = context.tokens.code;
 
     return {
-      'root': TextStyle(color: tokens.textPrimary),
-      'keyword': TextStyle(color: keyword, fontWeight: FontWeight.w600),
-      'built_in': TextStyle(color: builtIn),
-      'literal': TextStyle(color: literal, fontWeight: FontWeight.w600),
-      'number': TextStyle(color: number),
-      'string': TextStyle(color: string),
-      'comment': TextStyle(color: comment, fontStyle: FontStyle.italic),
-      'doctag': TextStyle(color: builtIn, fontWeight: FontWeight.w600),
-      'title': TextStyle(color: title),
-      'title.function': TextStyle(color: title, fontWeight: FontWeight.w600),
-      'params': TextStyle(color: tokens.textSecondary),
-      'operator': TextStyle(color: tokens.textSecondary),
-      'punctuation': TextStyle(color: tokens.textSecondary),
+      'root': TextStyle(color: code.plain),
+      'keyword': TextStyle(color: code.keyword, fontWeight: FontWeight.w600),
+      'built_in': TextStyle(color: code.builtIn),
+      'type': TextStyle(color: code.type),
+      'literal': TextStyle(color: code.literal, fontWeight: FontWeight.w600),
+      'number': TextStyle(color: code.number),
+      'string': TextStyle(color: code.string),
+      'comment': TextStyle(color: code.comment, fontStyle: FontStyle.italic),
+      'doctag': TextStyle(color: code.decorator, fontWeight: FontWeight.w600),
+      'meta': TextStyle(color: code.decorator),
+      'title': TextStyle(color: code.function),
+      'title.function': TextStyle(
+        color: code.function,
+        fontWeight: FontWeight.w600,
+      ),
+      'property': TextStyle(color: code.property),
+      'attr': TextStyle(color: code.property),
+      'params': TextStyle(color: code.plain),
+      'operator': TextStyle(color: code.operator),
+      'punctuation': TextStyle(color: code.plain),
     };
   }
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final code = tokens.code;
     final highlightTheme = buildHighlightTheme(context);
 
     return CodeEditor(
@@ -72,19 +71,13 @@ class LuaCodeEditorView extends StatelessWidget {
         fontFamily: 'MapleMonoCN',
         fontSize: TraeWorkFontSizes.bodyCompact,
         fontHeight: 1.55,
-        textColor: tokens.textPrimary,
-        backgroundColor: tokens.bgCanvas,
-        selectionColor: tokens.accentPrimary.withValues(
-          alpha: isDark ? 0.34 : 0.26,
-        ),
-        highlightColor: tokens.statusWarning.withValues(
-          alpha: isDark ? 0.38 : 0.34,
-        ),
-        cursorColor: tokens.accentPrimary,
-        cursorLineColor: tokens.accentPrimary.withValues(
-          alpha: isDark ? 0.45 : 0.38,
-        ),
-        chunkIndicatorColor: tokens.textMuted,
+        textColor: code.plain,
+        backgroundColor: code.background,
+        selectionColor: code.selection,
+        highlightColor: code.searchMatch,
+        cursorColor: code.cursor,
+        cursorLineColor: code.highlightLine,
+        chunkIndicatorColor: code.lineNumber,
         codeTheme: CodeHighlightTheme(
           languages: {'lua': CodeHighlightThemeMode(mode: langLua)},
           theme: highlightTheme,
@@ -93,7 +86,7 @@ class LuaCodeEditorView extends StatelessWidget {
       indicatorBuilder:
           (context, editingController, chunkController, notifier) {
             return Container(
-              color: tokens.bgCanvas,
+              color: code.gutterBackground,
               padding: const EdgeInsets.only(left: 6, right: 4),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -104,13 +97,13 @@ class LuaCodeEditorView extends StatelessWidget {
                     textStyle: TextStyle(
                       fontFamily: 'MapleMonoCN',
                       fontSize: TraeWorkFontSizes.bodySm,
-                      color: tokens.textMuted,
+                      color: code.lineNumber,
                     ),
                     focusedTextStyle: TextStyle(
                       fontFamily: 'MapleMonoCN',
                       fontSize: TraeWorkFontSizes.bodySm,
                       fontWeight: FontWeight.w600,
-                      color: tokens.accentPrimary,
+                      color: code.focusedLineNumber,
                     ),
                   ),
                   DefaultCodeChunkIndicator(

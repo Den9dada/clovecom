@@ -1722,7 +1722,7 @@ void main() {
         child: ListenableBuilder(
           listenable: themeController,
           builder: (context, _) => MaterialApp(
-            theme: buildDesktopTheme(scheme: themeController.scheme),
+            theme: buildDesktopTheme(wincTheme: themeController.activeTheme),
             themeAnimationDuration: Duration.zero,
             home: ChangeNotifierProvider<CommunicationRuntime>.value(
               value: runtime,
@@ -1754,9 +1754,9 @@ void main() {
     final initialBg = tester.widget<ColoredBox>(
       find.byKey(const ValueKey('session-terminal-bg-a')),
     );
-    expect(initialBg.color, const Color(0xfffafafa));
+    expect(initialBg.color, const Color(0xFFFBFBFC));
 
-    // 通过二级菜单切换明暗模式为深色（One Half Dark）
+    // 通过二级菜单切换明暗模式为深色（Winc 夜航 winc-night）
     await tester.tap(find.byKey(const ValueKey('app-theme-button')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('theme-mode-submenu')));
@@ -1767,7 +1767,7 @@ void main() {
     final bg = tester.widget<ColoredBox>(
       find.byKey(const ValueKey('session-terminal-bg-a')),
     );
-    expect(bg.color, const Color(0xff282c34));
+    expect(bg.color, const Color(0xFF1B1E24));
     final toolbarDecoration =
         tester
                 .widget<DecoratedBox>(
@@ -1786,19 +1786,19 @@ void main() {
     expect(toolbarDecoration.color, toolbarContext.tokens.bgPanel);
 
     final rxText = tester.widget<Text>(find.text('[I/USB] Clock: 72000000 Hz'));
-    expect(rxText.style?.color, const Color(0xffdcdfe4));
+    expect(rxText.style?.color, const Color(0xFFD4D8DF));
     final spans = (rxText.textSpan! as TextSpan).children!
         .cast<TextSpan>()
         .toList();
-    expect(spans[0].style?.color, const Color(0xff98c379));
-    expect(spans[2].style?.color, const Color(0xffc678dd));
+    expect(spans[0].style?.color, const Color(0xFFA6D6A0));
+    expect(spans[2].style?.color, const Color(0xFFDAAAE0));
 
-    // 切换主题预设为 GitHub（保持深色模式 -> GitHub Dark）
+    // 切换深色主题为暮紫（dusk）
     await tester.tap(find.byKey(const ValueKey('app-theme-button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('theme-preset-submenu')));
+    await tester.tap(find.byKey(const ValueKey('theme-dark-submenu')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('theme-preset-github')));
+    await tester.tap(find.byKey(const ValueKey('theme-dark-dusk')));
     await tester.pumpAndSettle();
     expect(
       tester
@@ -1806,10 +1806,10 @@ void main() {
             find.byKey(const ValueKey('session-terminal-bg-a')),
           )
           .color,
-      const Color(0xff0d1117),
+      const Color(0xFF282C34),
     );
 
-    // 切回浅色 + 默认主题（One Half Light）
+    // 切回浅色模式（Winc 晴昼 winc-day）
     await tester.tap(find.byKey(const ValueKey('app-theme-button')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('theme-mode-submenu')));
@@ -1817,21 +1817,14 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('theme-mode-light')));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('app-theme-button')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('theme-preset-submenu')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('theme-preset-one-half')));
-    await tester.pumpAndSettle();
-
     final resetBg = tester.widget<ColoredBox>(
       find.byKey(const ValueKey('session-terminal-bg-a')),
     );
-    expect(resetBg.color, const Color(0xfffafafa));
+    expect(resetBg.color, const Color(0xFFFBFBFC));
     final resetRxText = tester.widget<Text>(
       find.text('[I/USB] Clock: 72000000 Hz'),
     );
-    expect(resetRxText.style?.color, const Color(0xff383a42));
+    expect(resetRxText.style?.color, const Color(0xFF24272E));
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: 100));

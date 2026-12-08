@@ -2,6 +2,7 @@ import 'package:clovecom/shared/design_system/widgets/app_dropdown.dart';
 import 'package:clovecom/features/communication/presentation/baud_rate_input.dart';
 import 'package:clovecom/shared/design_system/desktop_theme.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -122,12 +123,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getSemantics(boundary).id, nodeId);
       expect(node.attached, isTrue);
-      expect(find.widgetWithText(MenuItemButton, '其他项'), findsOneWidget);
+      expect(find.widgetWithText(AppPopupMenuOption, '其他项'), findsOneWidget);
       await tester.tapAt(const Offset(400, 400));
       await tester.pumpAndSettle();
       expect(tester.getSemantics(boundary).id, nodeId);
       expect(node.attached, isTrue);
-      expect(find.byType(MenuItemButton), findsNothing);
+      expect(find.byType(AppPopupMenuOption), findsNothing);
     }
     semantics.dispose();
   });
@@ -158,24 +159,26 @@ void main() {
     await tester.tap(anchor);
     await tester.pumpAndSettle();
     expect(
-      tester.getRect(find.widgetWithText(MenuItemButton, '菜单项0')).right,
+      tester.getRect(find.widgetWithText(AppPopupMenuOption, '菜单项0')).right,
       lessThanOrEqualTo(800),
     );
-    await tester.ensureVisible(find.widgetWithText(MenuItemButton, '菜单项29'));
+    await tester.ensureVisible(
+      find.widgetWithText(AppPopupMenuOption, '菜单项29'),
+    );
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(MenuItemButton, '菜单项29'));
+    await tester.tap(find.widgetWithText(AppPopupMenuOption, '菜单项29'));
     await tester.pumpAndSettle();
     expect(selected, 29);
     await tester.tap(anchor);
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
-    expect(find.byType(MenuItemButton), findsNothing);
+    expect(find.byType(AppPopupMenuOption), findsNothing);
     await tester.tap(anchor);
     await tester.pumpAndSettle();
     await tester.tapAt(const Offset(10, 500));
     await tester.pumpAndSettle();
-    expect(find.byType(MenuItemButton), findsNothing);
+    expect(find.byType(AppPopupMenuOption), findsNothing);
   });
   for (final bottom in [false, true]) {
     testWidgets(bottom ? '下方不足时菜单翻转到上方' : '菜单紧贴选择框下方且选择后关闭', (tester) async {
@@ -203,17 +206,19 @@ void main() {
       final anchor = tester.getRect(find.byType(AppDropdownFormField<int>));
       await tester.tap(find.byType(AppDropdownFormField<int>));
       await tester.pumpAndSettle();
-      final item = tester.getRect(find.widgetWithText(MenuItemButton, '选项一'));
+      final item = tester.getRect(
+        find.widgetWithText(AppPopupMenuOption, '选项一'),
+      );
       if (bottom) {
         expect(item.bottom, lessThanOrEqualTo(anchor.top));
       } else {
         expect(item.top, greaterThanOrEqualTo(anchor.bottom));
         expect(item.top - anchor.bottom, lessThan(20));
       }
-      await tester.tap(find.widgetWithText(MenuItemButton, '选项一'));
+      await tester.tap(find.widgetWithText(AppPopupMenuOption, '选项一'));
       await tester.pumpAndSettle();
       expect(selected, 1);
-      expect(find.byType(MenuItemButton), findsNothing);
+      expect(find.byType(AppPopupMenuOption), findsNothing);
     });
   }
   testWidgets('禁用选择框不会打开菜单', (tester) async {
@@ -233,6 +238,54 @@ void main() {
     );
     await tester.tap(find.byType(AppDropdownFormField<int>));
     await tester.pumpAndSettle();
-    expect(find.byType(MenuItemButton), findsNothing);
+    expect(find.byType(AppPopupMenuOption), findsNothing);
+  });
+
+  testWidgets('鼠标在下拉列表项间划过时不抢占焦点且保持语义节点稳定', (tester) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildDesktopTheme(),
+          home: Scaffold(
+            body: SizedBox(
+              width: 180,
+              child: AppDropdownFormField<int>(
+                initialValue: 1,
+                items: const [
+                  DropdownMenuItem(value: 1, child: Text('选项一')),
+                  DropdownMenuItem(value: 2, child: Text('选项二')),
+                  DropdownMenuItem(value: 3, child: Text('选项三')),
+                ],
+                onChanged: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byType(AppDropdownFormField<int>));
+      await tester.pumpAndSettle();
+
+      final items = tester
+          .widgetList<AppPopupMenuOption>(find.byType(AppPopupMenuOption))
+          .toList();
+      expect(items, hasLength(3));
+      expect(items.first.selected, isTrue);
+      expect(find.byType(MenuAnchor), findsNothing);
+
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(gesture.removePointer);
+      await gesture.addPointer(location: Offset.zero);
+      for (final index in [0, 1, 2, 1, 0]) {
+        await gesture.moveTo(
+          tester.getCenter(find.byType(AppPopupMenuOption).at(index)),
+        );
+        await tester.pump();
+      }
+      expect(tester.takeException(), isNull);
+    } finally {
+      semantics.dispose();
+    }
   });
 }

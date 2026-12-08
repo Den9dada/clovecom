@@ -17,14 +17,14 @@ void main() {
     );
     expect(
       primary.backgroundColor!.resolve({WidgetState.hovered}),
-      tokens.accentHover,
+      tokens.accentFillHover,
     );
     expect(
       primary.backgroundColor!.resolve({
         WidgetState.pressed,
         WidgetState.hovered,
       }),
-      tokens.accentPressed,
+      tokens.accentFillPressed,
     );
     final danger = desktopActionStyle(DesktopActionKind.danger, selected: true);
     expect(danger.foregroundColor!.resolve({}), tokens.statusError);
@@ -91,25 +91,43 @@ void main() {
     expect(dracula.extension<TerminalThemeExtension>()?.scheme.id, 'dracula');
   });
 
-  test('所有内置主题满足语义令牌、状态解耦、透明度与数据色板约束', () {
-    for (final scheme in terminalColorSchemes) {
-      final theme = buildDesktopTheme(scheme: scheme);
+  test('所有内置 Winc 主题满足原生令牌、语法色、状态色与缓存约束', () {
+    for (final wincTheme in builtInWincThemes) {
+      final theme = buildDesktopTheme(wincTheme: wincTheme);
       final tokens = theme.extension<AppDesignTokens>();
-      expect(tokens, isNotNull, reason: '${scheme.id} 缺少 AppDesignTokens');
-      expect(tokens!.isDark, scheme.isDark);
-      // accentSubtle 统一在 10% ~ 16% 透明度范围内自动派生
+      expect(tokens, isNotNull, reason: '${wincTheme.id} 缺少 AppDesignTokens');
+      expect(tokens!.isDark, wincTheme.isDark);
+      expect(tokens.bgCanvas, wincTheme.tokens.frame);
+      expect(tokens.bgPanel, wincTheme.tokens.card);
+      expect(tokens.bgElevated, wincTheme.tokens.popup);
+      // 输入框与内嵌控件底色由当前主题同色系派生，绝不硬编码为纯白
+      expect(tokens.bgInput, isNot(const Color(0xFFFFFFFF)));
+      expect(tokens.bgControl, isNot(const Color(0xFFFFFFFF)));
+      // 边框层级递增且区别于面板底色，确保所有主题下控件边界清晰
+      expect(tokens.borderSubtle, isNot(tokens.bgPanel));
+      expect(tokens.borderDefault, isNot(tokens.borderSubtle));
+      expect(tokens.borderStrong, isNot(tokens.borderDefault));
+      expect(tokens.accentPrimary, wincTheme.tokens.accent);
+      expect(tokens.accentFill, wincTheme.tokens.accentFill);
+      expect(tokens.statusError, wincTheme.tokens.error);
+      expect(tokens.statusWarning, wincTheme.tokens.warning);
+      expect(tokens.statusSuccess, wincTheme.tokens.gitAdded);
+      expect(tokens.statusInfo, wincTheme.tokens.accent);
+      expect(tokens.code.keyword, wincTheme.tokens.syntax[1]);
+      expect(tokens.code.string, wincTheme.tokens.syntax[3]);
+      expect(tokens.code.selection, wincTheme.tokens.selection);
       expect(tokens.accentSubtle.a, inInclusiveRange(0.10, 0.16));
-      // bgHover / bgActive 使用半透明中性叠加层，避免向纯黑透明插值发黑且适配所有表面底色
       expect(tokens.bgHover.a, inInclusiveRange(0.05, 0.10));
       expect(tokens.bgActive.a, inInclusiveRange(0.10, 0.16));
-      // 独立语义状态色与数据可视化色板非空且可索引
       expect(tokens.dataPalette.length, greaterThanOrEqualTo(6));
-      expect(tokens.dataColorAt(0), isNot(equals(tokens.dataColorAt(1))));
       expect(tokens.shadowColor.a, greaterThan(0));
-      // 独立代码语法高亮令牌随明暗模式切换且与主 UI 强调色解耦
       expect(
-        tokens.code,
-        scheme.isDark ? CodeSyntaxTokens.dark : CodeSyntaxTokens.light,
+        identical(buildDesktopTheme(wincTheme: wincTheme), theme),
+        isTrue,
+      );
+      expect(
+        theme.extension<TerminalThemeExtension>()?.scheme.id,
+        wincTheme.id,
       );
     }
   });

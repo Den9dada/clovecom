@@ -5,14 +5,20 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../application/communication_sessions.dart';
 import '../../application/session_export.dart';
+import '../../../../shared/design_system/theme/app_design_tokens.dart';
 import '../../../../shared/design_system/widgets/ds_toast.dart';
 import '../../../../shared/platform/file_dialogs.dart';
 
 const _compactMenuButtonStyle = ButtonStyle(
   minimumSize: WidgetStatePropertyAll(Size(0, 30)),
-  padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12)),
+  padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10)),
   visualDensity: VisualDensity.compact,
   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  shape: WidgetStatePropertyAll(
+    RoundedRectangleBorder(borderRadius: AppRadius.mdBorder),
+  ),
+  side: WidgetStatePropertyAll(BorderSide.none),
+  overlayColor: WidgetStatePropertyAll(Colors.transparent),
 );
 
 /// 构造统一风格的右键命令菜单项。
@@ -20,29 +26,101 @@ Widget sessionMenuCommand(
   String label,
   VoidCallback? onPressed, {
   SingleActivator? shortcut,
-}) => MenuItemButton(
-  style: _compactMenuButtonStyle,
-  onPressed: onPressed,
-  shortcut: shortcut,
-  child: Text(label),
+}) => ExcludeSemantics(
+  child: MenuItemButton(
+    requestFocusOnHover: false,
+    style: _compactMenuButtonStyle,
+    onPressed: onPressed,
+    shortcut: shortcut,
+    child: Text(label),
+  ),
 );
 
-/// 构造统一风格的右键复选菜单项（点击不关闭菜单，便于连续勾选项）。
-Widget sessionMenuCheck(String label, bool value, VoidCallback onToggle) =>
-    CheckboxMenuButton(
-      style: _compactMenuButtonStyle,
-      closeOnActivate: false,
-      value: value,
-      onChanged: (_) => onToggle(),
-      child: Text(label),
+/// 构造统一风格的可选中菜单项（无复选框，选中后高亮列表项；默认点击不关闭菜单，便于连续切换）。
+Widget sessionMenuCheck(
+  String label,
+  bool value,
+  VoidCallback onToggle, {
+  Key? key,
+  bool closeOnActivate = false,
+}) => _SelectableSessionMenuItem(
+  itemKey: key,
+  label: label,
+  selected: value,
+  closeOnActivate: closeOnActivate,
+  onPressed: onToggle,
+);
+
+class _SelectableSessionMenuItem extends StatelessWidget {
+  const _SelectableSessionMenuItem({
+    required this.label,
+    required this.selected,
+    required this.closeOnActivate,
+    required this.onPressed,
+    this.itemKey,
+  });
+
+  final Key? itemKey;
+  final String label;
+  final bool selected;
+  final bool closeOnActivate;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return ExcludeSemantics(
+      child: MenuItemButton(
+        key: itemKey,
+        requestFocusOnHover: false,
+        closeOnActivate: closeOnActivate,
+        onPressed: onPressed,
+        style: _compactMenuButtonStyle.copyWith(
+          foregroundColor: WidgetStatePropertyAll(
+            selected ? tokens.accentPrimary : tokens.textPrimary,
+          ),
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (selected) {
+              if (states.contains(WidgetState.pressed) ||
+                  states.contains(WidgetState.hovered) ||
+                  states.contains(WidgetState.focused)) {
+                return tokens.accentPrimary.withValues(
+                  alpha: tokens.isDark ? 0.22 : 0.18,
+                );
+              }
+              return tokens.accentSubtle;
+            }
+            if (states.contains(WidgetState.pressed)) return tokens.bgActive;
+            if (states.contains(WidgetState.hovered) ||
+                states.contains(WidgetState.focused)) {
+              return tokens.bgHover;
+            }
+            return Colors.transparent;
+          }),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: selected ? tokens.accentPrimary : tokens.textPrimary,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+          ),
+        ),
+      ),
     );
+  }
+}
 
 /// 构造统一风格的右键二级子菜单。
-Widget sessionSubmenu(String label, List<Widget> menuChildren) => SubmenuButton(
-  style: _compactMenuButtonStyle,
-  menuChildren: menuChildren,
-  child: Text(label),
-);
+Widget sessionSubmenu(String label, List<Widget> menuChildren) =>
+    ExcludeSemantics(
+      child: SubmenuButton(
+        style: _compactMenuButtonStyle,
+        menuChildren: [
+          for (final item in menuChildren) ExcludeSemantics(child: item),
+        ],
+        child: Text(label),
+      ),
+    );
 
 /// 统一的原始会话历史导出流程（调试模式与终端模式共用）。
 Future<void> exportSessionRawHistory({
@@ -112,21 +190,19 @@ List<Widget> buildSessionContextMenu({
       const Divider(),
       if (onModeChanged != null)
         sessionSubmenu('会话模式', [
-          CheckboxMenuButton(
+          sessionMenuCheck(
+            '调试',
+            display.mode == SessionViewMode.debug,
+            () => onModeChanged(SessionViewMode.debug),
             key: ValueKey('session-mode-debug-${session.id}'),
-            style: _compactMenuButtonStyle,
             closeOnActivate: true,
-            value: display.mode == SessionViewMode.debug,
-            onChanged: (_) => onModeChanged(SessionViewMode.debug),
-            child: const Text('调试'),
           ),
-          CheckboxMenuButton(
+          sessionMenuCheck(
+            '终端',
+            display.mode == SessionViewMode.terminal,
+            () => onModeChanged(SessionViewMode.terminal),
             key: ValueKey('session-mode-terminal-${session.id}'),
-            style: _compactMenuButtonStyle,
             closeOnActivate: true,
-            value: display.mode == SessionViewMode.terminal,
-            onChanged: (_) => onModeChanged(SessionViewMode.terminal),
-            child: const Text('终端'),
           ),
         ]),
       ...modeSpecificItems,

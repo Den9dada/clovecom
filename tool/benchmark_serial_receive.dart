@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:clovecom/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom/shared/transport/connection_definition.dart';
 import 'package:clovecom/features/communication/application/serial/serial_byte_transport.dart';
 
 // 两个串口互连，仅一端发送，另一端无写入可触发接收轮询。
@@ -23,11 +23,11 @@ Future<void> main() async {
     Win32SerialTransport.readBatchBytes,
   );
   final sender = await Win32SerialTransport.open(
-    SerialPortConfig(portName: ports.first, baudRate: 115200),
+    SerialInterfaceParams(serialPort: ports.first, baudRate: 115200),
   );
   try {
     final receiver = await Win32SerialTransport.open(
-      SerialPortConfig(portName: ports.last, baudRate: 115200),
+      SerialInterfaceParams(serialPort: ports.last, baudRate: 115200),
     );
     try {
       await _measure(sender, receiver, length);

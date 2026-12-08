@@ -143,9 +143,12 @@ const _kMonoFontFamily = 'Consolas';
 const _kFontFallback = ['Microsoft YaHei', 'Segoe UI'];
 
 /// 用于 mono 数字的 TextStyle（坐标、十六进制等）。
+///
+/// 未显式传入 [color] 时为 `null`，自动继承当前主题的 `DefaultTextStyle`，
+/// 避免在深色主题下硬编码黑色文字导致不可见。
 TextStyle traeworkMono({
   double size = TraeWorkFontSizes.bodyMd,
-  Color color = TraeWorkColors.textDefault,
+  Color? color,
   FontWeight weight = FontWeight.w400,
 }) => TextStyle(
   fontFamily: _kMonoFontFamily,
@@ -161,9 +164,11 @@ TextStyle traeworkMono({
 );
 
 /// 用于普通文字的 TextStyle。
+///
+/// 未显式传入 [color] 时为 `null`，自动继承当前主题的 `DefaultTextStyle`。
 TextStyle traeworkText({
   double size = TraeWorkFontSizes.bodyMd,
-  Color color = TraeWorkColors.textDefault,
+  Color? color,
   FontWeight weight = FontWeight.w400,
   double letterSpacing = 0,
 }) => TextStyle(

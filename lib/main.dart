@@ -161,7 +161,7 @@ class _MyAppState extends State<MyApp>
     _statusBar = widget.statusBar ?? StatusBarService();
     if (widget.manageWindow) windowManager.addListener(this);
     _runtime.workspaceChanges.addListener(_configurationChanged);
-    unawaited(_themeController.load());
+    unawaited(_loadThemes());
     if (!_runtime.configurationReady) unawaited(_runtime.initialize());
     if (!_protocolLibrary.initialized) {
       unawaited(_initProtocolLibrary());
@@ -178,6 +178,18 @@ class _MyAppState extends State<MyApp>
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _configurationChanged(),
     );
+  }
+
+  Future<void> _loadThemes() async {
+    final warnings = await _themeController.load();
+    if (!mounted || warnings.isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showDsToast(
+        '部分自定义主题存在告警（${warnings.length} 项）：${warnings.first}',
+        kind: DsToastKind.warning,
+      );
+    });
   }
 
   Future<void> _initProtocolLibrary() async {
@@ -307,7 +319,7 @@ class _MyAppState extends State<MyApp>
         builder: (context, _) => MaterialApp(
           title: '通信助手',
           debugShowCheckedModeBanner: false,
-          theme: buildDesktopTheme(scheme: _themeController.scheme),
+          theme: buildDesktopTheme(wincTheme: _themeController.activeTheme),
           themeAnimationDuration: Duration.zero,
           builder: (context, child) => DsToastHost(
             key: DsToastHostState.rootKey,

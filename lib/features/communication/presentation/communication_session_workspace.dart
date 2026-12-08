@@ -417,12 +417,14 @@ class _GroupView extends StatelessWidget {
                           key: PageStorageKey('session-${session.id}'),
                           child: content(context, session, connection, [
                             MenuItemButton(
+                              requestFocusOnHover: false,
                               onPressed: onToggleFocusMode,
                               child: Text(
                                 focusMode ? '退出专注模式 (F11)' : '专注模式 (F11)',
                               ),
                             ),
                             MenuItemButton(
+                              requestFocusOnHover: false,
                               onPressed: group.tabs.length > 1
                                   ? () => sessions.move(
                                       session.id,
@@ -433,6 +435,7 @@ class _GroupView extends StatelessWidget {
                               child: const Text('向右拆分'),
                             ),
                             MenuItemButton(
+                              requestFocusOnHover: false,
                               onPressed: group.tabs.length > 1
                                   ? () => sessions.move(
                                       session.id,
@@ -443,6 +446,7 @@ class _GroupView extends StatelessWidget {
                               child: const Text('向下拆分'),
                             ),
                             MenuItemButton(
+                              requestFocusOnHover: false,
                               onPressed: sessions.layout.neighbor(group) != null
                                   ? () => sessions.merge(group)
                                   : null,

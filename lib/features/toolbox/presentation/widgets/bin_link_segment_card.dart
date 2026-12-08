@@ -349,7 +349,7 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
                   decoration: InputDecoration(
                     isDense: true,
                     filled: true,
-                    fillColor: tokens.bgElevated,
+                    fillColor: tokens.bgInput,
                     contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
                   child: Align(
@@ -392,7 +392,7 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
             decoration: InputDecoration(
               isDense: true,
               filled: true,
-              fillColor: tokens.bgElevated,
+              fillColor: tokens.bgInput,
               contentPadding: const EdgeInsets.only(left: 8, right: 2),
               constraints: const BoxConstraints.tightFor(height: controlHeight),
             ),

@@ -92,11 +92,13 @@ List<Widget> buildDebugSessionMenu({
         const Divider(height: 6),
         MenuItemButton(
           key: const ValueKey('session-framing-select-protocol'),
+          requestFocusOnHover: false,
           onPressed: () => unawaited(chooseProtocol()),
           child: const Text('选择解析协议...'),
         ),
         MenuItemButton(
           key: const ValueKey('session-framing-custom-timeout'),
+          requestFocusOnHover: false,
           onPressed: () => unawaited(chooseFrameGap()),
           child: const Text('自定义超时时间...'),
         ),

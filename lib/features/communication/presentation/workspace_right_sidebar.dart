@@ -217,20 +217,46 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
           ),
         const PopupMenuDivider(),
         for (final item in RightSidebarPanel.values)
-          CheckedPopupMenuItem<Object>(
+          PopupMenuItem<Object>(
             value: item,
-            checked: pane.visibleTabs.contains(item),
+            height: 32,
+            padding: EdgeInsets.zero,
             enabled:
                 !pane.visibleTabs.contains(item) || pane.visibleTabs.length > 1,
-            child: Row(
-              children: [
-                SizedBox.square(
-                  dimension: 7,
-                  child: ColoredBox(color: item.dotColor(context.tokens)),
-                ),
-                const SizedBox(width: 8),
-                Text(item.label),
-              ],
+            child: Builder(
+              builder: (context) {
+                final tokens = context.tokens;
+                final selected = pane.visibleTabs.contains(item);
+                return Container(
+                  height: 30,
+                  margin: const EdgeInsets.symmetric(vertical: 1),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    color: selected ? tokens.accentSubtle : Colors.transparent,
+                    borderRadius: AppRadius.mdBorder,
+                  ),
+                  child: Row(
+                    children: [
+                      SizedBox.square(
+                        dimension: 7,
+                        child: ColoredBox(color: item.dotColor(tokens)),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        item.label,
+                        style: TextStyle(
+                          color: selected
+                              ? tokens.accentPrimary
+                              : tokens.textPrimary,
+                          fontWeight: selected
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
             ),
           ),
       ],

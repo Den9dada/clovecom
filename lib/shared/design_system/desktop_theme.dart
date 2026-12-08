@@ -3,8 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import 'theme/app_design_tokens.dart';
 import 'theme/terminal_color_schemes.dart';
 import 'theme/traework_theme.dart';
+import 'theme/winc_themes.dart';
 
 export 'theme/app_design_tokens.dart';
+export 'theme/winc_themes.dart';
 
 /// 桌面语义令牌（兼容层，推荐在组件内直接使用 `context.tokens`）。
 abstract final class DesktopTokens {
@@ -44,15 +46,16 @@ ButtonStyle desktopActionStyle(
       kind == DesktopActionKind.icon || kind == DesktopActionKind.text;
   final height = inline ? AppControlHeight.sm : AppControlHeight.md;
   final brand = tokens?.accentPrimary ?? colors?.primary ?? t.accentPrimary;
-  final onBrand = tokens?.accentFg ?? colors?.onPrimary ?? t.accentFg;
-  final brandHover = tokens?.accentHover ?? t.accentHover;
-  final brandPressed = tokens?.accentPressed ?? t.accentPressed;
+  final fillBrand = tokens?.accentFill ?? colors?.primary ?? t.accentFill;
+  final onBrand = tokens?.accentFillFg ?? colors?.onPrimary ?? t.accentFillFg;
+  final brandHover = tokens?.accentFillHover ?? t.accentFillHover;
+  final brandPressed = tokens?.accentFillPressed ?? t.accentFillPressed;
   final error = tokens?.statusError ?? colors?.error ?? t.statusError;
   final errorBg = tokens?.statusErrorBg ?? t.statusErrorBg;
   final disabledFg = tokens?.textDisabled ?? t.textDisabled;
   final disabledBg = tokens?.bgCanvas ?? t.bgCanvas;
   final neutralFg = tokens?.textPrimary ?? colors?.onSurface ?? t.textPrimary;
-  final secondaryBg = tokens?.bgElevated ?? t.bgElevated;
+  final secondaryBg = tokens?.bgControl ?? t.bgControl;
   final selectedBg = tokens?.accentSubtle ?? t.accentSubtle;
   final selectedFg = brand;
   final controlBorder = tokens?.borderDefault ?? t.borderDefault;
@@ -107,7 +110,7 @@ ButtonStyle desktopActionStyle(
         if (states.contains(WidgetState.hovered)) {
           return brandHover;
         }
-        return brand;
+        return fillBrand;
       }
       if (danger) {
         if (states.contains(WidgetState.pressed)) {
@@ -225,33 +228,64 @@ Color _resolveUiAccentForScheme(TerminalColorScheme scheme) {
 
 final Map<String, ThemeData> _desktopThemeCache = {};
 
-ThemeData buildDesktopTheme({TerminalColorScheme? scheme}) {
-  final active = scheme ?? defaultTerminalColorScheme;
-  return _desktopThemeCache[active.id] ??= _createDesktopTheme(active);
+/// 根据 Winc 主题定义（优先）或兼容 `TerminalColorScheme` 构建并缓存 `ThemeData`。
+ThemeData buildDesktopTheme({
+  WincThemeDefinition? wincTheme,
+  TerminalColorScheme? scheme,
+}) {
+  if (wincTheme != null) {
+    return _desktopThemeCache[wincTheme.cacheKey] ??=
+        _createDesktopThemeFromWinc(wincTheme);
+  }
+  if (scheme != null) {
+    final builtIn = findBuiltInWincTheme(scheme.id);
+    if (builtIn != null) {
+      return _desktopThemeCache[builtIn.cacheKey] ??=
+          _createDesktopThemeFromWinc(builtIn);
+    }
+    return _desktopThemeCache['scheme:${scheme.id}'] ??=
+        _createDesktopThemeFromScheme(scheme);
+  }
+  final fallback = defaultWincTheme(dark: false);
+  return _desktopThemeCache[fallback.cacheKey] ??=
+      _createDesktopThemeFromWinc(fallback);
 }
 
-ThemeData _createDesktopTheme(TerminalColorScheme active) {
+ThemeData _createDesktopThemeFromWinc(WincThemeDefinition theme) {
+  final tokens = AppDesignTokens.fromWinc(theme);
+  final terminalScheme = theme.toTerminalColorScheme();
+  return _assembleDesktopTheme(
+    tokens: tokens,
+    terminalScheme: terminalScheme,
+    selectionColor: theme.tokens.selection,
+  );
+}
+
+ThemeData _createDesktopThemeFromScheme(TerminalColorScheme active) {
   final isDark = active.isDark;
-  final brightness = isDark ? Brightness.dark : Brightness.light;
-  // 默认浅色方案对齐 Stitch 与 DESIGN.md 的清透纯白主工作区 + 冷白灰侧边栏层次。
-  final isDefaultLight = !isDark && active.id == defaultTerminalColorSchemeId;
-  final bg = isDefaultLight
-      ? const Color(0xFFFFFFFF)
-      : (active.background ?? DesktopTokens.background);
-  final fg = isDefaultLight
-      ? const Color(0xFF1F2328)
-      : (active.foreground ?? DesktopTokens.text);
-  final sidebarBg = isDefaultLight
-      ? const Color(0xFFF4F6F9)
-      : active.toolbarBackground;
+  final bg = active.background ?? DesktopTokens.background;
+  final fg = active.foreground ?? DesktopTokens.text;
   final tokens = AppDesignTokens.derive(
     isDark: isDark,
     baseBackground: bg,
     baseForeground: fg,
     accent: _resolveUiAccentForScheme(active),
-    sidebarBackground: sidebarBg,
+    sidebarBackground: active.toolbarBackground,
   );
-  final selectionColor = active.selection ?? tokens.accentSubtle;
+  return _assembleDesktopTheme(
+    tokens: tokens,
+    terminalScheme: active,
+    selectionColor: active.selection ?? tokens.accentSubtle,
+  );
+}
+
+ThemeData _assembleDesktopTheme({
+  required AppDesignTokens tokens,
+  required TerminalColorScheme terminalScheme,
+  required Color selectionColor,
+}) {
+  final isDark = tokens.isDark;
+  final brightness = isDark ? Brightness.dark : Brightness.light;
   final tooltipBg = isDark ? tokens.bgElevated : tokens.textPrimary;
   final tooltipFg = isDark ? tokens.textPrimary : tokens.bgPanel;
 
@@ -296,7 +330,7 @@ ThemeData _createDesktopTheme(TerminalColorScheme active) {
     fillColor: WidgetStateColor.resolveWith(
       (states) => states.contains(WidgetState.disabled)
           ? tokens.bgCanvas
-          : tokens.bgElevated,
+          : tokens.bgInput,
     ),
     isDense: true,
     contentPadding: const EdgeInsets.symmetric(
@@ -328,7 +362,7 @@ ThemeData _createDesktopTheme(TerminalColorScheme active) {
     useMaterial3: true,
     brightness: brightness,
     colorScheme: colorScheme,
-    extensions: [TerminalThemeExtension(active), tokens],
+    extensions: [TerminalThemeExtension(terminalScheme), tokens],
     fontFamily: 'MiSans',
     fontFamilyFallback: const ['Microsoft YaHei', 'Segoe UI'],
     visualDensity: VisualDensity.compact,
@@ -366,6 +400,20 @@ ThemeData _createDesktopTheme(TerminalColorScheme active) {
       labelLarge: TextStyle(
         fontSize: TraeWorkFontSizes.bodyMd,
         fontWeight: FontWeight.w500,
+        color: tokens.textPrimary,
+      ),
+      labelMedium: TextStyle(
+        fontSize: TraeWorkFontSizes.bodySm,
+        fontWeight: FontWeight.w500,
+        color: tokens.textSecondary,
+      ),
+      labelSmall: TextStyle(
+        fontSize: TraeWorkFontSizes.bodyXs,
+        color: tokens.textSecondary,
+      ),
+      headlineSmall: TextStyle(
+        fontSize: TraeWorkFontSizes.headingMd,
+        fontWeight: FontWeight.w600,
         color: tokens.textPrimary,
       ),
     ),
@@ -427,7 +475,7 @@ ThemeData _createDesktopTheme(TerminalColorScheme active) {
     ),
     cardTheme: CardThemeData(
       elevation: 0,
-      color: tokens.bgElevated,
+      color: tokens.bgControl,
       surfaceTintColor: Colors.transparent,
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
@@ -445,6 +493,7 @@ ThemeData _createDesktopTheme(TerminalColorScheme active) {
     ),
     menuTheme: MenuThemeData(
       style: MenuStyle(
+        padding: const WidgetStatePropertyAll(EdgeInsets.all(4)),
         backgroundColor: WidgetStatePropertyAll(tokens.bgElevated),
         surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
         side: WidgetStatePropertyAll(BorderSide(color: tokens.borderDefault)),
@@ -453,10 +502,67 @@ ThemeData _createDesktopTheme(TerminalColorScheme active) {
         ),
       ),
     ),
+    menuButtonTheme: MenuButtonThemeData(
+      style: ButtonStyle(
+        shape: const WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: AppRadius.mdBorder),
+        ),
+        side: const WidgetStatePropertyAll(BorderSide.none),
+        foregroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.disabled)
+              ? tokens.textDisabled
+              : tokens.textPrimary,
+        ),
+        iconColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.disabled)
+              ? tokens.textDisabled
+              : tokens.textSecondary,
+        ),
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.pressed)) return tokens.bgActive;
+          if (states.contains(WidgetState.hovered) ||
+              states.contains(WidgetState.focused)) {
+            return tokens.bgHover;
+          }
+          return Colors.transparent;
+        }),
+        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+      ),
+    ),
+    checkboxTheme: CheckboxThemeData(
+      fillColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) return tokens.bgCanvas;
+        if (states.contains(WidgetState.selected)) return tokens.accentFill;
+        return tokens.bgInput;
+      }),
+      checkColor: WidgetStatePropertyAll(tokens.accentFillFg),
+      side: WidgetStateBorderSide.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) {
+          return BorderSide(color: tokens.borderSubtle, width: 1.2);
+        }
+        if (states.contains(WidgetState.selected)) {
+          return BorderSide(color: tokens.accentFill, width: 1.2);
+        }
+        return BorderSide(color: tokens.borderStrong, width: 1.2);
+      }),
+      shape: const RoundedRectangleBorder(borderRadius: AppRadius.smBorder),
+    ),
+    radioTheme: RadioThemeData(
+      fillColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) return tokens.textDisabled;
+        if (states.contains(WidgetState.selected)) return tokens.accentFill;
+        return tokens.borderStrong;
+      }),
+    ),
+    listTileTheme: ListTileThemeData(
+      textColor: tokens.textPrimary,
+      iconColor: tokens.textSecondary,
+    ),
     popupMenuTheme: PopupMenuThemeData(
       color: tokens.bgElevated,
       surfaceTintColor: Colors.transparent,
       elevation: 4,
+      menuPadding: const EdgeInsets.all(4),
       textStyle: TextStyle(
         fontFamily: 'MiSans',
         fontSize: TraeWorkFontSizes.bodyMd,
@@ -477,10 +583,10 @@ ThemeData _createDesktopTheme(TerminalColorScheme active) {
         (states) => states.contains(WidgetState.disabled)
             ? Color.alphaBlend(tokens.bgActive, tokens.bgPanel)
             : states.contains(WidgetState.selected)
-            ? tokens.accentPrimary
+            ? tokens.accentFill
             : tokens.borderDefault,
       ),
-      thumbColor: WidgetStatePropertyAll(tokens.accentFg),
+      thumbColor: WidgetStatePropertyAll(tokens.accentFillFg),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(
       color: tokens.accentPrimary,

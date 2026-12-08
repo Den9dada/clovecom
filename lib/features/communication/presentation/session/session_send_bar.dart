@@ -14,6 +14,7 @@ import '../../../protocol_editor/protocol_editor.dart';
 import '../../application/communication_runtime.dart';
 import '../../application/communication_sessions.dart';
 import '../../application/session_send_controller.dart';
+import 'session_context_menu.dart';
 
 /// 调试模式会话发送栏（薄呈现视图，编排逻辑与发送历史收拢在 `SessionSendController`）。
 class SessionSendBar extends StatefulWidget {
@@ -365,9 +366,14 @@ class SessionSendBarState extends State<SessionSendBar> {
 
   static const _toolbarMenuButtonStyle = ButtonStyle(
     minimumSize: WidgetStatePropertyAll(Size(0, 30)),
-    padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12)),
+    padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10)),
     visualDensity: VisualDensity.compact,
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    shape: WidgetStatePropertyAll(
+      RoundedRectangleBorder(borderRadius: AppRadius.mdBorder),
+    ),
+    side: WidgetStatePropertyAll(BorderSide.none),
+    overlayColor: WidgetStatePropertyAll(Colors.transparent),
   );
 
   String _toolbarMenuTooltip() {
@@ -395,17 +401,16 @@ class SessionSendBarState extends State<SessionSendBar> {
       style: _toolbarMenuButtonStyle,
       menuChildren: [
         for (final mode in SessionSendMode.values)
-          CheckboxMenuButton(
-            style: _toolbarMenuButtonStyle,
-            closeOnActivate: true,
-            value: display.sendMode == mode,
-            onChanged: (_) {
+          sessionMenuCheck(
+            mode.label,
+            display.sendMode == mode,
+            () {
               if (display.sendMode != mode) {
                 _controller.setSendMode(mode);
                 widget.saveDisplay();
               }
             },
-            child: Text(mode.label),
+            closeOnActivate: true,
           ),
       ],
       child: Text('发送模式 (${display.sendMode.label})'),
@@ -420,18 +425,21 @@ class SessionSendBarState extends State<SessionSendBar> {
           const Divider(height: 6),
           if (taskActive)
             MenuItemButton(
+              requestFocusOnHover: false,
               style: _toolbarMenuButtonStyle,
               onPressed: () =>
                   unawaited(session.runtime.protocolTasks.cancel(session.id)),
               child: const Text('停止传输'),
             ),
           MenuItemButton(
+            requestFocusOnHover: false,
             style: _toolbarMenuButtonStyle,
             onPressed: _showTransferTaskDetails,
             child: const Text('查看传输详情'),
           ),
           if (!taskActive)
             MenuItemButton(
+              requestFocusOnHover: false,
               style: _toolbarMenuButtonStyle,
               onPressed: () =>
                   session.runtime.protocolTasks.clearFinished(session.id),
@@ -447,35 +455,36 @@ class SessionSendBarState extends State<SessionSendBar> {
       SubmenuButton(
         style: _toolbarMenuButtonStyle,
         menuChildren: [
-          CheckboxMenuButton(
-            style: _toolbarMenuButtonStyle,
-            closeOnActivate: true,
-            value: !display.sendHex,
-            onChanged: (_) {
+          sessionMenuCheck(
+            '文本',
+            !display.sendHex,
+            () {
               if (display.sendHex) {
                 _controller.toggleSendFormat();
                 widget.saveDisplay();
               }
             },
-            child: const Text('文本'),
-          ),
-          CheckboxMenuButton(
-            style: _toolbarMenuButtonStyle,
             closeOnActivate: true,
-            value: display.sendHex,
-            onChanged: (_) {
+          ),
+          sessionMenuCheck(
+            'HEX',
+            display.sendHex,
+            () {
               if (!display.sendHex) {
                 _controller.toggleSendFormat();
                 widget.saveDisplay();
               }
             },
-            child: const Text('HEX'),
+            closeOnActivate: true,
           ),
-          const Divider(height: 6),
-          MenuItemButton(
-            style: _toolbarMenuButtonStyle,
-            onPressed: display.sendHex ? _controller.formatHexDraft : null,
-            child: const Text('格式化 HEX'),
+          const ExcludeSemantics(child: Divider(height: 6)),
+          ExcludeSemantics(
+            child: MenuItemButton(
+              requestFocusOnHover: false,
+              style: _toolbarMenuButtonStyle,
+              onPressed: display.sendHex ? _controller.formatHexDraft : null,
+              child: const Text('格式化 HEX'),
+            ),
           ),
         ],
         child: Text('发送格式 (${display.sendHex ? 'HEX' : '文本'})'),
@@ -483,33 +492,29 @@ class SessionSendBarState extends State<SessionSendBar> {
       SubmenuButton(
         style: _toolbarMenuButtonStyle,
         menuChildren: [
-          CheckboxMenuButton(
-            style: _toolbarMenuButtonStyle,
+          sessionMenuCheck(
+            '无行尾',
+            !display.appendCR && !display.appendLF,
+            () => setLineEnding(cr: false, lf: false),
             closeOnActivate: true,
-            value: !display.appendCR && !display.appendLF,
-            onChanged: (_) => setLineEnding(cr: false, lf: false),
-            child: const Text('无行尾'),
           ),
-          CheckboxMenuButton(
-            style: _toolbarMenuButtonStyle,
+          sessionMenuCheck(
+            'CR (\\r)',
+            display.appendCR && !display.appendLF,
+            () => setLineEnding(cr: true, lf: false),
             closeOnActivate: true,
-            value: display.appendCR && !display.appendLF,
-            onChanged: (_) => setLineEnding(cr: true, lf: false),
-            child: const Text('CR (\\r)'),
           ),
-          CheckboxMenuButton(
-            style: _toolbarMenuButtonStyle,
+          sessionMenuCheck(
+            'LF (\\n)',
+            !display.appendCR && display.appendLF,
+            () => setLineEnding(cr: false, lf: true),
             closeOnActivate: true,
-            value: !display.appendCR && display.appendLF,
-            onChanged: (_) => setLineEnding(cr: false, lf: true),
-            child: const Text('LF (\\n)'),
           ),
-          CheckboxMenuButton(
-            style: _toolbarMenuButtonStyle,
+          sessionMenuCheck(
+            'CRLF (\\r\\n)',
+            display.appendCR && display.appendLF,
+            () => setLineEnding(cr: true, lf: true),
             closeOnActivate: true,
-            value: display.appendCR && display.appendLF,
-            onChanged: (_) => setLineEnding(cr: true, lf: true),
-            child: const Text('CRLF (\\r\\n)'),
           ),
         ],
         child: Text('行尾设置 ($_lineEndingLabel)'),
@@ -518,21 +523,21 @@ class SessionSendBarState extends State<SessionSendBar> {
         style: _toolbarMenuButtonStyle,
         menuChildren: [
           for (final cs in SessionSendChecksum.values)
-            CheckboxMenuButton(
-              style: _toolbarMenuButtonStyle,
-              closeOnActivate: true,
-              value: display.sendChecksum == cs,
-              onChanged: (_) {
+            sessionMenuCheck(
+              cs.label,
+              display.sendChecksum == cs,
+              () {
                 _controller.setChecksum(cs);
                 widget.saveDisplay();
               },
-              child: Text(cs.label),
+              closeOnActivate: true,
             ),
         ],
         child: Text('自动校验 (${display.sendChecksum.label})'),
       ),
       const Divider(height: 6),
       MenuItemButton(
+        requestFocusOnHover: false,
         style: _toolbarMenuButtonStyle,
         onPressed: () => unawaited(_openProtocolFrameBuilder()),
         child: const Text('协议构帧...'),
@@ -540,15 +545,21 @@ class SessionSendBarState extends State<SessionSendBar> {
       SubmenuButton(
         style: _toolbarMenuButtonStyle,
         menuChildren: [
-          MenuItemButton(
-            style: _toolbarMenuButtonStyle,
-            onPressed: (_canSend || _loop) ? _toggleLoop : null,
-            child: Text(_loop ? '停止循环发送' : '开始循环发送'),
+          ExcludeSemantics(
+            child: MenuItemButton(
+              requestFocusOnHover: false,
+              style: _toolbarMenuButtonStyle,
+              onPressed: (_canSend || _loop) ? _toggleLoop : null,
+              child: Text(_loop ? '停止循环发送' : '开始循环发送'),
+            ),
           ),
-          MenuItemButton(
-            style: _toolbarMenuButtonStyle,
-            onPressed: () => unawaited(_editLoopInterval()),
-            child: Text('循环间隔 · ${display.loopMs} ms'),
+          ExcludeSemantics(
+            child: MenuItemButton(
+              requestFocusOnHover: false,
+              style: _toolbarMenuButtonStyle,
+              onPressed: () => unawaited(_editLoopInterval()),
+              child: Text('循环间隔 · ${display.loopMs} ms'),
+            ),
           ),
         ],
         child: Text(_loop ? '循环发送 (运行中)' : '循环发送'),
@@ -557,29 +568,35 @@ class SessionSendBarState extends State<SessionSendBar> {
         style: _toolbarMenuButtonStyle,
         menuChildren: history.isEmpty
             ? [
-                const MenuItemButton(
-                  style: _toolbarMenuButtonStyle,
-                  onPressed: null,
-                  child: Text('暂无发送历史'),
+                const ExcludeSemantics(
+                  child: MenuItemButton(
+                    requestFocusOnHover: false,
+                    style: _toolbarMenuButtonStyle,
+                    onPressed: null,
+                    child: Text('暂无发送历史'),
+                  ),
                 ),
               ]
             : [
                 for (final item in history.take(15))
-                  MenuItemButton(
-                    style: _toolbarMenuButtonStyle,
-                    onPressed: () {
-                      _controller.applyHistory(item);
-                      widget.saveDisplay();
-                    },
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 260),
-                      child: Text(
-                        '${item.hex ? "[HEX] " : ""}${item.draft}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontFamily: DesktopTokens.monoFamily,
-                          fontSize: TraeWorkFontSizes.bodySm,
+                  ExcludeSemantics(
+                    child: MenuItemButton(
+                      requestFocusOnHover: false,
+                      style: _toolbarMenuButtonStyle,
+                      onPressed: () {
+                        _controller.applyHistory(item);
+                        widget.saveDisplay();
+                      },
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 260),
+                        child: Text(
+                          '${item.hex ? "[HEX] " : ""}${item.draft}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontFamily: DesktopTokens.monoFamily,
+                            fontSize: TraeWorkFontSizes.bodySm,
+                          ),
                         ),
                       ),
                     ),
@@ -591,6 +608,7 @@ class SessionSendBarState extends State<SessionSendBar> {
       ),
       const Divider(height: 6),
       MenuItemButton(
+        requestFocusOnHover: false,
         style: _toolbarMenuButtonStyle,
         onPressed: _draft.text.isEmpty ? null : _controller.clearDraft,
         child: const Text('清空输入'),
@@ -1155,7 +1173,10 @@ class SessionSendBarState extends State<SessionSendBar> {
                 children: [
                   MenuAnchor(
                     controller: _toolsMenu,
-                    menuChildren: _buildToolbarMenuChildren(),
+                    menuChildren: [
+                      for (final item in _buildToolbarMenuChildren())
+                        ExcludeSemantics(child: item),
+                    ],
                     child: SizedBox(
                       width: AppControlHeight.md,
                       height: AppControlHeight.md,

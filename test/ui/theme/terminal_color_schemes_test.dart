@@ -46,56 +46,65 @@ void main() {
     expect(resolvedIds, hasLength(8));
   });
 
-  test('AppThemeController 默认使用浅色默认主题，支持明暗模式、主题预设、系统跟随与持久化', () async {
+  test('AppThemeController 默认使用 Winc 晴昼/夜航，支持三键解耦与版本迁移持久化', () async {
     final dir = await Directory.systemTemp.createTemp('app_theme_test_');
     addTearDown(() => dir.delete(recursive: true));
     final file = File('${dir.path}/theme.json');
+    final themesDir = Directory('${dir.path}/themes');
     final controller = AppThemeController(
       file: file,
+      themesDirectory: themesDir,
       initialPlatformBrightness: Brightness.light,
     );
     expect(controller.mode, ThemeMode.light);
-    expect(controller.preset, AppThemePreset.oneHalf);
-    expect(controller.scheme.id, 'one-half-light');
+    expect(controller.lightTheme.id, 'winc-day');
+    expect(controller.darkTheme.id, 'winc-night');
+    expect(controller.activeTheme.id, 'winc-day');
+    expect(controller.scheme.id, 'winc-day');
 
     var notified = 0;
     controller.addListener(() => notified++);
 
     controller.setMode(ThemeMode.dark);
-    expect(controller.scheme.id, 'one-half-dark');
+    expect(controller.activeTheme.id, 'winc-night');
     expect(notified, 1);
 
-    controller.setPreset(AppThemePreset.gruvbox);
-    expect(controller.scheme.id, 'gruvbox-dark');
-    expect(notified, 2);
+    controller.setDarkTheme('ember');
+    controller.setLightTheme('winc-paper');
+    expect(controller.activeTheme.id, 'ember');
+    expect(notified, 3);
 
     controller.setMode(ThemeMode.system);
-    expect(controller.scheme.id, 'gruvbox-light');
+    expect(controller.activeTheme.id, 'winc-paper');
     controller.updatePlatformBrightness(Brightness.dark);
-    expect(controller.scheme.id, 'gruvbox-dark');
+    expect(controller.activeTheme.id, 'ember');
 
     await controller.flush();
     controller.dispose();
 
-    // 重新载入后恢复 mode 与 preset
+    // 重新载入后恢复 theme、lightTheme 与 darkTheme
     final reloaded = AppThemeController(
       file: file,
+      themesDirectory: themesDir,
       initialPlatformBrightness: Brightness.light,
     );
     await reloaded.load();
     expect(reloaded.mode, ThemeMode.system);
-    expect(reloaded.preset, AppThemePreset.gruvbox);
-    expect(reloaded.scheme.id, 'gruvbox-light');
+    expect(reloaded.lightTheme.id, 'winc-paper');
+    expect(reloaded.darkTheme.id, 'ember');
+    expect(reloaded.activeTheme.id, 'winc-paper');
     reloaded.dispose();
 
-    // 向后兼容旧版仅存 scheme 的配置文件
+    // 向后兼容旧版 version: 1 配置文件，自动迁移到 Winc 架构
     final legacyFile = File('${dir.path}/legacy_theme.json');
     await legacyFile.writeAsString('{"version":1,"scheme":"github-dark"}');
-    final legacy = AppThemeController(file: legacyFile);
+    final legacy = AppThemeController(
+      file: legacyFile,
+      themesDirectory: themesDir,
+    );
     await legacy.load();
     expect(legacy.mode, ThemeMode.dark);
-    expect(legacy.preset, AppThemePreset.github);
-    expect(legacy.scheme.id, 'github-dark');
+    expect(legacy.activeTheme.id, 'winc-night');
     legacy.dispose();
   });
 

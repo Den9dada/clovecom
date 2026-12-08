@@ -10,6 +10,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'winc_themes.dart';
+
 /// 统一圆角尺度体系。
 abstract final class AppRadius {
   /// 徽章、小标签。
@@ -59,13 +61,14 @@ abstract final class AppControlHeight {
   static const double bar = 36;
 }
 
-/// 独立于主 UI 强调色的代码语法高亮令牌（用于 Lua 协议编辑区等）。
+/// 代码语法高亮令牌（用于 Lua 协议编辑区等，直接映射 Winc `syntax[10]` 与编辑区令牌）。
 @immutable
 class CodeSyntaxTokens {
   const CodeSyntaxTokens({
     required this.background,
     required this.gutterBackground,
     required this.lineNumber,
+    required this.focusedLineNumber,
     required this.plain,
     required this.keyword,
     required this.string,
@@ -74,12 +77,20 @@ class CodeSyntaxTokens {
     required this.function,
     required this.operator,
     required this.type,
+    required this.builtIn,
+    required this.decorator,
+    required this.property,
+    required this.literal,
+    required this.selection,
+    required this.cursor,
     required this.highlightLine,
+    required this.searchMatch,
   });
 
   final Color background;
   final Color gutterBackground;
   final Color lineNumber;
+  final Color focusedLineNumber;
   final Color plain;
   final Color keyword;
   final Color string;
@@ -88,36 +99,86 @@ class CodeSyntaxTokens {
   final Color function;
   final Color operator;
   final Color type;
+  final Color builtIn;
+  final Color decorator;
+  final Color property;
+  final Color literal;
+  final Color selection;
+  final Color cursor;
   final Color highlightLine;
+  final Color searchMatch;
+
+  /// 由 Winc 主题令牌与派生调色板构造完整代码语法高亮令牌。
+  factory CodeSyntaxTokens.fromWinc(
+    WincThemeTokens tokens,
+    WincThemePalette palette,
+  ) => CodeSyntaxTokens(
+    background: tokens.card,
+    gutterBackground: tokens.frame,
+    lineNumber: tokens.gutterNormal,
+    focusedLineNumber: tokens.gutterCurrent,
+    plain: tokens.syntax[0],
+    keyword: tokens.syntax[1],
+    type: tokens.syntax[2],
+    builtIn: tokens.syntax[2],
+    string: tokens.syntax[3],
+    number: tokens.syntax[4],
+    literal: tokens.syntax[4],
+    comment: tokens.syntax[5],
+    function: tokens.syntax[6],
+    decorator: tokens.syntax[7],
+    property: tokens.syntax[8],
+    operator: tokens.syntax[9],
+    selection: palette.selection,
+    cursor: palette.caret,
+    highlightLine: palette.currentLine,
+    searchMatch: palette.searchMatch,
+  );
 
   static const CodeSyntaxTokens light = CodeSyntaxTokens(
-    background: Color(0xFFFFFFFF),
-    gutterBackground: Color(0xFFF8F9FA),
-    lineNumber: Color(0xFF8B949E),
-    plain: Color(0xFF1F2328),
-    keyword: Color(0xFFCF222E),
-    string: Color(0xFF0A3069),
-    number: Color(0xFF0550AE),
-    comment: Color(0xFF6E7781),
-    function: Color(0xFF8250DF),
-    operator: Color(0xFF57606A),
-    type: Color(0xFF953800),
-    highlightLine: Color(0x0D0969DA),
+    background: Color(0xFFFBFBFC),
+    gutterBackground: Color(0xFFE9EBEF),
+    lineNumber: Color(0xFFA4AAB5),
+    focusedLineNumber: Color(0xFF5A606B),
+    plain: Color(0xFF24272E),
+    keyword: Color(0xFFA43E3A),
+    type: Color(0xFF156686),
+    builtIn: Color(0xFF156686),
+    string: Color(0xFF1D691A),
+    number: Color(0xFF58309D),
+    literal: Color(0xFF58309D),
+    comment: Color(0xFF6B717D),
+    function: Color(0xFF0A59CA),
+    decorator: Color(0xFF574504),
+    property: Color(0xFF7E2166),
+    operator: Color(0xFF0A59CA),
+    selection: Color(0xFFC9DCFA),
+    cursor: Color(0xFF000000),
+    highlightLine: Color(0x06000000),
+    searchMatch: Color(0x3D16805F),
   );
 
   static const CodeSyntaxTokens dark = CodeSyntaxTokens(
-    background: Color(0xFF1B1F26),
-    gutterBackground: Color(0xFF16191F),
-    lineNumber: Color(0xFF6E7681),
-    plain: Color(0xFFE6EDF3),
-    keyword: Color(0xFFFF7B72),
-    string: Color(0xFFA5D6FF),
-    number: Color(0xFF79C0FF),
-    comment: Color(0xFF8B949E),
-    function: Color(0xFFD2A8FF),
-    operator: Color(0xFF9DA7B3),
-    type: Color(0xFFFFA657),
-    highlightLine: Color(0x1458A6FF),
+    background: Color(0xFF1B1E24),
+    gutterBackground: Color(0xFF15171C),
+    lineNumber: Color(0xFF4E5562),
+    focusedLineNumber: Color(0xFFA9B0BC),
+    plain: Color(0xFFD4D8DF),
+    keyword: Color(0xFFD7915C),
+    type: Color(0xFF6DDAD6),
+    builtIn: Color(0xFF6DDAD6),
+    string: Color(0xFF75B18B),
+    number: Color(0xFFC28EC4),
+    literal: Color(0xFFC28EC4),
+    comment: Color(0xFF7F8796),
+    function: Color(0xFF6FB7F0),
+    decorator: Color(0xFFE4CF7A),
+    property: Color(0xFFF9AEB9),
+    operator: Color(0xFF78AEF2),
+    selection: Color(0xFF2C4468),
+    cursor: Color(0xFFE5E8EC),
+    highlightLine: Color(0x08FFFFFF),
+    searchMatch: Color(0x575FBFA0),
   );
 }
 
@@ -130,6 +191,8 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     required this.bgSidebar,
     required this.bgPanel,
     required this.bgElevated,
+    Color? bgControl,
+    Color? bgInput,
     required this.bgHover,
     required this.bgActive,
     required this.borderSubtle,
@@ -145,6 +208,10 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     required this.accentSubtle,
     required this.accentBorder,
     required this.accentFg,
+    Color? accentFill,
+    Color? accentFillHover,
+    Color? accentFillPressed,
+    Color? accentFillFg,
     required this.statusSuccess,
     required this.statusSuccessBg,
     required this.statusWarning,
@@ -156,7 +223,12 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     required this.shadowColor,
     required this.dataPalette,
     required this.code,
-  });
+  }) : bgControl = bgControl ?? bgElevated,
+       bgInput = bgInput ?? bgElevated,
+       accentFill = accentFill ?? accentPrimary,
+       accentFillHover = accentFillHover ?? accentHover,
+       accentFillPressed = accentFillPressed ?? accentPressed,
+       accentFillFg = accentFillFg ?? accentFg;
 
   final bool isDark;
 
@@ -165,6 +237,12 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
   final Color bgSidebar;
   final Color bgPanel;
   final Color bgElevated;
+
+  /// 内嵌控件底色（次要按钮、下拉按钮、分组卡片），与当前主题面板自然融合。
+  final Color bgControl;
+
+  /// 输入框与输入型下拉框底色，与当前主题面板保持柔和同色系层次（不生硬泛白）。
+  final Color bgInput;
   final Color bgHover;
   final Color bgActive;
 
@@ -186,6 +264,12 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
   final Color accentSubtle;
   final Color accentBorder;
   final Color accentFg;
+
+  // --- Winc 实心主按钮 / 开关填充色（与细线/图标 accentPrimary 区分） ---
+  final Color accentFill;
+  final Color accentFillHover;
+  final Color accentFillPressed;
+  final Color accentFillFg;
 
   // --- 独立语义状态色（与主题强调色解耦） ---
   final Color statusSuccess;
@@ -249,6 +333,12 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     final bgElevated = isDark
         ? Color.lerp(bgPanel, Colors.white, 0.055)!
         : Color.lerp(bgPanel, Colors.white, 0.65)!;
+    final bgControl = isDark
+        ? Color.lerp(bgPanel, Colors.white, 0.035)!
+        : Color.lerp(bgPanel, bgCanvas, 0.25)!;
+    final bgInput = isDark
+        ? Color.lerp(bgPanel, Colors.black, 0.14)!
+        : Color.lerp(bgPanel, bgCanvas, 0.45)!;
     // 悬停与按下态使用基于前景色的半透明中性叠加层：
     // 1) 在 bgSidebar / bgPanel / bgElevated / bgCanvas 任意底色上均能自然呈现清晰层次；
     // 2) 与同色相零透明过渡时 RGB 不变，彻底避免向 Colors.transparent (0x00000000) 插值发黑。
@@ -324,6 +414,8 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
       bgSidebar: bgSidebar,
       bgPanel: bgPanel,
       bgElevated: bgElevated,
+      bgControl: bgControl,
+      bgInput: bgInput,
       bgHover: bgHover,
       bgActive: bgActive,
       borderSubtle: borderSubtle,
@@ -355,22 +447,143 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     );
   }
 
-  /// 默认浅色回退令牌（对齐 `DESIGN.md` 基准色板）。
-  static final AppDesignTokens fallbackLight = AppDesignTokens.derive(
-    isDark: false,
-    baseBackground: const Color(0xFFFFFFFF),
-    baseForeground: const Color(0xFF1F2328),
-    accent: const Color(0xFF3B5BDB),
-    sidebarBackground: const Color(0xFFF8F9FA),
+  /// 直接由 Winc 主题定义构建完整语义令牌（全量沿用 Winc 配色，跳过 `_calibrateAccent`）。
+  factory AppDesignTokens.fromWinc(WincThemeDefinition theme) {
+    final t = theme.tokens;
+    final palette = theme.buildPalette();
+    final isDark = t.dark;
+    final ink = isDark ? const Color(0xFFFFFFFF) : const Color(0xFF000000);
+
+    final bgCanvas = t.frame;
+    final bgPanel = t.card;
+    // 保留 CloveCOM 桌面侧栏层次感：介于 frame 与 card 之间。
+    final bgSidebar = Color.lerp(t.frame, t.card, 0.45)!;
+    final bgElevated = t.popup;
+    // 内嵌控件底色与输入框底色全部由当前主题的 card / frame 同色系派生，
+    // 避免浅色主题下使用纯白 popup 造成控件突兀发白、深色主题下输入框过亮。
+    final bgControl = isDark
+        ? palette.groupBg
+        : Color.lerp(t.card, t.frame, 0.22)!;
+    final frameIsDarker =
+        t.frame.computeLuminance() < t.card.computeLuminance();
+    final bgInput = isDark
+        ? (frameIsDarker
+              ? Color.lerp(t.card, t.frame, 0.45)!
+              : Color.lerp(t.card, const Color(0xFF000000), 0.14)!)
+        : Color.lerp(t.card, t.frame, 0.36)!;
+
+    // 悬停与按下态使用基于前景/ink 的半透明中性叠加层，避免向 Colors.transparent 插值发黑。
+    final bgHover = ink.withValues(alpha: isDark ? 0.08 : 0.06);
+    final bgActive = ink.withValues(alpha: isDark ? 0.14 : 0.11);
+
+    // 强化各明暗主题下的分割线与控件边界可见度（在极暗/极浅主题下仍清晰可辨）。
+    final borderSubtle = Color.lerp(t.card, ink, isDark ? 0.12 : 0.11)!;
+    final borderDefault = Color.lerp(t.card, ink, isDark ? 0.24 : 0.22)!;
+    final borderStrong = Color.lerp(t.card, ink, isDark ? 0.42 : 0.38)!;
+
+    final textPrimary = t.text;
+    final textSecondary = t.textMuted;
+    // 确保占位符/次要提示文字在输入框底色上具备清晰可读性（至少 ~3.2:1）。
+    final textMuted = _ensureReadableMuted(
+      t.textDim,
+      fallback: t.textMuted,
+      background: bgInput,
+    );
+    final textDisabled = t.text.withValues(alpha: isDark ? 0.44 : 0.40);
+
+    // 全量沿用 Winc 原生 OKLCH/WCAG 校准色值，跳过 _calibrateAccent。
+    final accentPrimary = t.accent;
+    final accentHover = isDark
+        ? Color.lerp(accentPrimary, Colors.white, 0.12)!
+        : Color.lerp(accentPrimary, Colors.black, 0.10)!;
+    final accentPressed = isDark
+        ? Color.lerp(accentPrimary, Colors.black, 0.14)!
+        : Color.lerp(accentPrimary, Colors.black, 0.20)!;
+    final accentSubtle = accentPrimary.withValues(alpha: isDark ? 0.15 : 0.12);
+    final accentBorder = accentPrimary.withValues(alpha: isDark ? 0.42 : 0.35);
+    final accentFg = _bestContrastForeground(accentPrimary);
+
+    final accentFill = t.accentFill;
+    final accentFillHover = isDark
+        ? Color.lerp(accentFill, Colors.white, 0.12)!
+        : Color.lerp(accentFill, Colors.black, 0.10)!;
+    final accentFillPressed = isDark
+        ? Color.lerp(accentFill, Colors.black, 0.16)!
+        : Color.lerp(accentFill, Colors.black, 0.20)!;
+    final accentFillFg = _bestContrastForeground(accentFill);
+
+    // 业务状态色全部直接沿用 Winc 主题令牌。
+    final statusBgAlpha = isDark ? 0.16 : 0.12;
+    final statusSuccess = t.gitAdded;
+    final statusSuccessBg = statusSuccess.withValues(alpha: statusBgAlpha);
+    final statusWarning = t.warning;
+    final statusWarningBg = statusWarning.withValues(alpha: statusBgAlpha);
+    final statusError = t.error;
+    final statusErrorBg = statusError.withValues(alpha: statusBgAlpha);
+    final statusInfo = t.accent;
+    final statusInfoBg = statusInfo.withValues(alpha: statusBgAlpha);
+
+    // 数据可视化色板从 Winc 主题令牌直接派生 8 槽位。
+    final dataPalette = List<Color>.unmodifiable([
+      t.accent,
+      t.gitAdded,
+      t.warning,
+      t.syntax[4], // number
+      t.syntax[2], // type
+      t.syntax[8], // property
+      t.syntax[6], // function
+      t.error,
+    ]);
+
+    return AppDesignTokens(
+      isDark: isDark,
+      bgCanvas: bgCanvas,
+      bgSidebar: bgSidebar,
+      bgPanel: bgPanel,
+      bgElevated: bgElevated,
+      bgControl: bgControl,
+      bgInput: bgInput,
+      bgHover: bgHover,
+      bgActive: bgActive,
+      borderSubtle: borderSubtle,
+      borderDefault: borderDefault,
+      borderStrong: borderStrong,
+      textPrimary: textPrimary,
+      textSecondary: textSecondary,
+      textMuted: textMuted,
+      textDisabled: textDisabled,
+      accentPrimary: accentPrimary,
+      accentHover: accentHover,
+      accentPressed: accentPressed,
+      accentSubtle: accentSubtle,
+      accentBorder: accentBorder,
+      accentFg: accentFg,
+      accentFill: accentFill,
+      accentFillHover: accentFillHover,
+      accentFillPressed: accentFillPressed,
+      accentFillFg: accentFillFg,
+      statusSuccess: statusSuccess,
+      statusSuccessBg: statusSuccessBg,
+      statusWarning: statusWarning,
+      statusWarningBg: statusWarningBg,
+      statusError: statusError,
+      statusErrorBg: statusErrorBg,
+      statusInfo: statusInfo,
+      statusInfoBg: statusInfoBg,
+      shadowColor: palette.shadow,
+      dataPalette: dataPalette,
+      code: CodeSyntaxTokens.fromWinc(t, palette),
+    );
+  }
+
+  /// 默认浅色回退令牌（对齐 Winc 晴昼 `winc-day`）。
+  static final AppDesignTokens fallbackLight = AppDesignTokens.fromWinc(
+    defaultWincTheme(dark: false),
   );
 
-  /// 默认深色回退令牌（对齐 `DESIGN.md` 深色基准色板）。
-  static final AppDesignTokens fallbackDark = AppDesignTokens.derive(
-    isDark: true,
-    baseBackground: const Color(0xFF1E2228),
-    baseForeground: const Color(0xFFE6EDF3),
-    accent: const Color(0xFF748FFC),
-    sidebarBackground: const Color(0xFF181B20),
+  /// 默认深色回退令牌（对齐 Winc 夜航 `winc-night`）。
+  static final AppDesignTokens fallbackDark = AppDesignTokens.fromWinc(
+    defaultWincTheme(dark: true),
   );
 
   /// 校准主强调色的饱和度与明度，保证浅色耐看、深色不刺眼。
@@ -404,6 +617,20 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     return (lighter + 0.05) / (darker + 0.05);
   }
 
+  /// 若主题自带的 `textDim` 在输入底色上对比度偏低，则向 `textMuted` 平滑靠拢以保障可读性。
+  static Color _ensureReadableMuted(
+    Color candidate, {
+    required Color fallback,
+    required Color background,
+  }) {
+    if (_contrastRatio(candidate, background) >= 3.2) return candidate;
+    for (final step in const [0.35, 0.65, 1.0]) {
+      final mixed = Color.lerp(candidate, fallback, step)!;
+      if (_contrastRatio(mixed, background) >= 3.2) return mixed;
+    }
+    return fallback;
+  }
+
   @override
   AppDesignTokens copyWith({
     bool? isDark,
@@ -411,6 +638,8 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     Color? bgSidebar,
     Color? bgPanel,
     Color? bgElevated,
+    Color? bgControl,
+    Color? bgInput,
     Color? bgHover,
     Color? bgActive,
     Color? borderSubtle,
@@ -426,6 +655,10 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     Color? accentSubtle,
     Color? accentBorder,
     Color? accentFg,
+    Color? accentFill,
+    Color? accentFillHover,
+    Color? accentFillPressed,
+    Color? accentFillFg,
     Color? statusSuccess,
     Color? statusSuccessBg,
     Color? statusWarning,
@@ -443,6 +676,8 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     bgSidebar: bgSidebar ?? this.bgSidebar,
     bgPanel: bgPanel ?? this.bgPanel,
     bgElevated: bgElevated ?? this.bgElevated,
+    bgControl: bgControl ?? this.bgControl,
+    bgInput: bgInput ?? this.bgInput,
     bgHover: bgHover ?? this.bgHover,
     bgActive: bgActive ?? this.bgActive,
     borderSubtle: borderSubtle ?? this.borderSubtle,
@@ -458,6 +693,10 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     accentSubtle: accentSubtle ?? this.accentSubtle,
     accentBorder: accentBorder ?? this.accentBorder,
     accentFg: accentFg ?? this.accentFg,
+    accentFill: accentFill ?? this.accentFill,
+    accentFillHover: accentFillHover ?? this.accentFillHover,
+    accentFillPressed: accentFillPressed ?? this.accentFillPressed,
+    accentFillFg: accentFillFg ?? this.accentFillFg,
     statusSuccess: statusSuccess ?? this.statusSuccess,
     statusSuccessBg: statusSuccessBg ?? this.statusSuccessBg,
     statusWarning: statusWarning ?? this.statusWarning,

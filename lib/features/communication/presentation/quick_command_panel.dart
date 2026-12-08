@@ -496,22 +496,26 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
         if (!isMulti) ...[
           MenuItemButton(
             key: const ValueKey('quick-cmd-menu-send'),
+            requestFocusOnHover: false,
             onPressed: () => unawaited(_sendCommand(targetCmd)),
             child: const Text('发送'),
           ),
           MenuItemButton(
             key: const ValueKey('quick-cmd-menu-edit'),
+            requestFocusOnHover: false,
             onPressed: () => openEditor(index: targetIdx, initial: targetCmd),
             child: const Text('编辑'),
           ),
         ],
         MenuItemButton(
           key: const ValueKey('quick-cmd-menu-duplicate'),
+          requestFocusOnHover: false,
           onPressed: () => _duplicateCommands(batchTargets),
           child: Text(isMulti ? '复制 (${batchTargets.length}项)' : '复制'),
         ),
         MenuItemButton(
           key: const ValueKey('quick-cmd-menu-delete'),
+          requestFocusOnHover: false,
           onPressed: () => _deleteCommands(batchTargets),
           child: Text(isMulti ? '删除 (${batchTargets.length}项)' : '删除'),
         ),
@@ -520,26 +524,36 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
       SubmenuButton(
         key: const ValueKey('quick-cmd-menu-new'),
         menuChildren: [
-          MenuItemButton(
-            key: const ValueKey('quick-cmd-menu-new-text'),
-            onPressed: () => openEditor(initialKind: QuickCommandKind.text),
-            child: const Text('字符串值...'),
+          ExcludeSemantics(
+            child: MenuItemButton(
+              key: const ValueKey('quick-cmd-menu-new-text'),
+              requestFocusOnHover: false,
+              onPressed: () => openEditor(initialKind: QuickCommandKind.text),
+              child: const Text('字符串值...'),
+            ),
           ),
-          MenuItemButton(
-            key: const ValueKey('quick-cmd-menu-new-hex'),
-            onPressed: () => openEditor(initialKind: QuickCommandKind.hex),
-            child: const Text('十六进制值...'),
+          ExcludeSemantics(
+            child: MenuItemButton(
+              key: const ValueKey('quick-cmd-menu-new-hex'),
+              requestFocusOnHover: false,
+              onPressed: () => openEditor(initialKind: QuickCommandKind.hex),
+              child: const Text('十六进制值...'),
+            ),
           ),
-          MenuItemButton(
-            key: const ValueKey('quick-cmd-menu-new-file'),
-            onPressed: () => openEditor(initialKind: QuickCommandKind.file),
-            child: const Text('文件数据源...'),
+          ExcludeSemantics(
+            child: MenuItemButton(
+              key: const ValueKey('quick-cmd-menu-new-file'),
+              requestFocusOnHover: false,
+              onPressed: () => openEditor(initialKind: QuickCommandKind.file),
+              child: const Text('文件数据源...'),
+            ),
           ),
         ],
         child: const Text('新建(N)'),
       ),
       MenuItemButton(
         key: const ValueKey('quick-cmd-menu-find'),
+        requestFocusOnHover: false,
         trailingIcon: Text(
           'Ctrl+F',
           style: Theme.of(context).textTheme.bodySmall
@@ -550,6 +564,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
       ),
       MenuItemButton(
         key: const ValueKey('quick-cmd-menu-clear'),
+        requestFocusOnHover: false,
         onPressed: hasItems ? () => unawaited(_confirmClear()) : null,
         child: const Text('清空(E)'),
       ),
@@ -557,26 +572,35 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
       SubmenuButton(
         key: const ValueKey('quick-cmd-menu-sort'),
         menuChildren: [
-          MenuItemButton(
-            key: const ValueKey('quick-cmd-menu-sort-asc'),
-            onPressed: hasItems
-                ? () => _sortCommands(QuickCommandSortMode.nameAsc)
-                : null,
-            child: const Text('按名称升序'),
+          ExcludeSemantics(
+            child: MenuItemButton(
+              key: const ValueKey('quick-cmd-menu-sort-asc'),
+              requestFocusOnHover: false,
+              onPressed: hasItems
+                  ? () => _sortCommands(QuickCommandSortMode.nameAsc)
+                  : null,
+              child: const Text('按名称升序'),
+            ),
           ),
-          MenuItemButton(
-            key: const ValueKey('quick-cmd-menu-sort-desc'),
-            onPressed: hasItems
-                ? () => _sortCommands(QuickCommandSortMode.nameDesc)
-                : null,
-            child: const Text('按名称降序'),
+          ExcludeSemantics(
+            child: MenuItemButton(
+              key: const ValueKey('quick-cmd-menu-sort-desc'),
+              requestFocusOnHover: false,
+              onPressed: hasItems
+                  ? () => _sortCommands(QuickCommandSortMode.nameDesc)
+                  : null,
+              child: const Text('按名称降序'),
+            ),
           ),
-          MenuItemButton(
-            key: const ValueKey('quick-cmd-menu-sort-kind'),
-            onPressed: hasItems
-                ? () => _sortCommands(QuickCommandSortMode.kind)
-                : null,
-            child: const Text('按类型排序'),
+          ExcludeSemantics(
+            child: MenuItemButton(
+              key: const ValueKey('quick-cmd-menu-sort-kind'),
+              requestFocusOnHover: false,
+              onPressed: hasItems
+                  ? () => _sortCommands(QuickCommandSortMode.kind)
+                  : null,
+              child: const Text('按类型排序'),
+            ),
           ),
         ],
         child: const Text('排序(T)'),
@@ -584,16 +608,19 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
       const Divider(height: 1),
       MenuItemButton(
         key: const ValueKey('quick-cmd-menu-save'),
+        requestFocusOnHover: false,
         onPressed: () => unawaited(_saveNow()),
         child: const Text('保存(S)'),
       ),
       MenuItemButton(
         key: const ValueKey('quick-cmd-menu-import'),
+        requestFocusOnHover: false,
         onPressed: () => unawaited(_importCommands()),
         child: const Text('导入(I)...'),
       ),
       MenuItemButton(
         key: const ValueKey('quick-cmd-menu-export'),
+        requestFocusOnHover: false,
         onPressed: () => unawaited(_exportCommands()),
         child: const Text('导出(E)...'),
       ),
@@ -1505,6 +1532,8 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                   ),
                                   value: _runner.loopMode,
                                   isDense: true,
+                                  dropdownColor: context.tokens.bgElevated,
+                                  borderRadius: AppRadius.lgBorder,
                                   style: theme.textTheme.labelSmall?.copyWith(
                                     color: colors.onSurface,
                                   ),
@@ -1806,7 +1835,10 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
               height: 1,
               child: MenuAnchor(
                 controller: _menuController,
-                menuChildren: _buildMenuChildren(),
+                menuChildren: [
+                  for (final item in _buildMenuChildren())
+                    ExcludeSemantics(child: item),
+                ],
                 child: const SizedBox.expand(),
               ),
             ),

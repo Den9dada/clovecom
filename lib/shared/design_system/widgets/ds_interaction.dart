@@ -67,7 +67,7 @@ class _DsInteractionState extends State<DsInteraction> {
     final foreground = !enabled
         ? tokens.textDisabled
         : brand
-        ? tokens.accentFg
+        ? tokens.accentFillFg
         : danger
         ? tokens.statusError
         : (widget.selected && !widget.selectionBorderOnly)
@@ -76,21 +76,21 @@ class _DsInteractionState extends State<DsInteraction> {
         ? tokens.accentPrimary
         : tokens.textPrimary;
     final base = brand
-        ? (widget.selected ? tokens.accentPressed : tokens.accentPrimary)
+        ? (widget.selected ? tokens.accentFillPressed : tokens.accentFill)
         : widget.selected
         ? tokens.accentSubtle
         : danger
         ? tokens.statusErrorBg
         : secondary
-        ? tokens.bgElevated
+        ? tokens.bgControl
         : Colors.transparent;
     final background = !enabled
         ? (brand || secondary || danger ? tokens.bgCanvas : Colors.transparent)
         : brand
         ? (_pressed
-              ? tokens.accentPressed
+              ? tokens.accentFillPressed
               : _hover
-              ? tokens.accentHover
+              ? tokens.accentFillHover
               : base)
         : danger
         ? (_pressed

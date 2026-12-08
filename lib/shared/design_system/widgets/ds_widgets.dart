@@ -373,7 +373,7 @@ class _DsInputState extends State<DsInput> {
             width: AppControlHeight.md,
             height: AppControlHeight.md,
           ),
-          fillColor: widget.enabled ? tokens.bgElevated : tokens.bgCanvas,
+          fillColor: widget.enabled ? tokens.bgInput : tokens.bgCanvas,
         ),
         cursorColor: tokens.accentPrimary,
       ),
@@ -586,16 +586,38 @@ class DsSelect<T> extends StatelessWidget {
               PopupMenuItem<int>(
                 value: index,
                 enabled: items[index].enabled,
-                child: DefaultTextStyle.merge(
-                  style: TextStyle(
-                    color: items[index].value == value
-                        ? Theme.of(context).colorScheme.primary
-                        : null,
-                    fontWeight: items[index].value == value
-                        ? FontWeight.w600
-                        : FontWeight.w400,
-                  ),
-                  child: items[index].child,
+                height: 32,
+                padding: EdgeInsets.zero,
+                child: Builder(
+                  builder: (context) {
+                    final tokens = context.tokens;
+                    final selected = items[index].value == value;
+                    return ExcludeSemantics(
+                      child: Container(
+                        height: 30,
+                        margin: const EdgeInsets.symmetric(vertical: 1),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        alignment: Alignment.centerLeft,
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? tokens.accentSubtle
+                              : Colors.transparent,
+                          borderRadius: AppRadius.mdBorder,
+                        ),
+                        child: DefaultTextStyle.merge(
+                          style: TextStyle(
+                            color: selected
+                                ? tokens.accentPrimary
+                                : tokens.textPrimary,
+                            fontWeight: selected
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                          ),
+                          child: items[index].child,
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
         ],
@@ -660,7 +682,7 @@ class DsCard extends StatelessWidget {
     return Container(
       padding: padding,
       decoration: BoxDecoration(
-        color: background ?? tokens.bgElevated,
+        color: background ?? tokens.bgControl,
         borderRadius: AppRadius.lgBorder,
         border: border ? Border.all(color: tokens.borderSubtle) : null,
       ),

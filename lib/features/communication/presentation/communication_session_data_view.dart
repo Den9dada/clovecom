@@ -2221,14 +2221,40 @@ class _DataViewState extends State<CommunicationSessionDataView> {
           tooltip: '匹配模式',
           padding: EdgeInsets.zero,
           onSelected: _debug.setSearchKind,
-          itemBuilder: (_) => [
-            for (final k in SessionSearchKind.values)
-              CheckedPopupMenuItem(
-                value: k,
-                checked: _debug.searchKind == k,
-                child: Text(k.label),
-              ),
-          ],
+          itemBuilder: (context) {
+            final tokens = context.tokens;
+            return [
+              for (final k in SessionSearchKind.values)
+                PopupMenuItem<SessionSearchKind>(
+                  value: k,
+                  height: 32,
+                  padding: EdgeInsets.zero,
+                  child: Container(
+                    height: 30,
+                    margin: const EdgeInsets.symmetric(vertical: 1),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    alignment: Alignment.centerLeft,
+                    decoration: BoxDecoration(
+                      color: _debug.searchKind == k
+                          ? tokens.accentSubtle
+                          : Colors.transparent,
+                      borderRadius: AppRadius.mdBorder,
+                    ),
+                    child: Text(
+                      k.label,
+                      style: TextStyle(
+                        color: _debug.searchKind == k
+                            ? tokens.accentPrimary
+                            : tokens.textPrimary,
+                        fontWeight: _debug.searchKind == k
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                ),
+            ];
+          },
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
             child: Text(
@@ -2244,14 +2270,40 @@ class _DataViewState extends State<CommunicationSessionDataView> {
           tooltip: '方向筛选',
           padding: EdgeInsets.zero,
           onSelected: _debug.setSearchDirection,
-          itemBuilder: (_) => [
-            for (final d in SessionSearchDirection.values)
-              CheckedPopupMenuItem(
-                value: d,
-                checked: _debug.searchDirection == d,
-                child: Text(d.label),
-              ),
-          ],
+          itemBuilder: (context) {
+            final tokens = context.tokens;
+            return [
+              for (final d in SessionSearchDirection.values)
+                PopupMenuItem<SessionSearchDirection>(
+                  value: d,
+                  height: 32,
+                  padding: EdgeInsets.zero,
+                  child: Container(
+                    height: 30,
+                    margin: const EdgeInsets.symmetric(vertical: 1),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    alignment: Alignment.centerLeft,
+                    decoration: BoxDecoration(
+                      color: _debug.searchDirection == d
+                          ? tokens.accentSubtle
+                          : Colors.transparent,
+                      borderRadius: AppRadius.mdBorder,
+                    ),
+                    child: Text(
+                      d.label,
+                      style: TextStyle(
+                        color: _debug.searchDirection == d
+                            ? tokens.accentPrimary
+                            : tokens.textPrimary,
+                        fontWeight: _debug.searchDirection == d
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                ),
+            ];
+          },
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
             child: Text(

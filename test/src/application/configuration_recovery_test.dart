@@ -14,7 +14,6 @@ import 'package:clovecom/features/communication/application/quick_commands_store
 import 'package:clovecom/app/platform/app_update_preferences.dart';
 import 'package:clovecom/shared/platform/configuration_file.dart';
 import 'package:clovecom/shared/design_system/theme/app_theme_controller.dart';
-import 'package:clovecom/shared/design_system/theme/terminal_color_schemes.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/communication_store.dart';
@@ -268,19 +267,23 @@ void main() {
   test('主题、更新间隔和接口偏好只读取当前版本', () async {
     final themeFile = await file('theme.json')
         .writeAsString('{"version":1,"scheme":"github-dark"}');
-    final theme = AppThemeController(file: themeFile);
+    final theme = AppThemeController(
+      file: themeFile,
+      themesDirectory: Directory(directory.uri.resolve('themes').toFilePath()),
+    );
     addTearDown(theme.dispose);
     await theme.load();
-    expect(theme.scheme.id, 'github-dark');
-    theme.select(defaultTerminalColorScheme);
+    expect(theme.activeTheme.id, 'winc-night');
+    theme.setLightTheme('winc-paper');
     await theme.flush();
     expect(
       jsonDecode(await themeFile.readAsString()),
-      containsPair('version', 1),
+      containsPair('version', 2),
     );
-    const futureTheme = '{"version":2,"mode":"dark","preset":"github"}';
+    const futureTheme =
+        '{"version":3,"theme":"dark","lightTheme":"winc-day","darkTheme":"ink"}';
     await themeFile.writeAsString(futureTheme);
-    theme.select(resolveTerminalColorScheme('github-dark'));
+    theme.setDarkTheme('ink');
     await theme.flush();
     expect(await themeFile.readAsString(), futureTheme);
 
