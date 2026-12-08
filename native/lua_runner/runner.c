@@ -739,6 +739,7 @@ int wmain(int argc, wchar_t **argv) {
   if (argc > 2) {
     if (wcscmp(argv[2], L"--check-server") == 0) mode = "check_server";
     else if (wcscmp(argv[2], L"--check") == 0) mode = "check";
+    else if (wcscmp(argv[2], L"--run-general") == 0) mode = "run_general";
   }
   int result = run_sdk(file, mode);
   fclose(file);
@@ -753,6 +754,7 @@ int main(int argc, char **argv) {
   if (argc > 2) {
     if (strcmp(argv[2], "--check-server") == 0) mode = "check_server";
     else if (strcmp(argv[2], "--check") == 0) mode = "check";
+    else if (strcmp(argv[2], "--run-general") == 0) mode = "run_general";
   }
   int result = run_sdk(file, mode);
   fclose(file);

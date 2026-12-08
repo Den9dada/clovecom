@@ -27,11 +27,16 @@ class SendHistoryEntry {
 
 /// 会话发送或循环操作的结构化结果。
 class SessionSendOutcome {
-  const SessionSendOutcome.ok() : succeeded = true, errorMessage = null;
-  const SessionSendOutcome.failed(this.errorMessage) : succeeded = false;
+  const SessionSendOutcome.ok()
+    : succeeded = true,
+      errorMessage = null,
+      isWarning = false;
+  const SessionSendOutcome.failed(this.errorMessage, {this.isWarning = false})
+    : succeeded = false;
 
   final bool succeeded;
   final String? errorMessage;
+  final bool isWarning;
 }
 
 /// 绑定单条 `OpenCommunicationSession` 的发送编排深模块。
@@ -50,10 +55,7 @@ class SessionSendController extends ChangeNotifier {
   static const int maxHistory = 50;
 
   static SessionSendController of(OpenCommunicationSession session) {
-    return session.attachResource<SessionSendController>(
-      () => SessionSendController._(session),
-      onClose: (controller) => controller.dispose(),
-    );
+    return session.attachSendController(() => SessionSendController._(session));
   }
 
   final OpenCommunicationSession session;
@@ -69,7 +71,6 @@ class SessionSendController extends ChangeNotifier {
   ProtocolTaskKind _transferKind = ProtocolTaskKind.fileSend;
   String _transferFilePath = '';
   String _transferDirectory = '';
-  final Map<ProtocolTaskKind, String> _transferProtocolIds = {};
 
   SessionDisplay get display => session.display;
   SessionSendMode get sendMode => display.sendMode;
@@ -84,20 +85,16 @@ class SessionSendController extends ChangeNotifier {
   String get transferFilePath => _transferFilePath;
   String get transferDirectory => _transferDirectory;
   String? transferProtocolIdFor(ProtocolTaskKind kind) =>
-      _transferProtocolIds[kind];
+      session.transferProtocolIds[kind];
 
   bool referencesProtocol(String protocolId) =>
-      _transferProtocolIds.values.contains(protocolId);
+      session.referencesProtocol(protocolId);
 
   bool clearDeletedProtocol(String protocolId) {
     if (_disposed) return false;
-    final before = _transferProtocolIds.length;
-    _transferProtocolIds.removeWhere((_, id) => id == protocolId);
-    if (_transferProtocolIds.length != before) {
-      notifyListeners();
-      return true;
-    }
-    return false;
+    final cleared = session.clearDeletedProtocol(protocolId);
+    if (cleared) notifyListeners();
+    return cleared;
   }
 
   static Set<InteractionPurpose> purposesFor(ProtocolTaskKind kind) =>
@@ -127,10 +124,71 @@ class SessionSendController extends ChangeNotifier {
     if (library == null) return null;
     final targetKind = kind ?? _transferKind;
     return library.resolveInteractionId(
-      preferredId: _transferProtocolIds[targetKind],
+      preferredId: session.transferProtocolIds[targetKind],
       purposes: purposesFor(targetKind),
       fallbackName: defaultProtocolNameFor(targetKind),
     );
+  }
+
+  /// 解析协议、校验路径并启动扩展区交互协议任务，返回结构化结果。
+  Future<SessionSendOutcome> startTransferTaskValidated({
+    ProtocolLibrary? libraryOverride,
+    ProtocolTaskKind? kind,
+    String? filePath,
+    String? directoryPath,
+  }) async {
+    if (_disposed || session.closed) {
+      return const SessionSendOutcome.failed('会话已关闭');
+    }
+    final connection = session.connection;
+    if (taskSnapshot?.isActive == true ||
+        connection == null ||
+        !canSend(connection)) {
+      return const SessionSendOutcome.failed('当前连接不可发送', isWarning: true);
+    }
+    final library = protocolLibrary ?? libraryOverride;
+    if (library == null) {
+      return const SessionSendOutcome.failed('协议库尚未就绪');
+    }
+    final targetKind = kind ?? _transferKind;
+    final protocolId =
+        resolvedTransferProtocolId(targetKind) ??
+        library.resolveInteractionId(
+          preferredId: transferProtocolIdFor(targetKind),
+          purposes: purposesFor(targetKind),
+          fallbackName: defaultProtocolNameFor(targetKind),
+        );
+    if (protocolId == null) {
+      final label = switch (targetKind) {
+        ProtocolTaskKind.fileSend => '发送文件',
+        ProtocolTaskKind.fileReceive => '接收文件',
+        ProtocolTaskKind.interaction => '交互协议',
+      };
+      return SessionSendOutcome.failed(
+        '协议库中暂无可用的「$label」协议',
+        isWarning: true,
+      );
+    }
+    final sendPath = (filePath ?? _transferFilePath).trim();
+    final receivePath = (directoryPath ?? _transferDirectory).trim();
+    if (targetKind == ProtocolTaskKind.fileSend && sendPath.isEmpty) {
+      return const SessionSendOutcome.failed('请先选择待发送文件', isWarning: true);
+    }
+    if (targetKind == ProtocolTaskKind.fileReceive && receivePath.isEmpty) {
+      return const SessionSendOutcome.failed('请先选择接收文件保存目录', isWarning: true);
+    }
+    try {
+      await _runTransferTask(
+        library: library,
+        protocolId: protocolId,
+        targetKind: targetKind,
+        sendPath: sendPath,
+        receivePath: receivePath,
+      );
+      return const SessionSendOutcome.ok();
+    } catch (error) {
+      return SessionSendOutcome.failed('$error');
+    }
   }
 
   /// 经由协议库租约启动本会话的扩展区交互协议任务。
@@ -146,11 +204,26 @@ class SessionSendController extends ChangeNotifier {
       throw StateError('协议库尚未就绪');
     }
     final targetKind = kind ?? _transferKind;
+    return _runTransferTask(
+      library: library,
+      protocolId: protocolId,
+      targetKind: targetKind,
+      sendPath: (filePath ?? _transferFilePath).trim(),
+      receivePath: (directoryPath ?? _transferDirectory).trim(),
+    );
+  }
+
+  Future<ProtocolTaskSnapshot?> _runTransferTask({
+    required ProtocolLibrary library,
+    required String protocolId,
+    required ProtocolTaskKind targetKind,
+    required String sendPath,
+    required String receivePath,
+  }) {
     switch (targetKind) {
       case ProtocolTaskKind.fileSend:
-        final path = (filePath ?? _transferFilePath).trim();
-        final file = File(path);
-        final name = path.split(RegExp(r'[/\\]')).last;
+        final file = File(sendPath);
+        final name = sendPath.split(RegExp(r'[/\\]')).last;
         return session.runtime.protocolTasks.run(
           connectionId: session.id,
           kind: ProtocolTaskKind.fileSend,
@@ -160,17 +233,14 @@ class SessionSendController extends ChangeNotifier {
           inputName: name.isEmpty ? 'data.bin' : name,
         );
       case ProtocolTaskKind.fileReceive:
-        final dirPath = (directoryPath ?? _transferDirectory).trim();
         return session.runtime.protocolTasks.run(
           connectionId: session.id,
           kind: ProtocolTaskKind.fileReceive,
           library: library,
           protocolId: protocolId,
-          outputDirectory: Directory(dirPath),
+          outputDirectory: Directory(receivePath),
         );
       case ProtocolTaskKind.interaction:
-        final sendPath = (filePath ?? _transferFilePath).trim();
-        final dirPath = (directoryPath ?? _transferDirectory).trim();
         final name = sendPath.isEmpty
             ? 'data.bin'
             : sendPath.split(RegExp(r'[/\\]')).last;
@@ -181,7 +251,7 @@ class SessionSendController extends ChangeNotifier {
           protocolId: protocolId,
           loadInput: sendPath.isEmpty ? null : File(sendPath).readAsBytes,
           inputName: name.isEmpty ? 'data.bin' : name,
-          outputDirectory: dirPath.isEmpty ? null : Directory(dirPath),
+          outputDirectory: receivePath.isEmpty ? null : Directory(receivePath),
         );
     }
   }
@@ -213,10 +283,10 @@ class SessionSendController extends ChangeNotifier {
   void setTransferProtocolId(ProtocolTaskKind kind, String? protocolId) {
     if (_disposed) return;
     if (protocolId == null) {
-      if (_transferProtocolIds.remove(kind) == null) return;
+      if (session.transferProtocolIds.remove(kind) == null) return;
     } else {
-      if (_transferProtocolIds[kind] == protocolId) return;
-      _transferProtocolIds[kind] = protocolId;
+      if (session.transferProtocolIds[kind] == protocolId) return;
+      session.transferProtocolIds[kind] = protocolId;
     }
     notifyListeners();
   }

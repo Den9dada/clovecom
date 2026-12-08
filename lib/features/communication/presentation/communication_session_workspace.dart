@@ -15,6 +15,8 @@ import '../../../shared/design_system/widgets/ds_widgets.dart';
 
 import '../application/communication_runtime.dart';
 import '../application/communication_sessions.dart';
+import '../application/quick_command_catalog.dart';
+import '../application/quick_command_runner.dart';
 import '../application/session_layout.dart';
 import '../domain/interface_params.dart';
 
@@ -30,10 +32,14 @@ class CommunicationSessionWorkspace extends StatefulWidget {
   const CommunicationSessionWorkspace({
     super.key,
     required this.sessions,
+    this.quickCommands,
+    this.quickCommandRunner,
     required this.content,
   });
 
   final CommunicationSessions sessions;
+  final QuickCommandCatalog? quickCommands;
+  final QuickCommandRunner? quickCommandRunner;
   final SessionContentBuilder content;
 
   @override
@@ -150,6 +156,8 @@ class _CommunicationSessionWorkspaceState
       child: FocusTraversalGroup(
         child: WorkspaceRightSidebar(
           sessions: sessions,
+          quickCommands: widget.quickCommands,
+          quickCommandRunner: widget.quickCommandRunner,
           onCollapse: _toggleSidebar,
           selectedSessionIdListenable: _selectedSessionId,
           onSelectSession: (id) => _selectedSessionId.value = id,

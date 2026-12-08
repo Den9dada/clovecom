@@ -3,10 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:clovecom/features/communication/application/communication_runtime.dart';
-import 'package:clovecom/features/communication/application/communication_sessions.dart';
+import 'package:clovecom/features/communication/application/quick_command_catalog.dart';
 import 'package:clovecom/features/communication/application/quick_commands_store.dart';
-import 'package:clovecom/features/communication/domain/serial_port_model.dart';
 import 'package:clovecom/features/communication/presentation/quick_command_file_actions.dart';
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,23 +29,18 @@ class _QuickCommandDialogs extends FileSelectorPlatform {
 }
 
 void main() {
-  late CommunicationSessions sessions;
+  late QuickCommandCatalog catalog;
   late _QuickCommandDialogs dialogs;
   const current = SessionQuickCommand(name: '现有指令', payload: '01');
 
   setUp(() {
-    final runtime = CommunicationRuntime();
-    sessions = CommunicationSessions(
-      runtime: runtime,
-      defaults: DisplayConfig.new,
-    );
+    catalog = QuickCommandCatalog();
     final previous = FileSelectorPlatform.instance;
     dialogs = _QuickCommandDialogs();
     FileSelectorPlatform.instance = dialogs;
     addTearDown(() async {
       FileSelectorPlatform.instance = previous;
-      sessions.dispose();
-      await runtime.dispose();
+      catalog.dispose();
     });
   });
 
@@ -63,12 +56,12 @@ void main() {
         ),
       ),
     );
-    sessions.replaceQuickCommands([current]);
+    catalog.replaceAll([current]);
     await tester.runAsync(() async {
       var isCurrent = true;
       final importing = importQuickCommands(
         context: context,
-        sessions: sessions,
+        catalog: catalog,
         isCurrent: () => isCurrent,
         prepareReplacement: () => fail('旧工作区不应准备覆盖'),
       );
@@ -82,7 +75,7 @@ void main() {
       await importing;
     });
     expect(find.text('导入快捷指令'), findsNothing);
-    expect(sessions.quickCommands, [current]);
+    expect(catalog.commands, [current]);
   });
 
   test('导出覆盖已有文件并写入当前版本的配置', () async {
@@ -93,9 +86,9 @@ void main() {
     final file = File.fromUri(directory.uri.resolve('quick_commands.json'));
     await file.writeAsString('旧文件内容');
     dialogs.output = FileSaveLocation(file.path);
-    sessions.replaceQuickCommands([current]);
+    catalog.replaceAll([current]);
 
-    await exportQuickCommands(sessions: sessions, isCurrent: () => true);
+    await exportQuickCommands(catalog: catalog, isCurrent: () => true);
 
     final result = decodeQuickCommandsJson(await file.readAsString());
     expect(result.single.toJson(), current.toJson());

@@ -160,4 +160,39 @@ void main() {
     expect(restored.paused, isTrue);
     expect(restored.projection.length, greaterThanOrEqualTo(1));
   });
+
+  test('SessionSendController.startTransferTaskValidated 统一校验路径与协议就绪状态', () async {
+    final runtime = CommunicationRuntime(
+      transportFactory: (_) async => _FakeTransport(),
+      interfaceScanner: () async =>
+          const InterfaceScanResult(serialPorts: [], nics: []),
+    );
+    final sessions = CommunicationSessions(
+      runtime: runtime,
+      defaults: DisplayConfig.new,
+    );
+    addTearDown(() async {
+      sessions.dispose();
+      await runtime.dispose();
+    });
+    await sessions.ready;
+
+    runtime.addConnection(
+      ConnectionDefinition.network(
+        id: 'c1',
+        name: 'TCP',
+        protocol: InterfaceProtocol.tcpClient,
+        tcpClient: const TcpClientPrefs(
+          remoteHost: '127.0.0.1',
+          remotePort: 9102,
+        ),
+      ),
+    );
+    await sessions.connect('c1', sessions.layout.groups.first);
+    final send = SessionSendController.of(sessions['c1']!);
+
+    final noLib = await send.startTransferTaskValidated();
+    expect(noLib.succeeded, isFalse);
+    expect(noLib.errorMessage, contains('协议库'));
+  });
 }

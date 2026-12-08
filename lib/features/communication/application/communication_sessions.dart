@@ -12,11 +12,13 @@ import '../../../shared/platform/configuration_file.dart';
 import '../../../shared/transport/recording.dart';
 import 'communication_configuration_store.dart';
 import 'communication_runtime.dart';
-import 'quick_command_runner.dart';
-import 'quick_commands_store.dart';
+import 'debug_session_controller.dart';
 import 'session_history.dart';
 import 'session_layout.dart';
 import 'session_send_controller.dart';
+
+export 'quick_command_catalog.dart'
+    show QuickCommandSortMode, SessionQuickCommand;
 
 /// 接口通信工作台向呈现层发出的语义通知级别。
 enum CommunicationNoticeKind { success, warning, error }
@@ -84,139 +86,6 @@ enum QuickCommandKind {
   const QuickCommandKind(this.code, this.label);
   final String code;
   final String label;
-}
-
-/// 快捷指令排序方式。
-enum QuickCommandSortMode { nameAsc, nameDesc, kind }
-
-/// 快捷指令条目（支持字符串、十六进制、文件数据源及批量发送配置）。
-class SessionQuickCommand {
-  const SessionQuickCommand({
-    required this.name,
-    required this.payload,
-    QuickCommandKind? kind,
-    bool hex = false,
-    this.appendCR = false,
-    this.appendLF = false,
-    this.checksum = SessionSendChecksum.none,
-    this.filePath,
-    this.protocolId,
-    this.enabled = false,
-    this.delayMs = 500,
-    this.repeatCount = 1,
-  }) : kind = kind ?? (hex ? QuickCommandKind.hex : QuickCommandKind.text);
-
-  final String name;
-  final String payload;
-  final QuickCommandKind kind;
-  final bool appendCR;
-  final bool appendLF;
-  final SessionSendChecksum checksum;
-
-  /// 文件数据源的本地文件路径（仅 `kind == QuickCommandKind.file` 时有效）。
-  final String? filePath;
-
-  /// 文件发送所选交互协议 ID（关联 `ProtocolLibrary` 中的交互协议）。
-  final String? protocolId;
-
-  /// 是否参与批量发送。
-  final bool enabled;
-
-  /// 批量发送时该条指令发送后的延迟（毫秒）。
-  final int delayMs;
-
-  /// 批量发送时该条指令的重复发送次数（至少为 1）。
-  final int repeatCount;
-
-  bool get hex => kind == QuickCommandKind.hex;
-  bool get isFile => kind == QuickCommandKind.file;
-
-  /// 展示名称：名称留空时按从上往下的固定序号（01、02...）作为默认名称。
-  String displayName(int index) {
-    final trimmed = name.trim();
-    if (trimmed.isNotEmpty) return trimmed;
-    return (index + 1).toString().padLeft(2, '0');
-  }
-
-  SessionQuickCommand copyWith({
-    String? name,
-    String? payload,
-    QuickCommandKind? kind,
-    bool? appendCR,
-    bool? appendLF,
-    SessionSendChecksum? checksum,
-    String? filePath,
-    String? protocolId,
-    bool? enabled,
-    int? delayMs,
-    int? repeatCount,
-  }) => SessionQuickCommand(
-    name: name ?? this.name,
-    payload: payload ?? this.payload,
-    kind: kind ?? this.kind,
-    appendCR: appendCR ?? this.appendCR,
-    appendLF: appendLF ?? this.appendLF,
-    checksum: checksum ?? this.checksum,
-    filePath: filePath ?? this.filePath,
-    protocolId: protocolId ?? this.protocolId,
-    enabled: enabled ?? this.enabled,
-    delayMs: delayMs ?? this.delayMs,
-    repeatCount: repeatCount ?? this.repeatCount,
-  );
-
-  Map<String, Object?> toJson() => {
-    'name': name,
-    'kind': kind.name,
-    'payload': payload,
-    'appendCR': appendCR,
-    'appendLF': appendLF,
-    'checksum': checksum.name,
-    if (filePath != null) 'filePath': filePath,
-    if (protocolId != null) 'protocolId': protocolId,
-    'enabled': enabled,
-    'delayMs': delayMs,
-    'repeatCount': repeatCount,
-  };
-
-  static SessionQuickCommand? fromJson(Object? raw) {
-    if (raw is! Map) return null;
-    final name = raw['name'];
-    final payload = raw['payload'];
-    if (name is! String || payload is! String) return null;
-    final rawKind = raw['kind'];
-    final kind = QuickCommandKind.values
-        .where((value) => value.name == rawKind)
-        .firstOrNull;
-    if (kind == null) return null;
-    final rawChecksum = raw['checksum'];
-    final checksum = rawChecksum is String
-        ? SessionSendChecksum.values.firstWhere(
-            (v) => v.name == rawChecksum,
-            orElse: () => SessionSendChecksum.none,
-          )
-        : SessionSendChecksum.none;
-    final rawDelay = raw['delayMs'];
-    final delayMs = rawDelay is num ? rawDelay.toInt().clamp(0, 3600000) : 500;
-    final rawRepeat = raw['repeatCount'];
-    final repeatCount = rawRepeat is num
-        ? rawRepeat.toInt().clamp(1, 999999)
-        : 1;
-    return SessionQuickCommand(
-      name: name,
-      payload: payload,
-      kind: kind,
-      appendCR: raw['appendCR'] is bool ? raw['appendCR'] as bool : false,
-      appendLF: raw['appendLF'] is bool ? raw['appendLF'] as bool : false,
-      checksum: checksum,
-      filePath: raw['filePath'] is String ? raw['filePath'] as String : null,
-      protocolId: raw['protocolId'] is String
-          ? raw['protocolId'] as String
-          : null,
-      enabled: raw['enabled'] is bool ? raw['enabled'] as bool : false,
-      delayMs: delayMs,
-      repeatCount: repeatCount,
-    );
-  }
 }
 
 /// 终端模式 Enter 键发送的行尾序列。
@@ -511,27 +380,42 @@ class OpenCommunicationSession extends ChangeNotifier {
       _latestSnapshot ??= List.unmodifiable(_latest);
 
   final _stopPacketObservers = <VoidCallback>{};
-  final _closeListeners = <VoidCallback>{};
-  final _attachments = <Type, Object>{};
+  final Map<ProtocolTaskKind, String> transferProtocolIds = {};
+  DebugSessionController? _debugController;
+  SessionSendController? _sendController;
+  ChangeNotifier? _terminalController;
 
-  /// 获取或按需创建绑定本会话生命周期的扩展状态（例如终端状态机），随会话关闭自动释放。
-  T attachResource<T extends Object>(
-    T Function() create, {
-    void Function(T resource)? onClose,
-  }) {
-    final existing = _attachments[T];
+  DebugSessionController? get debugController => _debugController;
+  SessionSendController? get sendController => _sendController;
+  ChangeNotifier? get terminalController => _terminalController;
+
+  DebugSessionController attachDebugController(
+    DebugSessionController Function() create,
+  ) => _debugController ??= create();
+
+  SessionSendController attachSendController(
+    SessionSendController Function() create,
+  ) => _sendController ??= create();
+
+  T attachTerminalController<T extends ChangeNotifier>(T Function() create) {
+    final existing = _terminalController;
     if (existing is T) return existing;
     final created = create();
-    _attachments[T] = created;
-    if (onClose != null) {
-      _closeListeners.add(() => onClose(created));
-    }
+    _terminalController = created;
     return created;
   }
 
-  T? findAttachment<T extends Object>() {
-    final existing = _attachments[T];
-    return existing is T ? existing : null;
+  bool referencesProtocol(String protocolId) =>
+      transferProtocolIds.values.contains(protocolId);
+
+  bool clearDeletedProtocol(String protocolId) {
+    final before = transferProtocolIds.length;
+    transferProtocolIds.removeWhere((_, id) => id == protocolId);
+    final cleared = transferProtocolIds.length != before;
+    if (cleared) {
+      _sendController?.notifyListeners();
+    }
+    return cleared;
   }
 
   /// 观察本会话的新输入。关闭或暂停时撤销观察，避免在订阅内隐式积压。
@@ -737,11 +621,12 @@ class OpenCommunicationSession extends ChangeNotifier {
     for (final stop in _stopPacketObservers.toList()) {
       stop();
     }
-    for (final cleanup in _closeListeners.toList()) {
-      cleanup();
-    }
-    _closeListeners.clear();
-    _attachments.clear();
+    _debugController?.dispose();
+    _debugController = null;
+    _sendController?.dispose();
+    _sendController = null;
+    _terminalController?.dispose();
+    _terminalController = null;
     if (stopTasks) {
       runtime.discardLoop(id);
       final task = runtime.taskFor(id);
@@ -762,21 +647,10 @@ class CommunicationSessions extends ChangeNotifier {
     required this.runtime,
     required this.defaults,
     this.store,
-    QuickCommandsStore? quickCommandsStore,
     ProtocolLibrary? protocolLibrary,
-    TerminalInputWriter? terminalInputWriter,
-    Future<bool> Function(String path)? quickCommandFileExists,
     Future<Directory> Function()? historyRoot,
     this.historyMaxBytes = SessionHistory.defaultMaxBytes,
-  }) : quickCommandsStore =
-           quickCommandsStore ??
-           (store != null ? FileQuickCommandsStore() : null),
-       _historyRoot = historyRoot ?? SessionHistoryDirectory.open {
-    quickCommandRunner = QuickCommandRunner(
-      sessions: this,
-      terminalInputWriter: terminalInputWriter,
-      fileExists: quickCommandFileExists,
-    );
+  }) : _historyRoot = historyRoot ?? SessionHistoryDirectory.open {
     _detachReceiver = runtime.attachSessionWorkspace(
       _shutdown,
       onReceiveGap: _onReceiveGap,
@@ -792,10 +666,8 @@ class CommunicationSessions extends ChangeNotifier {
   final CommunicationRuntime runtime;
   final DisplayConfig Function() defaults;
   final CommunicationConfigurationStore? store;
-  final QuickCommandsStore? quickCommandsStore;
   final Future<Directory> Function() _historyRoot;
   final int historyMaxBytes;
-  late final QuickCommandRunner quickCommandRunner;
   final _notices = StreamController<CommunicationNotice>.broadcast();
   Stream<CommunicationNotice> get notices => _notices.stream;
 
@@ -826,7 +698,7 @@ class CommunicationSessions extends ChangeNotifier {
       );
     }
     for (final session in _opened.values) {
-      session.findAttachment<SessionSendController>()?.syncLoopSubscription();
+      session.sendController?.syncLoopSubscription();
     }
   }
 
@@ -846,15 +718,11 @@ class CommunicationSessions extends ChangeNotifier {
       }
     }
     for (final session in _opened.values) {
-      final sendController = session.findAttachment<SessionSendController>();
-      if (sendController != null &&
-          sendController.referencesProtocol(protocolId)) {
+      if (session.referencesProtocol(protocolId)) {
         return true;
       }
     }
-    return _quickCommands.any(
-      (cmd) => cmd.isFile && cmd.protocolId == protocolId,
-    );
+    return false;
   }
 
   void _handleProtocolDeleted(ProtocolDeletedEvent event) {
@@ -886,43 +754,14 @@ class CommunicationSessions extends ChangeNotifier {
 
     var clearedExtensions = 0;
     for (final session in _opened.values) {
-      final sendController = session.findAttachment<SessionSendController>();
-      if (sendController != null &&
-          sendController.clearDeletedProtocol(event.id)) {
+      if (session.clearDeletedProtocol(event.id)) {
         clearedExtensions++;
       }
     }
 
-    var clearedCommands = 0;
-    for (var i = 0; i < _quickCommands.length; i++) {
-      final cmd = _quickCommands[i];
-      if (cmd.isFile && cmd.protocolId == event.id) {
-        _quickCommands[i] = SessionQuickCommand(
-          name: cmd.name,
-          payload: cmd.payload,
-          kind: cmd.kind,
-          appendCR: cmd.appendCR,
-          appendLF: cmd.appendLF,
-          checksum: cmd.checksum,
-          filePath: cmd.filePath,
-          protocolId: null,
-          enabled: cmd.enabled,
-          delayMs: cmd.delayMs,
-          repeatCount: cmd.repeatCount,
-        );
-        clearedCommands++;
-      }
-    }
-    if (clearedCommands > 0) {
-      _quickCommandsChanged();
-    }
-    if (clearedCommands > 0 || clearedExtensions > 0) {
-      final parts = <String>[
-        if (clearedExtensions > 0) '$clearedExtensions 个会话扩展区已重置协议选择',
-        if (clearedCommands > 0) '$clearedCommands 条文件快捷指令需重新选择协议',
-      ];
+    if (clearedExtensions > 0) {
       emitNotice(
-        '协议「${event.name}」已删除，${parts.join('，')}',
+        '协议「${event.name}」已删除，$clearedExtensions 个会话扩展区已重置协议选择',
         kind: CommunicationNoticeKind.warning,
       );
     }
@@ -937,13 +776,11 @@ class CommunicationSessions extends ChangeNotifier {
   final _display = <String, SessionDisplay>{};
   final _tagColors = <String, int>{};
   final _tagIcons = <String, String>{};
-  Timer? _draining, _persisting, _quickCommandsPersisting, _refreshing;
+  Timer? _draining, _persisting, _refreshing;
   bool _drainScheduledSoon = false;
   Set<OpenCommunicationSession> _dirty = {};
-  final _quickCommands = <SessionQuickCommand>[];
   String? _activeSessionId;
   Future<void> _write = Future.value();
-  Future<void> _quickCommandsWrite = Future.value();
   bool _disposed = false, _ready = false, _syncing = false;
   bool get initialized => _ready;
   String? outputError;
@@ -1055,22 +892,6 @@ class CommunicationSessions extends ChangeNotifier {
     } catch (error) {
       _layoutWritable = false;
       outputError = '会话布局读取失败：$error。已保留原布局文件。';
-    }
-    if (_disposed) return;
-    if (quickCommandsStore != null) {
-      try {
-        final stored = await quickCommandsStore!.load();
-        if (_disposed) return;
-        if (stored != null) {
-          _quickCommands
-            ..clear()
-            ..addAll(stored);
-        }
-      } catch (error) {
-        if (!_disposed) {
-          outputError = '快捷指令配置读取失败：$error';
-        }
-      }
     }
     if (_disposed) return;
     _ready = true;
@@ -1239,10 +1060,6 @@ class CommunicationSessions extends ChangeNotifier {
     _changed();
   }
 
-  /// 工作区级快捷指令列表（跨会话共享并随布局持久化）。
-  List<SessionQuickCommand> get quickCommands =>
-      List.unmodifiable(_quickCommands);
-
   /// 当前激活的已打开通信会话（优先返回最近激活的标签，否则取首个非空会话组）。
   OpenCommunicationSession? get activeSession {
     final preferred = _activeSessionId;
@@ -1254,83 +1071,6 @@ class CommunicationSessions extends ChangeNotifier {
       if (id != null && _opened.containsKey(id)) return _opened[id];
     }
     return null;
-  }
-
-  void addQuickCommand(SessionQuickCommand command) {
-    _quickCommands.add(command);
-    _quickCommandsChanged();
-  }
-
-  void updateQuickCommand(int index, SessionQuickCommand command) {
-    if (index < 0 || index >= _quickCommands.length) return;
-    _quickCommands[index] = command;
-    _quickCommandsChanged();
-  }
-
-  void removeQuickCommand(int index) {
-    if (index < 0 || index >= _quickCommands.length) return;
-    _quickCommands.removeAt(index);
-    _quickCommandsChanged();
-  }
-
-  void removeQuickCommands(Iterable<int> indices) {
-    final valid =
-        indices
-            .where((i) => i >= 0 && i < _quickCommands.length)
-            .toSet()
-            .toList()
-          ..sort((a, b) => b.compareTo(a));
-    if (valid.isEmpty) return;
-    for (final index in valid) {
-      _quickCommands.removeAt(index);
-    }
-    _quickCommandsChanged();
-  }
-
-  void clearQuickCommands() {
-    if (_quickCommands.isEmpty) return;
-    _quickCommands.clear();
-    _quickCommandsChanged();
-  }
-
-  void sortQuickCommands(QuickCommandSortMode mode) {
-    if (_quickCommands.length < 2) return;
-    _quickCommands.sort(
-      (a, b) => switch (mode) {
-        QuickCommandSortMode.nameAsc => a.name.toLowerCase().compareTo(
-          b.name.toLowerCase(),
-        ),
-        QuickCommandSortMode.nameDesc => b.name.toLowerCase().compareTo(
-          a.name.toLowerCase(),
-        ),
-        QuickCommandSortMode.kind => () {
-          final byKind = a.kind.index.compareTo(b.kind.index);
-          if (byKind != 0) return byKind;
-          return a.name.toLowerCase().compareTo(b.name.toLowerCase());
-        }(),
-      },
-    );
-    _quickCommandsChanged();
-  }
-
-  void replaceQuickCommands(List<SessionQuickCommand> commands) {
-    _quickCommands
-      ..clear()
-      ..addAll(commands);
-    _quickCommandsChanged();
-  }
-
-  void appendQuickCommands(List<SessionQuickCommand> commands) {
-    if (commands.isEmpty) return;
-    _quickCommands.addAll(commands);
-    _quickCommandsChanged();
-  }
-
-  Future<void> saveQuickCommandsNow() async {
-    if (quickCommandsStore == null || _disposed) return;
-    _quickCommandsPersisting?.cancel();
-    _quickCommandsPersisting = null;
-    await _writeQuickCommands();
   }
 
   void activate(SessionGroup group, String id) {
@@ -1459,26 +1199,12 @@ class CommunicationSessions extends ChangeNotifier {
     if (!_disposed && !_syncing) notifyListeners();
   }
 
-  void _quickCommandsChanged() {
-    _saveQuickCommands();
-    if (!_disposed && !_syncing) notifyListeners();
-  }
-
   void _save() {
     if (store == null || !_ready || !_layoutWritable || _disposed) return;
     _persisting?.cancel();
     _persisting = Timer(const Duration(milliseconds: 350), () {
       _persisting = null;
       _writeLayout();
-    });
-  }
-
-  void _saveQuickCommands() {
-    if (quickCommandsStore == null || !_ready || _disposed) return;
-    _quickCommandsPersisting?.cancel();
-    _quickCommandsPersisting = Timer(const Duration(milliseconds: 250), () {
-      _quickCommandsPersisting = null;
-      _writeQuickCommands();
     });
   }
 
@@ -1500,29 +1226,12 @@ class CommunicationSessions extends ChangeNotifier {
     });
   }
 
-  Future<void> _writeQuickCommands() {
-    final store = quickCommandsStore;
-    if (store == null) return Future<void>.value();
-    final snapshot = List<SessionQuickCommand>.unmodifiable(_quickCommands);
-    final write = _quickCommandsWrite.then((_) => store.save(snapshot));
-    _quickCommandsWrite = write.catchError((Object error) {
-      if (_disposed) return;
-      outputError = '快捷指令配置保存失败：$error';
-      notifyListeners();
-    });
-    return write;
-  }
-
   Future<void> flushLayout() async {
     if (_persisting?.isActive == true) {
       _persisting!.cancel();
       _writeLayout();
     }
-    if (_quickCommandsPersisting?.isActive == true) {
-      _quickCommandsPersisting!.cancel();
-      _writeQuickCommands();
-    }
-    await Future.wait([_write, _quickCommandsWrite]);
+    await _write;
   }
 
   Future<void> _shutdown() async {
@@ -1536,7 +1245,6 @@ class CommunicationSessions extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _detachProtocolLibrary();
-    quickCommandRunner.dispose();
     unawaited(_notices.close());
     unawaited(flushLayout());
     _draining?.cancel();

@@ -235,6 +235,60 @@ function checksum.compute(profile, b)
 end
 function checksum.verify(profile, b, expected) return checksum.compute(profile, b) == expected end
 
+-- 通用 Lua 脚本运行模式：开放完整 Lua 5.4 标准库与 bytes/checksum 扩展库，
+-- 通过独立子进程与二进制 IPC 隔离控制台输出，避免污染 stdout 协议帧。
+if host_mode == 'run_general' then
+  for _, internal_name in ipairs({
+    '__host_bytes_new', '__host_bytes_raw', '__host_bytes_is', '__host_bytes_methods',
+    '__host_bytes_equals', '__host_bytes_slice', '__host_bytes_concat',
+    '__host_bytes_from_hex', '__host_bytes_to_hex', '__host_bytes_from_base64',
+    '__host_bytes_to_base64', '__host_checksum', '__host_time_now',
+    '__host_buf_new', '__host_ipc_send', '__host_ipc_recv', '__host_mode',
+  }) do
+    _G[internal_name] = nil
+  end
+  _G.bytes = bytes
+  _G.checksum = checksum
+  if type(initial.working_dir) == 'string' and #initial.working_dir > 0 then
+    local dir = initial.working_dir:gsub('[/\\]+$', '')
+    package.path = dir .. '/?.lua;' .. dir .. '/?/init.lua;' .. package.path
+  end
+  local function emit_output(text)
+    ipc_send(FRAME_JSON_REQ, 0, json.encode({event='log', level='info', message=text}))
+  end
+  _G.print = function(...)
+    local parts = {}
+    for i = 1, select('#', ...) do
+      parts[i] = tostring(select(i, ...))
+    end
+    emit_output(table.concat(parts, '\t'))
+  end
+  if io and io.write then
+    io.write = function(...)
+      local parts = {}
+      for i = 1, select('#', ...) do
+        parts[i] = tostring(select(i, ...))
+      end
+      emit_output(table.concat(parts, ''))
+      return io.stdout
+    end
+  end
+  local user_source = (initial.source or ''):gsub('^\239\187\191', '')
+  local chunk, syntax = load(user_source, '@script.lua', 't', _G)
+  local ok, result = xpcall(function()
+    if not chunk then error(syntax, 0) end
+    return chunk()
+  end, function(e)
+    return {code='ScriptError', message=tostring(e), stack=debug.traceback('', 2)}
+  end)
+  ipc_send(FRAME_JSON_REQ, 0, json.encode({
+    event='result',
+    ok=ok,
+    error=not ok and result or nil,
+  }))
+  return
+end
+
 -- 单调时钟全部本地 C 完成，零跨进程 IPC。
 local deadlines = setmetatable({}, {__mode='k'})
 local time = {}

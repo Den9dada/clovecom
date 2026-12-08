@@ -96,7 +96,7 @@ void main() {
     expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth);
     await tester.tap(find.text('工具箱'));
     await tester.pump();
-    expect(selectedIndex(), 1);
+    expect(selectedIndex(), 2);
 
     tester.view.physicalSize = AppWindowMetrics.preferredSize;
     await tester.pump();
@@ -106,7 +106,7 @@ void main() {
       tester.view.physicalSize = AppWindowMetrics.minimumSize * scale;
       await tester.pump();
       expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth);
-      expect(selectedIndex(), 1);
+      expect(selectedIndex(), 2);
       expect(tester.takeException(), isNull);
     }
     await tester.tap(find.text('接口通信'));

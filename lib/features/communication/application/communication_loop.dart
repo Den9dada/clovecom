@@ -85,12 +85,12 @@ class _LoopRun {
 }
 
 extension on CommunicationRuntime {
-  void _validateLoop(_LoopRun run, _Connection? c) {
+  void _validateLoop(_LoopRun run, ConnectionChannel? c) {
     if (run.active &&
         (_disposed ||
             c == null ||
-            c.epoch != run.connection.epoch ||
-            !_canWrite(c))) {
+            c.isStaleEpoch(run.connection.epoch) ||
+            !c.canWrite)) {
       _stopLoopRun(run, '连接已断开或链路轮次已变化');
     }
   }
@@ -108,11 +108,11 @@ extension on CommunicationRuntime {
     final c = _connections[run.connection.id];
     if (c == null) return;
     // 只撤销本次循环的待写，不误伤手动发送或下一次运行。
-    c.sends.rejectPending(reason, scope: run);
+    c.rejectPendingWrites(reason, scope: run);
     final transport = c.transport;
-    if (_canWrite(c) &&
+    if (c.canWrite &&
         transport is CancellableCommunicationTransport &&
-        c.sends.activeFor(run)) {
+        c.hasActiveWriteFor(run)) {
       // cancel 返回不替代 settled；在途屏障仍由内核持有。
       unawaited(
         Future<void>.sync(
@@ -134,7 +134,7 @@ extension on CommunicationRuntime {
     min(sendBudget.maxWriteBytes, sendBudget.bytes - 1),
   );
 
-  bool _canUseWorkerLoop(_Connection c, _LoopRun run) {
+  bool _canUseWorkerLoop(ConnectionChannel c, _LoopRun run) {
     final transport = c.transport;
     return _nativeLoopTimer &&
         !run.workerUnavailable &&
@@ -145,7 +145,7 @@ extension on CommunicationRuntime {
         run.bytes.length <= _workerLoopBudget;
   }
 
-  void _beginLoop(_Connection c, _LoopRun run, {required bool immediate}) {
+  void _beginLoop(ConnectionChannel c, _LoopRun run, {required bool immediate}) {
     if (_canUseWorkerLoop(c, run)) {
       run.waitingForWorker = true;
       run.workerImmediate = immediate;
@@ -161,9 +161,9 @@ extension on CommunicationRuntime {
     }
   }
 
-  void _startWorkerLoop(_Connection c, _LoopRun run) {
+  void _startWorkerLoop(ConnectionChannel c, _LoopRun run) {
     run.waitingForWorker = false;
-    if (!_canWrite(c) || c.epoch != run.connection.epoch || c.task != null) {
+    if (!c.canWrite || c.isStaleEpoch(run.connection.epoch) || c.task != null) {
       _stopLoopRun(run, '连接不可发送或已交给协议任务');
       return;
     }
@@ -200,7 +200,7 @@ extension on CommunicationRuntime {
       _workerLoopMinimumReservation,
       run.bytes.length,
     );
-    final barrier = c.sends.reserveWorker(run.workerReservedBytes);
+    final barrier = c.reserveWorkerWrite(run.workerReservedBytes);
     c.workerLoop = run.worker = worker;
     run.awaitingSettlement = true;
     run.phase = run.bytes.isEmpty ? LoopPhase.waiting : LoopPhase.running;
@@ -208,14 +208,14 @@ extension on CommunicationRuntime {
     unawaited(
       worker.done.then((status) {
         c.workerLoop = run.worker = null;
-        c.sends.releaseWorker(barrier, run.workerReservedBytes);
+        c.releaseWorkerWrite(barrier, run.workerReservedBytes);
         run.workerReservedBytes = 0;
         run.awaitingSettlement = false;
         if (run.active) {
           if (status.reason case final reason?) {
             _stopLoopRun(run, reason);
-          } else if (_canWrite(c) &&
-              c.epoch == run.connection.epoch &&
+          } else if (c.canWrite &&
+              !c.isStaleEpoch(run.connection.epoch) &&
               c.task == null) {
             if (status.unavailable) run.workerUnavailable = true;
             _beginLoop(c, run, immediate: false);
@@ -231,13 +231,13 @@ extension on CommunicationRuntime {
 
   void _acceptWorkerRounds(
     _LoopRun run,
-    _SessionWriteObserver? writer,
+    SessionWriteObserver? writer,
     List<SerialWorkerRound> rounds,
     SerialWorkerTiming timing,
   ) {
     run.workerTiming = timing;
     for (final round in rounds) {
-      _recordAccepted(
+      recordAcceptedWrite(
         writer,
         round.bytes,
         run.connection.epoch,

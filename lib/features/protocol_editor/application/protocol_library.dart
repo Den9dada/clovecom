@@ -4,16 +4,10 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-import '../domain/interaction_protocol.dart';
+import '../../lua/lua.dart';
 import '../domain/protocol.dart';
 import 'drafts.dart';
-import 'interaction_draft.dart';
-import 'lua_runtime.dart';
 import 'project_defaults.dart';
-import 'raw_binary_lua_source.dart';
-import 'raw_binary_receive_lua_source.dart';
-import 'ymodem_lua_source.dart';
-import 'ymodem_receive_lua_source.dart';
 import '../../../shared/platform/configuration_file.dart';
 
 /// 协议被删除时广播给全应用消费方，用于同步清理静态引用。
@@ -113,13 +107,21 @@ class ProtocolFrameBuildResult {
 /// 编辑草稿与持久化快照隔离；对外拆离「已保存目录」「编辑草稿」「协议租约」三条通知通道，
 /// 通信会话等外部消费方仅订阅 [catalogChanges]，避免草稿编辑与租约变动触发跨页重建。
 class ProtocolLibrary extends ChangeNotifier {
-  ProtocolLibrary({LuaRuntime? runtime, this.persist})
-    : runtime = runtime ?? LuaRuntime();
+  ProtocolLibrary({
+    LuaRuntime? runtime,
+    LuaScriptStore? scriptStore,
+    this.persist,
+  }) : runtime = runtime ?? LuaRuntime(),
+       scriptStore = scriptStore ?? LuaScriptStore(),
+       _ownsScriptStore = scriptStore == null {
+    this.scriptStore.addListener(_onScriptStoreChanged);
+  }
 
   final LuaRuntime runtime;
+  final LuaScriptStore scriptStore;
+  final bool _ownsScriptStore;
   final Future<void> Function(Map<String, dynamic>)? persist;
   final Map<String, ProtocolDraft> _protocols = {};
-  final Map<String, InteractionDraft> _interactions = {};
   Map<String, ProtocolDefinition> _savedProtocols = {};
   Map<String, InteractionProtocol> _savedInteractions = {};
   List<ProtocolDefinition> _savedProtocolsList = const [];
@@ -157,8 +159,6 @@ class ProtocolLibrary extends ChangeNotifier {
 
   List<ProtocolDraft> get protocolDrafts =>
       List.unmodifiable(_protocols.values);
-  List<InteractionDraft> get interactionDrafts =>
-      List.unmodifiable(_interactions.values);
 
   /// 已保存的解析协议目录（供通信会话实时断帧与构帧使用）。
   List<ProtocolDefinition> get savedProtocols => _savedProtocolsList;
@@ -332,7 +332,7 @@ class ProtocolLibrary extends ChangeNotifier {
       _validatedDigests = {..._validatedDigests, protocol.id: protocol.digest};
       if (_initialized && operation == null) {
         try {
-          await _write(_savedProtocols, _savedInteractions, _validatedDigests);
+          await scriptStore.updateValidatedDigest(protocol.id, protocol.digest);
         } catch (_) {
           // 缓存落盘失败不阻断本次执行，内存态仍有效。
         }
@@ -429,7 +429,7 @@ class ProtocolLibrary extends ChangeNotifier {
   String _id(String prefix) =>
       '$prefix-${DateTime.now().microsecondsSinceEpoch}-${_sequence++}';
 
-  Future<void> initialize({File? file}) async {
+  Future<void> initialize({File? file, Directory? scriptsDirectory}) async {
     if (_initialized) return;
     _file = file;
     Map<String, dynamic>? json;
@@ -437,14 +437,12 @@ class ProtocolLibrary extends ChangeNotifier {
       json = readConfigurationObject(
         jsonDecode(await file.readAsString()),
         name: '协议库',
-        currentVersion: 6,
+        currentVersion: 7,
       );
     }
     final protocols = <String, ProtocolDefinition>{};
-    final interactions = <String, InteractionProtocol>{};
-    if (json != null &&
-        (json['protocols'] is! List || json['interactions'] is! List)) {
-      throw const FormatException('协议库缺少解析协议或交互协议列表');
+    if (json != null && json['protocols'] is! List) {
+      throw const FormatException('协议库缺少解析协议列表');
     }
     for (final item in json?['protocols'] as List? ?? const []) {
       final value = ProtocolDefinition.fromJson(
@@ -455,44 +453,32 @@ class ProtocolLibrary extends ChangeNotifier {
       }
       protocols[value.id] = value;
     }
-    for (final item in json?['interactions'] as List? ?? const []) {
-      final value = InteractionProtocol.fromJson(
-        Map<String, dynamic>.from(item as Map),
-      );
-      if (interactions.containsKey(value.id)) {
-        throw const FormatException('交互协议标识重复');
-      }
-      interactions[value.id] = value;
+
+    if (!scriptStore.initialized) {
+      final resolvedScriptsDir =
+          scriptsDirectory ??
+          (file != null ? Directory('${file.parent.path}/scripts') : null);
+      await scriptStore.initialize(directory: resolvedScriptsDir);
     }
+
+    final interactions = <String, InteractionProtocol>{};
     final validated = <String, String>{};
-    final rawValidated = json?['validatedDigests'];
-    if (rawValidated is Map) {
-      for (final entry in rawValidated.entries) {
-        final key = entry.key;
-        final val = entry.value;
-        if (key is String &&
-            val is String &&
-            interactions[key]?.digest == val) {
-          validated[key] = val;
-        }
+    for (final record in scriptStore.listByCategory(
+      LuaScriptCategory.interaction,
+    )) {
+      final value = InteractionProtocol(
+        id: record.id,
+        name: record.name,
+        source: record.source,
+      );
+      interactions[value.id] = value;
+      if (record.validatedDigest == value.digest) {
+        validated[value.id] = value.digest;
       }
     }
 
-    void seed(String name, String source) {
-      final value = InteractionProtocol(
-        id: _id('interaction'),
-        name: name,
-        source: source,
-      );
-      interactions[value.id] = value;
-    }
-
-    if (json == null) {
-      seed(ymodemSendProtocolName, ymodemLuaSource);
-      seed(ymodemReceiveProtocolName, ymodemReceiveLuaSource);
-      seed(rawBinaryProtocolName, rawBinaryLuaSource);
-      seed(rawBinaryReceiveProtocolName, rawBinaryReceiveLuaSource);
-      await _write(protocols, interactions, validated);
+    if (json == null && file != null) {
+      await _writeProtocols(protocols);
     }
     _savedProtocols = protocols;
     _savedInteractions = interactions;
@@ -501,27 +487,71 @@ class ProtocolLibrary extends ChangeNotifier {
     for (final p in protocols.values) {
       _protocols[p.id] = ProtocolDraft(p, onChanged: _notifyDraft);
     }
-    for (final p in interactions.values) {
-      _interactions[p.id] = InteractionDraft(
-        p,
-        validated: validated[p.id] == p.digest,
-        onChanged: _notifyDraft,
-      );
-    }
     _initialized = true;
     _notifyCatalog();
   }
 
-  Future<void> _write(
+  void _onScriptStoreChanged() {
+    if (_disposed || !_initialized || operation != null) return;
+    syncInteractionsFromStore();
+  }
+
+  /// 从 [scriptStore] 同步已保存交互协议快照，并向引用方广播已移除的协议删除事件。
+  void syncInteractionsFromStore() {
+    if (_disposed) return;
+    final previous = _savedInteractions;
+    final next = <String, InteractionProtocol>{};
+    final validated = <String, String>{};
+    for (final record in scriptStore.listByCategory(
+      LuaScriptCategory.interaction,
+    )) {
+      final value = InteractionProtocol(
+        id: record.id,
+        name: record.name,
+        source: record.source,
+      );
+      next[value.id] = value;
+      if (record.validatedDigest == value.digest) {
+        validated[value.id] = value.digest;
+      }
+    }
+    var catalogChanged = previous.length != next.length;
+    if (!catalogChanged) {
+      for (final entry in next.entries) {
+        final prev = previous[entry.key];
+        if (prev == null ||
+            prev.name != entry.value.name ||
+            prev.source != entry.value.source) {
+          catalogChanged = true;
+          break;
+        }
+      }
+    }
+    _savedInteractions = next;
+    _validatedDigests = validated;
+    _rebuildCatalogCache();
+    for (final entry in previous.entries) {
+      if (!next.containsKey(entry.key) && !_disposed) {
+        _deletedController.add(
+          ProtocolDeletedEvent(
+            id: entry.key,
+            name: entry.value.name,
+            isInteraction: true,
+          ),
+        );
+      }
+    }
+    if (catalogChanged) {
+      _notifyCatalog();
+    }
+  }
+
+  Future<void> _writeProtocols(
     Map<String, ProtocolDefinition> protocols,
-    Map<String, InteractionProtocol> interactions,
-    Map<String, String> validatedDigests,
   ) async {
     final json = <String, dynamic>{
-      'version': 6,
+      'version': 7,
       'protocols': protocols.values.map((p) => p.toJson()).toList(),
-      'interactions': interactions.values.map((p) => p.toJson()).toList(),
-      'validatedDigests': validatedDigests,
     };
     if (persist != null) {
       await persist!(json);
@@ -564,8 +594,6 @@ class ProtocolLibrary extends ChangeNotifier {
 
   ProtocolDraft protocol(String id) =>
       _protocols[id] ?? (throw ArgumentError('协议不存在'));
-  InteractionDraft interaction(String id) =>
-      _interactions[id] ?? (throw ArgumentError('交互协议不存在'));
 
   ProtocolDraft createProtocol(String name) {
     _ensureEditable();
@@ -623,7 +651,7 @@ class ProtocolLibrary extends ChangeNotifier {
       final draft = protocol(id), revision = protocol(id).revision;
       final value = draft.build();
       final saved = {..._savedProtocols, id: value};
-      await _write(saved, _savedInteractions, _validatedDigests);
+      await _writeProtocols(saved);
       _savedProtocols = saved;
       _rebuildCatalogCache();
       draft.acceptSaved(value, savedRevision: revision);
@@ -640,7 +668,7 @@ class ProtocolLibrary extends ChangeNotifier {
           id;
       final wasSaved = _savedProtocols.containsKey(id);
       final saved = {..._savedProtocols}..remove(id);
-      await _write(saved, _savedInteractions, _validatedDigests);
+      await _writeProtocols(saved);
       _savedProtocols = saved;
       _rebuildCatalogCache();
       _protocols.remove(id);
@@ -653,113 +681,15 @@ class ProtocolLibrary extends ChangeNotifier {
     notifyCatalogOnSuccess: true,
   );
 
-  InteractionDraft createInteraction(
-    String name,
-    InteractionPurpose purpose, {
-    String? source,
-  }) {
-    _ensureEditable();
-    final names = interactionDrafts.map((d) => d.name).toSet();
-    final unique = names.contains(name) ? nextDraftName(name, names) : name;
-    final draft = InteractionDraft(
-      InteractionProtocol(
-        id: _id('interaction'),
-        name: unique,
-        source: source ?? newInteractionSource(unique, purpose),
-      ),
-      isNew: true,
-      onChanged: _notifyDraft,
-    );
-    _interactions[draft.id] = draft;
-    _notifyDraft();
-    return draft;
-  }
-
-  Future<InteractionValidationResult> validateInteraction(String id) async {
-    final draft = interaction(id);
-    final result = await draft.validate((candidate) {
-      if (_validatedDigests[id] == candidate.digest) {
-        return Future.value(const <ScriptDiagnostic>[]);
-      }
-      return runtime.validate(candidate);
-    });
-    if (result.status == InteractionValidationStatus.passed) {
-      final saved = _savedInteractions[id];
-      if (saved != null && saved.source == draft.source) {
-        _validatedDigests = {..._validatedDigests, id: saved.digest};
-        if (_initialized && operation == null) {
-          try {
-            await _write(
-              _savedProtocols,
-              _savedInteractions,
-              _validatedDigests,
-            );
-          } catch (_) {}
-        }
-        _notifyDraft();
-      }
-    }
-    return result;
-  }
-
-  Future<void> saveInteraction(String id) => _command(
-    '保存交互协议',
-    () async {
-      final draft = interaction(id), revision = draft.revision;
-      final wasRunnable = draft.runnable;
-      final value = draft.build();
-      final saved = {..._savedInteractions, id: value};
-      final validated = {..._validatedDigests};
-      if (wasRunnable) {
-        validated[id] = value.digest;
-      } else if (validated[id] != value.digest) {
-        validated.remove(id);
-      }
-      await _write(_savedProtocols, saved, validated);
-      _savedInteractions = saved;
-      _validatedDigests = validated;
-      _rebuildCatalogCache();
-      draft.acceptSaved(value, revision);
-    },
-    notifyCatalogOnSuccess: true,
-  );
-
-  Future<void> deleteInteraction(String id) => _command(
-    '删除交互协议',
-    () async {
-      final holders = activeLeaseHolders(id);
-      if (holders.isNotEmpty) {
-        throw StateError('交互协议正在被执行（${holders.join('、')}），请先停止对应任务');
-      }
-      final removedName =
-          _savedInteractions[id]?.name ?? _interactions[id]?.name ?? id;
-      final wasSaved = _savedInteractions.containsKey(id);
-      final saved = {..._savedInteractions}..remove(id);
-      final validated = {..._validatedDigests}..remove(id);
-      await _write(_savedProtocols, saved, validated);
-      _savedInteractions = saved;
-      _validatedDigests = validated;
-      _rebuildCatalogCache();
-      _interactions.remove(id)?.invalidateValidation();
-      if (wasSaved && !_disposed) {
-        _deletedController.add(
-          ProtocolDeletedEvent(id: id, name: removedName, isInteraction: true),
-        );
-      }
-    },
-    notifyCatalogOnSuccess: true,
-  );
-
   @override
   void dispose() {
     _disposed = true;
-    for (final draft in interactionDrafts) {
-      draft.invalidateValidation();
-    }
+    scriptStore.removeListener(_onScriptStoreChanged);
     unawaited(_deletedController.close());
     _catalogNotifier.dispose();
     _draftNotifier.dispose();
     _leaseNotifier.dispose();
+    if (_ownsScriptStore) scriptStore.dispose();
     super.dispose();
   }
 }

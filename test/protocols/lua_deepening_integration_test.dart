@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:clovecom/features/communication/application/serial/serial_byte_transport.dart';
 import 'package:clovecom/features/communication/application/serial/serial_native_driver.dart';
-import 'package:clovecom/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom/shared/transport/connection_definition.dart';
 import 'package:clovecom/features/protocol_editor/application/ymodem_lua_source.dart';
 import 'package:clovecom/features/protocol_editor/application/ymodem_receive_lua_source.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
@@ -307,13 +307,13 @@ void main() {
 
   test('串口运行时控制线（RTS/DTR）经 Win32SerialTransport 接线且结束后自动恢复基线', () async {
     final transport = await Win32SerialTransport.open(
-      SerialPortConfig(
-        portName: 'COM99',
+      SerialInterfaceParams(
+        serialPort: 'COM99',
         baudRate: 115200,
         dataBits: 8,
         stopBits: 1,
-        parity: 'None',
-        flowControl: 'None',
+        parity: 0,
+        flowControl: 'none',
       ),
       driverFactory: _FakeModemSerialDriver.new,
     );
@@ -368,7 +368,7 @@ class _FakeModemSerialDriver
   bool _dtr = false;
 
   @override
-  void open(SerialPortConfig config) {}
+  void open(SerialInterfaceParams config) {}
 
   @override
   int get availableBytes => 0;

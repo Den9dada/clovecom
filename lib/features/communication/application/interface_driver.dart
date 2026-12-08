@@ -148,7 +148,7 @@ class _SerialInterfaceDriver extends InterfaceDriver {
   Future<CommunicationTransport> open(
     ConnectionDefinition definition, {
     TcpConnectCancellation? cancellation,
-  }) => Win32SerialTransport.open(serialViewConfig(definition.serial!));
+  }) => Win32SerialTransport.open(definition.serial!);
 }
 
 abstract class _NetworkInterfaceDriver extends InterfaceDriver {

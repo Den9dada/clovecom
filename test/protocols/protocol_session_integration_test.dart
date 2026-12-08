@@ -8,6 +8,7 @@ import 'package:clovecom/features/communication/application/communication_sessio
 import 'package:clovecom/features/communication/application/session_history.dart';
 import 'package:clovecom/features/communication/application/session_send_controller.dart';
 import 'package:clovecom/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom/features/lua/lua.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
 import 'package:clovecom/shared/transport/recording.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -122,12 +123,18 @@ void main() {
 
     final initialVersion = library.catalogVersion;
 
+    final workspace = LuaWorkspaceService(
+      scriptStore: library.scriptStore,
+      runtime: library.runtime,
+    )..syncFromStore();
+    addTearDown(workspace.dispose);
+
     // 1. 编辑草稿只触发 draftChanges，零触发 catalogChanges 与 leaseChanges
     final protoDraft = library.importProtocol(
       jsonEncode(_buildSampleFrameProtocol(name: '草稿协议').toJson()),
     );
     protoDraft.set('name', '草稿协议-改');
-    final interactionDraft = library.interaction(
+    final interactionDraft = workspace.interaction(
       library.savedInteractions.first.id,
     );
     interactionDraft.setSource('${interactionDraft.source}\n-- 草稿注释');
@@ -279,12 +286,19 @@ void main() {
     final sessionA = sessions['conn-a']!;
     final sendControllerA = SessionSendController.of(sessionA);
 
+    final workspace = LuaWorkspaceService(
+      scriptStore: library.scriptStore,
+      runtime: library.runtime,
+      activeInteractionLeaseHolders: library.activeLeaseHolders,
+    )..syncFromStore();
+    addTearDown(workspace.dispose);
+
     // 1. 在会话扩展区选中交互协议后，协议库识别静态引用；删除后自动清理并通知
-    final customDraft = library.createInteraction(
+    final customDraft = workspace.createInteraction(
       '自定义发送协议',
       InteractionPurpose.fileSend,
     );
-    await library.saveInteraction(customDraft.id);
+    await workspace.saveInteraction(customDraft.id);
     sendControllerA.setTransferProtocolId(
       ProtocolTaskKind.fileSend,
       customDraft.id,
@@ -295,7 +309,7 @@ void main() {
     final sub = sessions.notices.listen(notices.add);
     addTearDown(sub.cancel);
 
-    await library.deleteInteraction(customDraft.id);
+    await workspace.deleteInteraction(customDraft.id);
     await Future<void>.delayed(Duration.zero);
     expect(sendControllerA.transferProtocolIdFor(ProtocolTaskKind.fileSend), isNull);
     expect(notices.any((n) => n.message.contains('扩展区')), isTrue);

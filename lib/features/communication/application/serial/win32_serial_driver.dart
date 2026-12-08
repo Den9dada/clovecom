@@ -5,7 +5,8 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 import 'package:win32/win32.dart';
 
-import '../../domain/serial_port_model.dart';
+import '../../../../shared/transport/connection_definition.dart'
+    show SerialInterfaceParams;
 import '../../../../shared/platform/windows_async_wait.dart';
 import 'native_serial_loop.dart';
 import 'serial_native_driver.dart';
@@ -34,8 +35,8 @@ class Win32SerialDriver
   bool _rts = false;
   bool _dtr = false;
   @override
-  void open(SerialPortConfig config) {
-    final path = '\\\\.\\${config.portName}'.toNativeUtf16();
+  void open(SerialInterfaceParams config) {
+    final path = '\\\\.\\${config.serialPort}'.toNativeUtf16();
     final dcb = calloc<DCB>();
     final timeouts = calloc<COMMTIMEOUTS>();
     try {
@@ -62,17 +63,17 @@ class Win32SerialDriver
       dcb.ref.ByteSize = config.dataBits;
       dcb.ref.StopBits = config.stopBits == 1 ? ONESTOPBIT : TWOSTOPBITS;
       dcb.ref.Parity = switch (config.parity) {
-        'Odd' => ODDPARITY,
-        'Even' => EVENPARITY,
-        'Mark' => MARKPARITY,
-        'Space' => SPACEPARITY,
+        1 => ODDPARITY,
+        2 => EVENPARITY,
+        3 => MARKPARITY,
+        4 => SPACEPARITY,
         _ => NOPARITY,
       };
       // 不继承驱动缓存中的字节丢弃、替换、DSR 门控或错误中止策略。
-      var bits = 1 | (config.parity == 'None' ? 0 : 1 << 1);
-      if (config.flowControl == 'RTS/CTS') bits |= (1 << 2) | (2 << 12);
-      if (config.flowControl == 'DTR/DSR') bits |= (1 << 3) | (2 << 4);
-      if (config.flowControl == 'XON/XOFF') bits |= (1 << 8) | (1 << 9);
+      var bits = 1 | (config.parity == 0 ? 0 : 1 << 1);
+      if (config.flowControl == 'rts_cts') bits |= (1 << 2) | (2 << 12);
+      if (config.flowControl == 'dtr_dsr') bits |= (1 << 3) | (2 << 4);
+      if (config.flowControl == 'xon_xoff') bits |= (1 << 8) | (1 << 9);
       dcb.ref.bitfield = bits;
       dcb.ref.XonChar = const CHAR(0x11);
       dcb.ref.XoffChar = const CHAR(0x13);
@@ -97,12 +98,12 @@ class Win32SerialDriver
     }
   }
 
-  void _prepareQueues(HANDLE handle, SerialPortConfig config) {
+  void _prepareQueues(HANDLE handle, SerialInterfaceParams config) {
     final frameBits =
         1 +
         config.dataBits +
         config.stopBits +
-        (config.parity == 'None' ? 0 : 1);
+        (config.parity == 0 ? 0 : 1);
     // 按线速预留约一秒的接收空间，并限制高波特率下单连接的驱动内存。
     final receive = max(
       64 * 1024,

@@ -677,10 +677,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final sessions = tester
+    final catalog = tester
         .state<QuickCommandPanelState>(find.byType(QuickCommandPanel))
-        .sessions;
-    sessions.appendQuickCommands(const [
+        .catalog;
+    catalog.appendAll(const [
       SessionQuickCommand(
         name: 'CmdA',
         payload: 'AT+A',
@@ -753,11 +753,11 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('quick-cmd-menu-duplicate')));
     await tester.pumpAndSettle();
     expect(
-      sessions.quickCommands.map((c) => c.name).toList(),
+      catalog.commands.map((c) => c.name).toList(),
       ['CmdA', 'CmdB', 'CmdC', 'CmdA 副本', 'CmdC 副本'],
     );
     expect(
-      sessions.quickCommands.map((c) => c.payload).toList(),
+      catalog.commands.map((c) => c.payload).toList(),
       ['AT+A', 'AT+B', 'AT+C', 'AT+A', 'AT+C'],
     );
 
@@ -772,7 +772,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('quick-cmd-menu-delete')));
     await tester.pumpAndSettle();
     expect(
-      sessions.quickCommands.map((c) => c.name).toList(),
+      catalog.commands.map((c) => c.name).toList(),
       ['CmdB', 'CmdA 副本', 'CmdC 副本'],
     );
 

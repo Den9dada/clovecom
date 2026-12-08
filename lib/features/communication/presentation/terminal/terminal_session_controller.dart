@@ -53,9 +53,8 @@ class TerminalSessionController extends ChangeNotifier {
     OpenCommunicationSession session, {
     TerminalEngineFactory? engineFactory,
   }) {
-    return session.attachResource<TerminalSessionController>(
+    return session.attachTerminalController(
       () => TerminalSessionController._(session, engineFactory: engineFactory),
-      onClose: (controller) => controller.dispose(),
     );
   }
 

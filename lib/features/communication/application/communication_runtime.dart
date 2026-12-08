@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' show max, min;
 
 import 'communication_configuration_store.dart';
+import 'connection_channel.dart';
 import 'network/interface_scan.dart';
 import 'communication_send.dart';
 import 'communication_protocol_task.dart';
@@ -11,59 +12,23 @@ import 'connection_configuration_persister.dart';
 import 'physical_resource_lock.dart';
 export 'communication_protocol_task.dart';
 export 'communication_send.dart';
+export 'connection_channel.dart'
+    show ConnectionChannel, ConnectionPhase, ConnectionSnapshot, SendBudget;
 
 import 'package:flutter/foundation.dart';
 
+import '../../../shared/transport/comm_gateway.dart';
+import '../../../shared/transport/connections.dart';
 import '../../../shared/transport/recording.dart';
 import '../../../shared/platform/windows_async_wait.dart';
+import '../domain/interface_params.dart';
 import 'communication_transport.dart';
 export 'communication_transport.dart' show ConnectionDefinition;
 
 part 'communication_connection_lifecycle.dart';
+part 'communication_gateway.dart';
 part 'communication_loop.dart';
 part 'communication_task.dart';
-part 'communication_write_scheduler.dart';
-
-enum ConnectionPhase {
-  closed,
-  opening,
-  open,
-  listening,
-  reconnecting,
-  closing,
-  failed,
-}
-
-class ConnectionSnapshot {
-  const ConnectionSnapshot({
-    required this.definition,
-    required this.phase,
-    required this.epoch,
-    required this.writable,
-    this.detail,
-    this.peer,
-    this.operationsSettled = true,
-    this.disconnecting = false,
-    this.interfaceAvailable,
-    this.availabilityDetail,
-  });
-  final ConnectionDefinition definition;
-  String get id => definition.id;
-  String get name => definition.name;
-  final ConnectionPhase phase;
-  final int epoch;
-  final bool writable;
-  final String? detail;
-  final String? peer;
-  final bool? interfaceAvailable;
-  final String? availabilityDetail;
-  final bool operationsSettled;
-  final bool disconnecting;
-  bool get connected => phase == ConnectionPhase.open;
-  bool get completelyClosed =>
-      operationsSettled &&
-      (phase == ConnectionPhase.closed || phase == ConnectionPhase.failed);
-}
 
 class CommunicationSnapshot {
   CommunicationSnapshot(Iterable<ConnectionSnapshot> connections)
@@ -72,7 +37,7 @@ class CommunicationSnapshot {
 }
 
 /// 应用根拥有并释放此对象；视图收起不改变连接寿命。
-class CommunicationRuntime extends ChangeNotifier {
+class CommunicationRuntime extends ChangeNotifier implements CommGateway {
   CommunicationRuntime({
     CommunicationTransportFactory? transportFactory,
     this.interfaceRegistry = InterfaceRegistry.standard,
@@ -116,20 +81,21 @@ class CommunicationRuntime extends ChangeNotifier {
       for (final c in _connections.values) {
         // 扫描期间实际打开成功的链路，不被迟到的枚举快照降为不可用。
         if (c.transport != null && c.phase != ConnectionPhase.closing) {
-          c.interfaceAvailable = true;
-          c.availabilityDetail = null;
+          c.setAvailability(available: true, detail: null);
           continue;
         }
         final definition = c.definition;
         final (:key, :found, :warning) = interfaceRegistry
             .driver(definition.driverId)
             .availability(definition, interfaces);
-        c.interfaceAvailable = found
-            ? true
-            : warning == null
-            ? false
-            : null;
-        c.availabilityDetail = found ? null : warning ?? '通信接口 $key 不可用，保留原配置';
+        c.setAvailability(
+          available: found
+              ? true
+              : warning == null
+              ? false
+              : null,
+          detail: found ? null : warning ?? '通信接口 $key 不可用，保留原配置',
+        );
       }
     } catch (error) {
       if (_disposed) return;
@@ -140,8 +106,7 @@ class CommunicationRuntime extends ChangeNotifier {
         nicWarning: '接口扫描失败：$error',
       );
       for (final c in _connections.values) {
-        c.interfaceAvailable = null;
-        c.availabilityDetail = '接口扫描失败：$error';
+        c.setAvailability(available: null, detail: '接口扫描失败：$error');
       }
     }
     notifyListeners();
@@ -167,7 +132,7 @@ class CommunicationRuntime extends ChangeNotifier {
   Future<void> _initialize() async {
     await _configuration.restore((definitions) {
       for (final definition in definitions) {
-        _connections[definition.id] = _Connection(definition, sendBudget);
+        _connections[definition.id] = ConnectionChannel(definition, sendBudget);
       }
     });
     await refreshInterfaceAvailability();
@@ -182,7 +147,7 @@ class CommunicationRuntime extends ChangeNotifier {
   final Duration retryBase;
   final SendBudget sendBudget;
   final TaskInputBudget taskInputBudget;
-  final _sessionWriters = <String, _SessionWriteObserver>{};
+  final _sessionWriters = <String, SessionWriteObserver>{};
   Future<void> Function()? _closeSessions;
   void Function(String id, String reason)? _receiveGap;
 
@@ -247,7 +212,7 @@ class CommunicationRuntime extends ChangeNotifier {
       throw ArgumentError.value(interval, 'interval');
     }
     final c = _connections[id];
-    if (_disposed || c == null || !_canWrite(c) || c.task != null) return;
+    if (_disposed || c == null || !c.canWrite || c.task != null) return;
     stopLoop(id, reason: '重新启动循环');
     final run = _LoopRun(
       c.snapshot,
@@ -269,7 +234,7 @@ class CommunicationRuntime extends ChangeNotifier {
         final extra = max(0, bytes.length - run.workerReservedBytes);
         if (connection == null ||
             bytes.length > _workerLoopBudget ||
-            !connection.sends.tryIncreaseWorkerReservation(extra)) {
+            !connection.tryIncreaseWorkerReservation(extra)) {
           worker.stop(cancelInFlight: false);
         } else {
           run.workerReservedBytes += extra;
@@ -304,12 +269,66 @@ class CommunicationRuntime extends ChangeNotifier {
   ConnectionSnapshot? connectionFor(String id) => _connections[id]?.snapshot;
 
   void _ingress(RawPacket packet) {
-    _connections[packet.connectionId]?.task?._offer(packet);
+    (_connections[packet.connectionId]?.task as ProtocolTaskChannel?)?._offer(
+      packet,
+    );
     _packets.add(packet);
   }
 
   final CommunicationTransportFactory? _factory;
-  final Map<String, _Connection> _connections = {};
+  final Map<String, ConnectionChannel> _connections = {};
+  final Set<_EphemeralCommLinkLease> _ephemeralLeases = {};
+
+  @override
+  List<CommConnectionInfo> listConnections() => List.unmodifiable([
+    for (final c in _connections.values)
+      CommConnectionInfo(
+        id: c.definition.id,
+        name: c.definition.name,
+        kind: _kindOfDefinition(c.definition),
+        connected: c.phase == ConnectionPhase.open,
+        writable: c.writable,
+        detail: c.detail,
+      ),
+  ]);
+
+  @override
+  Future<CommLinkLease> openEphemeral(
+    ConnectionDefinition definition, {
+    required String holder,
+  }) async {
+    if (_disposed) throw StateError('通信内核已释放');
+    final driver = interfaceRegistry.driver(definition.driverId);
+    final resource = driver.physicalResource(definition);
+    void Function()? releaseLock;
+    if (resource != null) {
+      releaseLock = _connectionLifecycle._physicalResources.acquire(
+        resource,
+        holder,
+      );
+    }
+    try {
+      final createTransport = _factory;
+      final transport = await (createTransport != null
+          ? createTransport(definition)
+          : interfaceRegistry.open(definition));
+      late final _EphemeralCommLinkLease lease;
+      lease = _EphemeralCommLinkLease(
+        connectionId: definition.id,
+        holder: holder,
+        transport: transport,
+        onRelease: () {
+          _ephemeralLeases.remove(lease);
+          releaseLock?.call();
+        },
+      );
+      _ephemeralLeases.add(lease);
+      return lease;
+    } catch (_) {
+      releaseLock?.call();
+      rethrow;
+    }
+  }
   late final _connectionLifecycle = _ConnectionLifecycle(
     interfaces: interfaceRegistry,
     factory: _factory,
@@ -319,7 +338,9 @@ class CommunicationRuntime extends ChangeNotifier {
     onLinkChanged: _validateConnectionOperations,
     onPacket: _ingress,
     onReceiveGap: (connection, reason) {
-      if (connection.task case final task?) unawaited(task.cancel(reason));
+      if (connection.task case final ProtocolTaskChannel task) {
+        unawaited(task.cancel(reason));
+      }
       _receiveGap?.call(connection.definition.id, reason);
     },
   );
@@ -346,12 +367,12 @@ class CommunicationRuntime extends ChangeNotifier {
     _workspaceChanges.value++;
   }
 
-  void _validateConnectionOperations(_Connection c) {
+  void _validateConnectionOperations(ConnectionChannel c) {
     if (_loops[c.definition.id] case final run?) _validateLoop(run, c);
     final task = c.task;
-    if (task != null &&
+    if (task is ProtocolTaskChannel &&
         task.active &&
-        (_disposed || c.epoch != task.connection.epoch || !_canWrite(c))) {
+        (_disposed || c.isStaleEpoch(task.connection.epoch) || !c.canWrite)) {
       unawaited(task.cancel('连接已断开或链路轮次已变化'));
     }
   }
@@ -365,7 +386,7 @@ class CommunicationRuntime extends ChangeNotifier {
       throw StateError('连接标识已存在或内核已释放');
     }
     interfaceRegistry.driver(definition.driverId);
-    _connections[definition.id] = _Connection(definition, sendBudget);
+    _connections[definition.id] = ConnectionChannel(definition, sendBudget);
     _configuration.changed();
     if (configurationReady) unawaited(refreshInterfaceAvailability());
     notifyListeners();
@@ -373,12 +394,8 @@ class CommunicationRuntime extends ChangeNotifier {
 
   void updateConnection(ConnectionDefinition definition) {
     final c = _connections[definition.id]!;
-    if (!c.snapshot.completelyClosed) throw StateError('请先完全断开连接');
     interfaceRegistry.driver(definition.driverId);
-    c.definition = definition;
-    c.epoch++;
-    c.interfaceAvailable = null;
-    c.availabilityDetail = null;
+    c.updateDefinition(definition);
     _configuration.changed();
     if (configurationReady) unawaited(refreshInterfaceAvailability());
     notifyListeners();
@@ -388,7 +405,7 @@ class CommunicationRuntime extends ChangeNotifier {
     if (!connection(id).completelyClosed) throw StateError('请先完全断开连接');
     discardLoop(id);
     protocolTasks.discard(id);
-    _connections.remove(id)?.loopChanges.dispose();
+    _connections.remove(id)?.dispose();
     _configuration.changed();
     notifyListeners();
   }
@@ -408,82 +425,43 @@ class CommunicationRuntime extends ChangeNotifier {
     Object? scope,
   }) {
     final c = _connections[id];
-    if (c == null ||
-        _disposed ||
-        (expectedEpoch != null && expectedEpoch != c.epoch)) {
+    if (c == null || _disposed) {
       return Future.value(
         SerialWriteResult.failure('连接或链路轮次已失效', acceptedBytes: 0),
       );
     }
-    if (c.task != null && !identical(c.task, scope)) {
-      return Future.value(
-        SerialWriteResult.failure('连接正在执行协议任务', acceptedBytes: 0),
-      );
-    }
-    if (!_canWrite(c)) {
-      return Future.value(
-        SerialWriteResult.failure('连接当前不可发送', acceptedBytes: 0),
-      );
-    }
-    if (!c.sends.canAccept(bytes.length)) {
-      return Future.value(
-        SerialWriteResult.failure('发送队列已满或内容超出预算', acceptedBytes: 0),
-      );
-    }
-    final entry = _QueuedWrite(
-      c.epoch,
-      scope is _LoopRun ? bytes : Uint8List.fromList(bytes),
+    return c.enqueueWrite(
+      bytes,
       timeoutMs,
-      onStarted,
-      scope,
-      _sessionWriters[id],
+      copyBytes: scope is! _LoopRun,
+      onStarted: onStarted,
+      expectedEpoch: expectedEpoch,
+      scope: scope,
+      onWritten: _sessionWriters[id],
+      onIdleForWorkerLoop: () {
+        final run = _loops[c.definition.id];
+        if (run != null && run.active && run.waitingForWorker) {
+          _startWorkerLoop(c, run);
+        }
+      },
+      onUnconfirmed: _bindingsChanged,
     );
-    c.sends.enqueue(entry);
-    _pump(c);
-    return entry.result.future;
   }
 
-  bool _canWrite(_Connection c) =>
-      c.transport != null && c.writable && c.phase == ConnectionPhase.open;
+  bool _canWrite(ConnectionChannel c) => c.canWrite;
 
-  void _clearQueue(_Connection c, String reason) =>
-      c.sends.rejectPending(reason);
+  void _clearQueue(ConnectionChannel c, String reason) =>
+      c.rejectPendingWrites(reason);
 
-  void _pump(_Connection c) {
-    if (c.sends.busy) {
-      if (c.sends.hasPending) c.workerLoop?.stop(cancelInFlight: false);
-      return;
-    }
-    if (!c.sends.hasPending) {
+  void _pump(ConnectionChannel c) => c.pumpWrites(
+    onIdleForWorkerLoop: () {
       final run = _loops[c.definition.id];
       if (run != null && run.active && run.waitingForWorker) {
         _startWorkerLoop(c, run);
       }
-      return;
-    }
-    final entry = c.sends.next();
-    if (!_canWrite(c) ||
-        c.epoch != entry.epoch ||
-        (c.task != null && !identical(c.task, entry.scope)) ||
-        (entry.scope is ProtocolTaskChannel &&
-            !(entry.scope as ProtocolTaskChannel).active)) {
-      c.sends.retire(entry);
-      entry.result.complete(
-        SerialWriteResult.failure('连接或链路轮次已失效，未执行', acceptedBytes: 0),
-      );
-      _pump(c);
-      return;
-    }
-    c.sends.execute(
-      entry,
-      c.transport!,
-      onRetired: () => _pump(c),
-      onUnconfirmed: () {
-        c.detail = '写入结束无法确认，请明确断开连接';
-        _bindingsChanged();
-      },
-    );
-  }
+    },
+    onUnconfirmed: _bindingsChanged,
+  );
 
   Future<void>? _disposing;
   @override
@@ -495,7 +473,7 @@ class CommunicationRuntime extends ChangeNotifier {
     _disposing = _disposeRuntime();
     await _disposing;
     for (final connection in _connections.values) {
-      connection.loopChanges.dispose();
+      connection.dispose();
     }
     _workspaceChanges.dispose();
     super.dispose();
@@ -523,56 +501,11 @@ class CommunicationRuntime extends ChangeNotifier {
     for (final run in _loops.values.toList()) {
       _stopLoopRun(run, '应用已关闭');
     }
+    await Future.wait(_ephemeralLeases.toList().map((lease) => lease.release()));
     await Future.wait(_connections.keys.map(closeConnection));
     await Future.wait(tasks.map((task) => task._waitReleasedOrFailure()));
     await _closeSessions?.call();
     protocolTasks.dispose();
     await _packets.close();
   }
-}
-
-class SendBudget {
-  const SendBudget({
-    this.bytes = 1024 * 1024,
-    this.entries = 128,
-    this.maxWriteBytes = 1024 * 1024,
-    this.queueTimeout = const Duration(seconds: 5),
-  });
-  final int bytes, entries, maxWriteBytes;
-  final Duration queueTimeout;
-}
-
-typedef _SessionWriteObserver = void Function(Uint8List, int, DateTime);
-
-class _Connection {
-  _Connection(this.definition, SendBudget budget)
-    : sends = _WriteScheduler(budget);
-  ConnectionDefinition definition;
-  final loopChanges = ValueNotifier(0);
-  void notifyLoopProgress() => loopChanges.value++;
-  ProtocolTaskChannel? task;
-  SerialWorkerLoop? workerLoop;
-  ConnectionPhase phase = ConnectionPhase.closed;
-  final _WriteScheduler sends;
-  int epoch = 0;
-  final lifecycle = _ConnectionLifecycleState();
-  String? peer;
-  bool writable = false;
-  String? detail;
-  bool? interfaceAvailable;
-  String? availabilityDetail;
-  CommunicationTransport? transport;
-  ConnectionSnapshot get snapshot => ConnectionSnapshot(
-    definition: definition,
-    phase: phase,
-    epoch: epoch,
-    writable: writable,
-    detail: detail,
-    peer: peer,
-    interfaceAvailable: interfaceAvailable,
-    availabilityDetail: availabilityDetail,
-    disconnecting: lifecycle.disconnecting,
-    operationsSettled:
-        lifecycle.settled && transport == null && !sends.busy && task == null,
-  );
 }

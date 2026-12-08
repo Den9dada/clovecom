@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:clovecom/features/protocol_editor/application/drafts.dart';
+import 'package:clovecom/features/lua/lua.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
 import 'package:clovecom/features/protocol_editor/application/lua_runtime.dart';
 import 'package:clovecom/features/protocol_editor/application/raw_binary_lua_source.dart';
@@ -40,19 +41,31 @@ void main() {
         rawBinaryReceiveLuaSource,
       ]),
     );
+    final workspace = LuaWorkspaceService(
+      scriptStore: app.scriptStore,
+      runtime: app.runtime,
+      activeInteractionLeaseHolders: app.activeLeaseHolders,
+    )..syncFromStore();
     for (final item in app.savedInteractions.toList()) {
-      await app.deleteInteraction(item.id);
+      await workspace.deleteInteraction(item.id);
     }
+    workspace.dispose();
     final reopened = ProtocolLibrary();
     await reopened.initialize(file: file);
     expect(reopened.savedInteractions, isEmpty);
     final persisted = jsonDecode(await file.readAsString());
     expect(persisted, {
-      'version': 6,
-      'interactions': [],
+      'version': 7,
       'protocols': [],
-      'validatedDigests': {},
     });
+    final manifest = jsonDecode(
+      await File('${dir.path}/scripts/manifest.json').readAsString(),
+    ) as Map<String, dynamic>;
+    final storedInteractions = (manifest['scripts'] as List)
+        .cast<Map<String, dynamic>>()
+        .where((item) => item['category'] == 'interaction')
+        .toList();
+    expect(storedInteractions, isEmpty);
     app.dispose();
     reopened.dispose();
   });
@@ -65,13 +78,26 @@ void main() {
       },
     );
     await app.initialize();
-    final d = app.interactionDrafts.first;
-    final saved = app.savedInteraction(d.id)!;
-    d.setSource('${d.source}\n-- 修改');
+    final d = app.createProtocol('测试解析协议');
+    d.addField(
+      ProtocolField(name: '头', size: 1, role: FieldRole.header, fixed: [0xAA]),
+    );
+    d.addField(
+      ProtocolField(
+        name: '尾',
+        size: 1,
+        role: FieldRole.tail,
+        fromEnd: true,
+        fixed: [0x55],
+      ),
+    );
+    await app.saveProtocol(d.id);
+    final saved = app.savedProtocol(d.id)!;
+    d.set('name', '测试解析协议-改');
     fail = true;
-    await expectLater(app.saveInteraction(d.id), throwsStateError);
+    await expectLater(app.saveProtocol(d.id), throwsStateError);
     expect(d.isDirty, isTrue);
-    expect(app.savedInteraction(d.id)!.digest, saved.digest);
+    expect(app.savedProtocol(d.id)!.name, saved.name);
     expect(app.operation, isNull);
     app.dispose();
   });
@@ -110,8 +136,13 @@ void main() {
     final runtime2 = CountingRuntime();
     final app2 = ProtocolLibrary(runtime: runtime2);
     await app2.initialize(file: file);
+    final workspace2 = LuaWorkspaceService(
+      scriptStore: app2.scriptStore,
+      runtime: runtime2,
+      activeInteractionLeaseHolders: app2.activeLeaseHolders,
+    )..syncFromStore();
     expect(app2.isInteractionValidated(id), isTrue);
-    expect(app2.interaction(id).runnable, isTrue);
+    expect(workspace2.interaction(id).runnable, isTrue);
     final lease3 = await app2.acquireInteractionLease(
       id,
       holder: '会话 UDP1',
@@ -120,9 +151,9 @@ void main() {
     lease3.release();
 
     // 修改并保存新版本后缓存失效，再次获取租约会重新校验
-    final draft = app2.interaction(id);
+    final draft = workspace2.interaction(id);
     draft.setSource('${draft.source}\n-- 改动');
-    await app2.saveInteraction(id);
+    await workspace2.saveInteraction(id);
     expect(app2.isInteractionValidated(id), isFalse);
     final lease4 = await app2.acquireInteractionLease(
       id,
@@ -130,6 +161,7 @@ void main() {
     );
     expect(runtime2.validateCalls, 1);
     lease4.release();
+    workspace2.dispose();
     app2.dispose();
   });
 
@@ -137,6 +169,11 @@ void main() {
     final runtime = CountingRuntime();
     final app = ProtocolLibrary(runtime: runtime);
     await app.initialize();
+    final workspace = LuaWorkspaceService(
+      scriptStore: app.scriptStore,
+      runtime: runtime,
+      activeInteractionLeaseHolders: app.activeLeaseHolders,
+    )..syncFromStore();
     final id = app.savedInteractions.first.id;
     final deletedEvents = <ProtocolDeletedEvent>[];
     final sub = app.onProtocolDeleted.listen(deletedEvents.add);
@@ -151,14 +188,14 @@ void main() {
     expect(app.isReferenced(id), isTrue);
 
     // 编辑并保存新版本不影响在途租约持有的快照
-    final draft = app.interaction(id);
+    final draft = workspace.interaction(id);
     draft.setSource('${draft.source}\n-- 新版');
-    await app.saveInteraction(id);
+    await workspace.saveInteraction(id);
     expect(lease.protocol.digest, oldDigest);
 
     // 活跃租约期间禁止删除，报错不含旧“升级页”字样且包含持有方名称
     await expectLater(
-      app.deleteInteraction(id),
+      workspace.deleteInteraction(id),
       throwsA(
         isA<StateError>().having(
           (e) => e.message,
@@ -176,12 +213,13 @@ void main() {
       (pid) => referenced && pid == id,
     );
     expect(app.isReferenced(id), isTrue);
-    await app.deleteInteraction(id);
+    await workspace.deleteInteraction(id);
     await Future<void>.delayed(Duration.zero);
     expect(deletedEvents, hasLength(1));
     expect(deletedEvents.single.id, id);
     expect(deletedEvents.single.isInteraction, isTrue);
     unregister();
+    workspace.dispose();
     app.dispose();
   });
 

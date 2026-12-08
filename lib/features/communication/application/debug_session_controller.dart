@@ -32,8 +32,8 @@ class DebugSessionController extends ChangeNotifier {
     this.session, {
     DebugHistorySearchRunner? searchRunner,
   }) : _searchRunner = searchRunner ?? searchSessionHistory {
-    following = session.display.follow;
-    historyWindow.reset(
+    _following = session.display.follow;
+    _historyWindow.reset(
       session.history,
       latest: () => session.latest,
       liveRange: () =>
@@ -46,28 +46,119 @@ class DebugSessionController extends ChangeNotifier {
     OpenCommunicationSession session, {
     DebugHistorySearchRunner? searchRunner,
   }) {
-    return session.attachResource<DebugSessionController>(
+    return session.attachDebugController(
       () => DebugSessionController._(session, searchRunner: searchRunner),
-      onClose: (controller) => controller.dispose(),
     );
   }
 
   final OpenCommunicationSession session;
   final DebugHistorySearchRunner _searchRunner;
-  final SessionHistoryWindowController historyWindow =
+  final SessionHistoryWindowController _historyWindow =
       SessionHistoryWindowController();
   final SessionDisplayRows projection = SessionDisplayRows();
 
   bool _disposed = false;
 
-  // ===== 跟随 / 浏览 / 窗口投影状态机 =====
-  bool following = false;
+  // ===== 跟随 / 浏览 / 窗口投影 / 异步跳转状态机 =====
+  bool _following = false;
+  int? _seekTarget;
+  (int, int)? _activeSeekTarget;
+  bool _seeking = false;
+
+  bool get following => _following;
+  int? get seekTarget => _seekTarget;
+  bool get isSeeking => _seeking;
+  int get windowRevision => _historyWindow.revision;
+  List<SessionRecord> get windowRecords => _historyWindow.records;
+  ({int first, int last})? get windowRange => _historyWindow.range;
+  bool get historyChanged => _historyWindow.historyChanged;
+  bool get skippedReceive => _historyWindow.skippedReceive;
+
+  bool isCurrentWindow(int generation) => _historyWindow.isCurrent(generation);
+  bool consumePublicationAdvance() =>
+      _historyWindow.consumePublicationAdvance();
+  void replaceWindow(List<SessionRecord> records) =>
+      _historyWindow.replace(records);
+  void extendWindow(
+    HistoryWindowPage page, {
+    required bool older,
+    required int? anchorSequence,
+  }) => _historyWindow.extend(
+    page,
+    older: older,
+    anchorSequence: anchorSequence,
+  );
+  bool containsSequence(int sequence) =>
+      _historyWindow.containsSequence(sequence);
+  int? pageCursor({required bool older}) =>
+      _historyWindow.pageCursor(older: older);
+  Future<void> preloadOldest() =>
+      _historyWindow.preloadOldest(hideReceive: session.display.hideReceive);
+
+  bool isActiveSeekTarget(int target) =>
+      _seekTarget == target || _activeSeekTarget == (target, windowRevision);
+
+  /// 登记历史跳转目标并进入浏览态；更晚的目标直接覆盖尚未执行的旧目标。
+  void requestSeek(int target) {
+    if (_disposed) return;
+    _seekTarget = target;
+    _following = false;
+    _historyWindow.invalidateReads();
+  }
+
+  void clearPendingSeek() {
+    _seekTarget = null;
+  }
+
+  /// 串行消费待处理的跳转目标（先尝试内存锚点，未命中再异步读取磁盘页）。
+  Future<void> runSeekLoop({
+    required bool Function(int target, int generation) tryJumpInMemory,
+    required void Function(HistorySeekPage page) onSeekPageLoaded,
+    required void Function(int generation, bool landed) onSeekStepFinished,
+    required void Function(Object error, int generation) onSeekError,
+    bool Function()? shouldStop,
+  }) async {
+    _seeking = true;
+    try {
+      while (_seekTarget != null) {
+        final target = _seekTarget!;
+        _seekTarget = null;
+        final generation = windowRevision;
+        _activeSeekTarget = (target, generation);
+        try {
+          var landed =
+              isCurrentWindow(generation) && tryJumpInMemory(target, generation);
+          if (!landed && isCurrentWindow(generation)) {
+            final page = await _historyWindow.seek(
+              target,
+              hideReceive: session.display.hideReceive,
+            );
+            if (isCurrentWindow(generation) && page != null) {
+              _historyWindow.replace(page.records);
+              onSeekPageLoaded(page);
+              landed = true;
+            }
+          }
+          onSeekStepFinished(generation, landed);
+        } catch (error) {
+          if (isCurrentWindow(generation)) {
+            onSeekError(error, generation);
+          }
+        }
+        if (shouldStop?.call() ?? false) break;
+      }
+    } finally {
+      _activeSeekTarget = null;
+      _seeking = false;
+    }
+  }
 
   /// 将历史窗口与跟随状态重置到会话最新数据。
   void resetWindow({bool? follow}) {
     if (_disposed) return;
-    following = follow ?? session.display.follow;
-    historyWindow.reset(
+    _seekTarget = null;
+    _following = follow ?? session.display.follow;
+    _historyWindow.reset(
       session.history,
       latest: () => session.latest,
       liveRange: () =>
@@ -79,16 +170,16 @@ class DebugSessionController extends ChangeNotifier {
   void enterLiveFollow() {
     if (_disposed) return;
     _paused = false;
-    following = true;
-    historyWindow.invalidateReads();
-    historyWindow.replace(session.latest);
+    _following = true;
+    _historyWindow.invalidateReads();
+    _historyWindow.replace(session.latest);
     notifyListeners();
   }
 
   /// 退出实时跟随进入历史浏览态。
   void enterBrowseMode() {
-    if (_disposed || !following) return;
-    following = false;
+    if (_disposed || !_following) return;
+    _following = false;
   }
 
   /// 按当前显示配置将窗口记录投影为可渲染行索引。
@@ -100,9 +191,9 @@ class DebugSessionController extends ChangeNotifier {
   }) {
     final display = session.display;
     projection.replace(
-      sourceRecords ?? historyWindow.records,
+      sourceRecords ?? _historyWindow.records,
       hideReceive: display.hideReceive,
-      liveTail: liveTail ?? following,
+      liveTail: liveTail ?? _following,
       framing: display.framing,
       frameProtocol: frameProtocol,
       frameGapMs: display.frameGapMs,
@@ -112,23 +203,23 @@ class DebugSessionController extends ChangeNotifier {
   }
 
   Future<HistoryAnchorPage?> restoreAnchor(int sequence) =>
-      historyWindow.restore(sequence);
+      _historyWindow.restore(sequence);
 
   Future<HistorySeekPage?> seekToSequence(int target) =>
-      historyWindow.seek(target, hideReceive: session.display.hideReceive);
+      _historyWindow.seek(target, hideReceive: session.display.hideReceive);
 
   Future<HistoryWindowPage?> loadAdjacent({
     required bool older,
     required int cursor,
     required bool Function() stillBrowsing,
-  }) => historyWindow.readAdjacent(
+  }) => _historyWindow.readAdjacent(
     cursor: cursor,
     older: older,
     hideReceive: session.display.hideReceive,
     stillBrowsing: stillBrowsing,
   );
 
-  void invalidateHistoryReads() => historyWindow.invalidateReads();
+  void invalidateHistoryReads() => _historyWindow.invalidateReads();
 
   // ===== 暂停冻结状态机 =====
   bool _paused = false;
@@ -294,7 +385,8 @@ class DebugSessionController extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    historyWindow.invalidateReads();
+    _seekTarget = null;
+    _historyWindow.invalidateReads();
     _searchGeneration++;
     _searchDebounce?.cancel();
     _searchDebounce = null;

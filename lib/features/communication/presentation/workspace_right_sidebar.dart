@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
 import '../application/communication_sessions.dart';
+import '../application/quick_command_catalog.dart';
+import '../application/quick_command_runner.dart';
 import '../../../shared/design_system/desktop_theme.dart';
 import 'communication_session_list.dart';
 import 'quick_command_panel.dart';
@@ -48,6 +50,8 @@ class WorkspaceRightSidebar extends StatefulWidget {
   const WorkspaceRightSidebar({
     super.key,
     required this.sessions,
+    this.quickCommands,
+    this.quickCommandRunner,
     required this.onCollapse,
     this.selectedSessionId,
     this.selectedSessionIdListenable,
@@ -55,6 +59,8 @@ class WorkspaceRightSidebar extends StatefulWidget {
   });
 
   final CommunicationSessions sessions;
+  final QuickCommandCatalog? quickCommands;
+  final QuickCommandRunner? quickCommandRunner;
   final VoidCallback onCollapse;
   final String? selectedSessionId;
   final ValueListenable<String?>? selectedSessionIdListenable;
@@ -149,6 +155,8 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
       ),
       RightSidebarPanel.quickCommands => QuickCommandPanel(
         sessions: widget.sessions,
+        catalog: widget.quickCommands,
+        runner: widget.quickCommandRunner,
       ),
     };
   }

@@ -4,10 +4,13 @@ import 'dart:typed_data';
 
 import 'package:clovecom/features/communication/application/communication_runtime.dart';
 import 'package:clovecom/features/communication/application/communication_sessions.dart';
+import 'package:clovecom/features/communication/application/quick_command_catalog.dart';
+import 'package:clovecom/features/communication/application/quick_command_runner.dart';
 import 'package:clovecom/features/communication/application/communication_transport.dart';
 import 'package:clovecom/features/communication/application/network/interface_scan.dart';
 import 'package:clovecom/features/communication/domain/interface_params.dart';
 import 'package:clovecom/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom/features/lua/lua.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -54,7 +57,11 @@ void main() {
       runtime: runtime,
       defaults: DisplayConfig.new,
     );
+    final catalog = QuickCommandCatalog();
+    final runner = QuickCommandRunner(catalog: catalog, sessions: sessions);
     addTearDown(() async {
+      runner.dispose();
+      catalog.dispose();
       sessions.dispose();
       await runtime.dispose();
     });
@@ -70,8 +77,7 @@ void main() {
       payload: '02',
       enabled: true,
     );
-    sessions.replaceQuickCommands([first]);
-    final runner = sessions.quickCommandRunner;
+    catalog.replaceAll([first]);
 
     final oldReply = Completer<bool>();
     final oldRun = runner.startBatch(
@@ -81,7 +87,7 @@ void main() {
     expect(runner.activeIndex, 0);
     runner.stopBatch();
 
-    sessions.replaceQuickCommands([first, second]);
+    catalog.replaceAll([first, second]);
     final sent = <SessionQuickCommand>[];
     final newRun = runner.startBatch(
       repeat: false,
@@ -119,12 +125,19 @@ void main() {
     final sessions = CommunicationSessions(
       runtime: runtime,
       defaults: DisplayConfig.new,
+    );
+    final catalog = QuickCommandCatalog();
+    final runner = QuickCommandRunner(
+      catalog: catalog,
+      sessions: sessions,
       terminalInputWriter: (session, bytes) async {
         terminalWrites.add((session.id, Uint8List.fromList(bytes)));
         return SerialWriteResult.success(bytes.length);
       },
     );
     addTearDown(() async {
+      runner.dispose();
+      catalog.dispose();
       sessions.dispose();
       await runtime.dispose();
     });
@@ -157,7 +170,6 @@ void main() {
     await sessions.connect('c2', group);
     sessions['c2']!.display.mode = SessionViewMode.terminal;
 
-    final runner = sessions.quickCommandRunner;
     runner.toggleTarget('c1');
     runner.toggleTarget('c2');
 
@@ -217,11 +229,17 @@ void main() {
       defaults: DisplayConfig.new,
       protocolLibrary: library,
     );
+    final catalog = QuickCommandCatalog(
+      protocolLibrary: library,
+      onNotice: sessions.emitNotice,
+    );
     addTearDown(() async {
+      catalog.dispose();
       sessions.dispose();
       await runtime.dispose();
     });
     await sessions.ready;
+    await catalog.ready;
 
     final notices = <CommunicationNotice>[];
     final sub = sessions.notices.listen(notices.add);
@@ -244,7 +262,7 @@ void main() {
     display.framing = SessionFramingMode.protocol;
     display.frameProtocolId = parseProto.id;
     display.mode = SessionViewMode.terminal; // 终端模式（调试视图未挂载）
-    sessions.addQuickCommand(
+    catalog.add(
       SessionQuickCommand(
         name: '发文件',
         payload: '',
@@ -259,13 +277,19 @@ void main() {
     expect(library.isReferenced(parseProto.id), isTrue);
     expect(library.isReferenced(interactionProto.id), isTrue);
 
+    final workspace = LuaWorkspaceService(
+      scriptStore: library.scriptStore,
+      runtime: library.runtime,
+    )..syncFromStore();
+    addTearDown(workspace.dispose);
+
     await library.deleteProtocol(parseProto.id);
-    await library.deleteInteraction(interactionProto.id);
+    await workspace.deleteInteraction(interactionProto.id);
     await Future<void>.delayed(Duration.zero);
 
     expect(library.isReferenced(parseProto.id), isFalse);
     expect(library.isReferenced(interactionProto.id), isFalse);
-    expect(sessions.quickCommands.first.protocolId, isNull);
+    expect(catalog.commands.first.protocolId, isNull);
     expect(notices.length, 2);
     expect(notices[0].message, contains(parseProto.name));
     expect(notices[1].message, contains(interactionProto.name));

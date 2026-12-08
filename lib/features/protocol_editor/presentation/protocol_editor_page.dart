@@ -7,7 +7,6 @@ library;
 
 import 'dart:convert';
 
-import 'interaction_editor.dart';
 import 'protocol_message_editor.dart';
 import 'protocol_tree_panel.dart';
 import 'protocol_field_library.dart';
@@ -35,7 +34,6 @@ class ProtocolEditorPage extends StatefulWidget {
 }
 
 class _ProtocolEditorPageState extends State<ProtocolEditorPage> {
-  bool _interactionMode = false;
   int _panelTab = 0; // 0=帧结构 1=二进制预览
   Object? _selectedFieldIdentity;
   String? _selectedProtocolId;
@@ -183,31 +181,10 @@ class _ProtocolEditorPageState extends State<ProtocolEditorPage> {
         context.read<StatusBarService?>()?.update(
           PageModuleId.protocolEditor,
           StatusBarInfo(
-            text:
-                '协议库：${library.savedProtocols.length} 个解析协议 · ${library.savedInteractions.length} 个交互协议',
+            text: '协议库：${library.savedProtocols.length} 个解析协议',
             icon: Icons.schema_outlined,
           ),
         );
-        final selector = DsSubTabBar(
-          selectedIndex: _interactionMode ? 1 : 0,
-          onSelected: (index) => setState(() => _interactionMode = index == 1),
-          tabs: const [
-            DsSubTabItem(label: '解析协议编辑', icon: Icons.schema_outlined),
-            DsSubTabItem(label: '交互协议编辑', icon: Icons.code_rounded),
-          ],
-        );
-        if (_interactionMode) {
-          return InteractionEditor(
-            application: library,
-            subTabs: const [
-              DsSubTabItem(label: '解析协议编辑', icon: Icons.schema_outlined),
-              DsSubTabItem(label: '交互协议编辑', icon: Icons.code_rounded),
-            ],
-            selectedSubTab: 1,
-            onSelectSubTab: (index) =>
-                setState(() => _interactionMode = index == 1),
-          );
-        }
         if (_activeDraftId != _draft?.id) {
           _activeDraftId = _draft?.id;
           _selectedFieldIdentity = null;
@@ -220,7 +197,6 @@ class _ProtocolEditorPageState extends State<ProtocolEditorPage> {
               ).indexOf(_selectedFieldIdentity!);
         return Column(
           children: [
-            selector,
             ProtocolFieldLibrary(
               draft: _draft,
               collapsed: _fieldLibraryCollapsed,

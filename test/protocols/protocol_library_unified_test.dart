@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:clovecom/features/lua/lua.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
 import 'package:clovecom/features/communication/application/communication_runtime.dart';
 import 'package:clovecom/features/communication/application/communication_sessions.dart';
@@ -50,7 +51,13 @@ void main() {
     await runtime.openConnection('tcp-1');
     await runtime.openConnection('udp-1');
 
-    final draft = library.createInteraction(
+    final workspace = LuaWorkspaceService(
+      scriptStore: library.scriptStore,
+      runtime: library.runtime,
+    )..syncFromStore();
+    addTearDown(workspace.dispose);
+
+    final draft = workspace.createInteraction(
       '全接口文件接收测试',
       InteractionPurpose.fileReceive,
       source: '''--[[protocol-config
@@ -80,7 +87,7 @@ end
 return {run = run}
 ''',
     );
-    await library.saveInteraction(draft.id);
+    await workspace.saveInteraction(draft.id);
 
     final tempDir = await Directory.systemTemp.createTemp('clovecom-lua-out-');
     addTearDown(() => tempDir.delete(recursive: true));

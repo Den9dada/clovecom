@@ -23,10 +23,13 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
     rootBundle.loadString('docs/development/lua-host-api.md'),
     rootBundle.loadString('docs/development/lua-script-guide.md'),
     rootBundle.loadString('docs/development/lua-ai-prompt.md'),
+    rootBundle.loadString('docs/development/lua-general-ai-prompt.md'),
   ]);
   int _tab = 0;
+  int _promptKind = 0; // 0=交互协议 1=通用脚本
   String _chapter = '';
   double _transparency = 0;
+  double? _lastResizeGlobalY;
   static const double _maxTransparency = 0.85;
 
   @override
@@ -64,7 +67,7 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      '接口说明',
+                      'Lua说明',
                       style: traeworkText(
                         weight: FontWeight.w600,
                         color: tokens.textPrimary,
@@ -89,7 +92,7 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
                 const SizedBox(width: 6),
                 DsButton(
                   key: const ValueKey('lua-ai-prompt-tab'),
-                  label: 'AI协议编辑提示词',
+                  label: 'Lua编辑提示词',
                   active: _tab == 2,
                   size: DsButtonSize.sm,
                   onPressed: () => _selectTab(2),
@@ -112,12 +115,13 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
             future: _documents,
             builder: (context, snapshot) {
               if (snapshot.hasError) {
-                return const Center(child: Text('接口说明载入失败，请重新打开面板'));
+                return const Center(child: Text('Lua说明载入失败，请重新打开面板'));
               }
               if (!snapshot.hasData) {
                 return const Center(child: CircularProgressIndicator());
               }
-              final currentDocument = snapshot.data![_tab];
+              final docIndex = _tab == 2 ? (2 + _promptKind) : _tab;
+              final currentDocument = snapshot.data![docIndex];
               final chapters = _chapters(currentDocument);
               return Column(
                 children: [
@@ -152,9 +156,27 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
                           if (_tab == 2) ...[
                             const SizedBox(width: 8),
                             DsButton(
+                              key: const ValueKey('lua-prompt-interaction'),
+                              label: '交互协议',
+                              active: _promptKind == 0,
+                              size: DsButtonSize.sm,
+                              onPressed: () => _selectPromptKind(0),
+                            ),
+                            const SizedBox(width: 4),
+                            DsButton(
+                              key: const ValueKey('lua-prompt-general'),
+                              label: '通用脚本',
+                              active: _promptKind == 1,
+                              size: DsButtonSize.sm,
+                              onPressed: () => _selectPromptKind(1),
+                            ),
+                            const SizedBox(width: 8),
+                            DsButton(
                               key: const ValueKey('lua-ai-prompt-copy'),
                               label: '复制',
-                              tooltip: '复制完整 AI 协议编辑提示词',
+                              tooltip: _promptKind == 0
+                                  ? '复制交互协议 Lua 编辑提示词'
+                                  : '复制通用脚本 Lua 编辑提示词',
                               icon: Icons.copy_outlined,
                               size: DsButtonSize.md,
                               onPressed: () => _copyPrompt(currentDocument),
@@ -170,7 +192,9 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
                   ),
                   Expanded(
                     child: SelectionArea(
-                      key: ValueKey('lua-api-selection-$_tab-$_chapter'),
+                      key: ValueKey(
+                        'lua-api-selection-$_tab-$_promptKind-$_chapter',
+                      ),
                       contextMenuBuilder: _buildContextMenu,
                       child: Scrollbar(
                         controller: _scroll,
@@ -218,10 +242,21 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
           child: GestureDetector(
             key: const ValueKey('lua-api-resize'),
             behavior: HitTestBehavior.opaque,
-            onVerticalDragUpdate: (details) =>
-                widget.onResize(details.delta.dy),
+            onVerticalDragStart: (details) {
+              _lastResizeGlobalY = details.globalPosition.dy;
+            },
+            onVerticalDragUpdate: (details) {
+              final currentY = details.globalPosition.dy;
+              final previousY = _lastResizeGlobalY;
+              _lastResizeGlobalY = currentY;
+              if (previousY != null) {
+                widget.onResize(currentY - previousY);
+              }
+            },
+            onVerticalDragEnd: (_) => _lastResizeGlobalY = null,
+            onVerticalDragCancel: () => _lastResizeGlobalY = null,
             child: SizedBox(
-              height: 12,
+              height: 14,
               child: Center(
                 child: Container(
                   width: 36,
@@ -252,10 +287,20 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
     _ => '提示词说明',
   };
 
+  void _selectPromptKind(int kind) {
+    if (_promptKind == kind) return;
+    setState(() {
+      _promptKind = kind;
+      _chapter = '';
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
   Future<void> _copyPrompt(String prompt) async {
     await Clipboard.setData(ClipboardData(text: prompt));
     if (mounted) {
-      showDsToast('已复制 AI 协议编辑提示词', kind: DsToastKind.success);
+      final label = _promptKind == 0 ? '交互协议' : '通用脚本';
+      showDsToast('已复制$label Lua 编辑提示词', kind: DsToastKind.success);
     }
   }
 

@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../shared/design_system/widgets/ds_toast.dart';
 import '../../../shared/platform/configuration_file.dart';
 import '../../../shared/platform/file_dialogs.dart';
-import '../application/communication_sessions.dart';
+import '../application/quick_command_catalog.dart';
 import '../application/quick_commands_store.dart';
 
 enum _ImportMode { append, replace }
@@ -14,7 +14,7 @@ const _jsonFilter = FileDialogFilter('JSON 文件', ['json']);
 
 Future<void> importQuickCommands({
   required BuildContext context,
-  required CommunicationSessions sessions,
+  required QuickCommandCatalog catalog,
   required bool Function() isCurrent,
   required VoidCallback prepareReplacement,
 }) async {
@@ -27,8 +27,8 @@ Future<void> importQuickCommands({
       showDsToast('配置文件中不包含有效的快捷指令', kind: DsToastKind.warning);
       return;
     }
-    if (sessions.quickCommands.isEmpty) {
-      sessions.replaceQuickCommands(imported);
+    if (catalog.commands.isEmpty) {
+      catalog.replaceAll(imported);
     } else {
       final mode = await showDialog<_ImportMode>(
         context: context,
@@ -54,9 +54,9 @@ Future<void> importQuickCommands({
       if (!context.mounted || !isCurrent() || mode == null) return;
       if (mode == _ImportMode.replace) {
         prepareReplacement();
-        sessions.replaceQuickCommands(imported);
+        catalog.replaceAll(imported);
       } else {
-        sessions.appendQuickCommands(imported);
+        catalog.appendAll(imported);
       }
     }
     showDsToast('已导入 ${imported.length} 条快捷指令', kind: DsToastKind.success);
@@ -68,7 +68,7 @@ Future<void> importQuickCommands({
 }
 
 Future<void> exportQuickCommands({
-  required CommunicationSessions sessions,
+  required QuickCommandCatalog catalog,
   required bool Function() isCurrent,
 }) async {
   try {
@@ -78,7 +78,7 @@ Future<void> exportQuickCommands({
       filter: _jsonFilter,
     );
     if (savePath == null || savePath.isEmpty || !isCurrent()) return;
-    final commands = sessions.quickCommands;
+    final commands = catalog.commands;
     final count = commands.length;
     await replaceConfigurationFile(
       File(savePath),

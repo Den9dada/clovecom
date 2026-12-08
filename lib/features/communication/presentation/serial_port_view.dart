@@ -9,6 +9,8 @@ import '../../../shared/workbench/status_bar_service.dart';
 import '../application/communication_configuration_store.dart';
 import '../application/communication_runtime.dart';
 import '../application/communication_sessions.dart';
+import '../application/quick_command_catalog.dart';
+import '../application/quick_command_runner.dart';
 import '../application/session_history_search.dart';
 import '../../../shared/workbench/page_module_id.dart';
 import '../../../shared/design_system/desktop_theme.dart';
@@ -35,6 +37,9 @@ class _SerialPortViewState extends State<SerialPortView> {
   late final CommunicationRuntime _runtime;
   late final bool _ownsRuntime;
   late final CommunicationSessions _sessions;
+  late final QuickCommandCatalog _quickCommands;
+  late final bool _ownsQuickCommands;
+  late final QuickCommandRunner _quickCommandRunner;
   StreamSubscription<CommunicationNotice>? _noticesSub;
 
   @override
@@ -43,17 +48,27 @@ class _SerialPortViewState extends State<SerialPortView> {
     final external = widget.runtime ?? context.read<CommunicationRuntime?>();
     _ownsRuntime = external == null;
     final runtime = _runtime = external ?? CommunicationRuntime();
+    final protocolLibrary = context.read<ProtocolLibrary?>();
     _sessions = CommunicationSessions(
       runtime: runtime,
       defaults: DisplayConfig.new,
-      protocolLibrary: context.read<ProtocolLibrary?>(),
-      terminalInputWriter: (session, bytes) =>
-          TerminalSessionController.of(session).sendInput(bytes),
+      protocolLibrary: protocolLibrary,
       store: runtime.configurationStore == null
           ? null
           : FileCommunicationConfigurationStore(
               filename: 'interface_communication_sessions.json',
             ),
+    );
+    final externalCatalog = context.read<QuickCommandCatalog?>();
+    _ownsQuickCommands = externalCatalog == null;
+    _quickCommands =
+        externalCatalog ?? QuickCommandCatalog(protocolLibrary: protocolLibrary);
+    _quickCommands.setNoticeSink(_sessions.emitNotice);
+    _quickCommandRunner = QuickCommandRunner(
+      catalog: _quickCommands,
+      sessions: _sessions,
+      terminalInputWriter: (session, bytes) =>
+          TerminalSessionController.of(session).sendInput(bytes),
     );
     _sessions.addListener(_updateStatus);
     _noticesSub = _sessions.notices.listen(_showNotice);
@@ -94,6 +109,9 @@ class _SerialPortViewState extends State<SerialPortView> {
   void dispose() {
     unawaited(_noticesSub?.cancel());
     _noticesSub = null;
+    _quickCommandRunner.dispose();
+    _quickCommands.setNoticeSink(null);
+    if (_ownsQuickCommands) _quickCommands.dispose();
     _sessions.removeListener(_updateStatus);
     _sessions.dispose();
     if (_ownsRuntime) unawaited(_runtime.dispose());
@@ -116,6 +134,8 @@ class _SerialPortViewState extends State<SerialPortView> {
       Expanded(
         child: CommunicationSessionWorkspace(
           sessions: _sessions,
+          quickCommands: _quickCommands,
+          quickCommandRunner: _quickCommandRunner,
           content: (context, session, connection, layoutMenu) =>
               _InterfaceSessionPane(
                 key: ObjectKey(session),

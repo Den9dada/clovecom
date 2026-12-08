@@ -177,46 +177,15 @@ class SessionSendBarState extends State<SessionSendBar> {
       _controller.protocolLibrary ?? context.read<ProtocolLibrary?>();
 
   Future<void> _startFileTransfer() async {
-    final library = _readProtocolLibrary();
-    if (library == null || session.closed) return;
-    final task = _protocolTask;
-    if (task?.isActive == true || !_canSend) return;
-    final kind = _transferKind;
-    final protocolId =
-        _controller.resolvedTransferProtocolId(kind) ??
-        library.resolveInteractionId(
-          preferredId: _controller.transferProtocolIdFor(kind),
-          purposes: SessionSendController.purposesFor(kind),
-          fallbackName: SessionSendController.defaultProtocolNameFor(kind),
-        );
-    if (protocolId == null) {
+    if (session.closed || _protocolTask?.isActive == true || !_canSend) return;
+    final outcome = await _controller.startTransferTaskValidated(
+      libraryOverride: _readProtocolLibrary(),
+    );
+    if (!outcome.succeeded && mounted && outcome.errorMessage != null) {
       showDsToast(
-        '协议库中暂无可用的「${_transferKindLabel(kind)}」协议',
-        kind: DsToastKind.warning,
+        outcome.errorMessage!,
+        kind: outcome.isWarning ? DsToastKind.warning : DsToastKind.error,
       );
-      return;
-    }
-    final sendPath = _controller.transferFilePath.trim();
-    final receivePath = _controller.transferDirectory.trim();
-    if (kind == ProtocolTaskKind.fileSend && sendPath.isEmpty) {
-      showDsToast('请先选择待发送文件', kind: DsToastKind.warning);
-      return;
-    }
-    if (kind == ProtocolTaskKind.fileReceive && receivePath.isEmpty) {
-      showDsToast('请先选择接收文件保存目录', kind: DsToastKind.warning);
-      return;
-    }
-    try {
-      await _controller.startTransferTask(
-        protocolId: protocolId,
-        kind: kind,
-        filePath: sendPath,
-        directoryPath: receivePath,
-      );
-    } catch (error) {
-      if (mounted) {
-        showDsToast('$error', kind: DsToastKind.error);
-      }
     }
   }
 

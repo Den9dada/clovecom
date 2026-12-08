@@ -9,6 +9,7 @@ import 'package:clovecom/features/communication/application/communication_config
 import 'package:clovecom/features/communication/application/communication_runtime.dart';
 import 'package:clovecom/features/communication/application/communication_sessions.dart';
 import 'package:clovecom/features/communication/application/communication_transport.dart';
+import 'package:clovecom/features/communication/application/quick_command_catalog.dart';
 import 'package:clovecom/features/communication/application/quick_commands_store.dart';
 import 'package:clovecom/app/platform/app_update_preferences.dart';
 import 'package:clovecom/shared/platform/configuration_file.dart';
@@ -149,9 +150,6 @@ void main() {
   });
 
   test('会话布局只读取当前版本，未版本化或未来版本保留原文件', () async {
-    final commands = FileQuickCommandsStore(
-      resolveFile: () async => file('commands.json'),
-    );
     final runtime = CommunicationRuntime();
     try {
       for (final contents in [
@@ -165,7 +163,6 @@ void main() {
           runtime: runtime,
           defaults: DisplayConfig.new,
           store: FileCommunicationConfigurationStore(file: target),
-          quickCommandsStore: commands,
           historyRoot: () async => directory,
         );
         try {
@@ -228,16 +225,17 @@ void main() {
       runtime: runtime,
       defaults: DisplayConfig.new,
       store: FileCommunicationConfigurationStore(file: layout),
-      quickCommandsStore: FileQuickCommandsStore(
-        resolveFile: () async => commands,
-      ),
       historyRoot: () async => directory,
+    );
+    final catalog = QuickCommandCatalog(
+      store: FileQuickCommandsStore(resolveFile: () async => commands),
     );
     try {
       await sessions.ready;
-      expect(sessions.quickCommands, isEmpty);
-      expect(sessions.outputError, contains('快捷指令配置读取失败'));
-      await expectLater(sessions.saveQuickCommandsNow(), throwsFormatException);
+      await catalog.ready;
+      expect(catalog.commands, isEmpty);
+      expect(catalog.outputError, contains('快捷指令配置读取失败'));
+      await expectLater(catalog.saveNow(), throwsFormatException);
       sessions.saveSidebarLayout(width: 320, expanded: false);
       await sessions.flushLayout();
       expect(
@@ -246,6 +244,7 @@ void main() {
       );
       expect(await commands.readAsString(), unreadable);
     } finally {
+      catalog.dispose();
       sessions.dispose();
       await runtime.dispose();
     }

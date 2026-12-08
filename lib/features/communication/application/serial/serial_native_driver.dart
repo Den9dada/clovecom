@@ -1,11 +1,12 @@
 import 'dart:typed_data';
 
-import '../../domain/serial_port_model.dart';
+import '../../../../shared/transport/connection_definition.dart'
+    show SerialInterfaceParams;
 
 /// 操作系统边界；实例只能在串口 worker 内创建和使用。
 /// start 不等待完成；poll 的 pending 期间必须保留原生缓冲和 OVERLAPPED。
 abstract interface class SerialNativeDriver {
-  void open(SerialPortConfig config);
+  void open(SerialInterfaceParams config);
   int get availableBytes;
   void startWrite(Uint8List bytes);
   SerialNativeCompletion pollWrite();

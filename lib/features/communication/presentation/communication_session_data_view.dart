@@ -151,9 +151,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
           bool atTail,
         })?
       >(null);
-  int? _seekTarget;
-  (int, int)? _activeSeekTarget;
-  bool _seeking = false, _seekScheduled = false;
+  bool _seekScheduled = false;
   double _dragOffset = 0, _wheelRemainder = 0;
   final _viewportChanges = ValueNotifier(0);
   final _chromeChanges = ValueNotifier(0);
@@ -190,15 +188,13 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   );
   final _visibleTextLayouts = _VisibleTextLayouts();
   final _timestampLabel = SessionTimestampLabel();
-  SessionHistoryWindowController get _historyWindow => _debug.historyWindow;
-  int get _generation => _historyWindow.revision;
-  List<SessionRecord> get _window => _historyWindow.records;
+  int get _generation => _debug.windowRevision;
+  List<SessionRecord> get _window => _debug.windowRecords;
   List<SessionRecord>? _fixedHeightWindow;
   bool _historySeekLayout = false;
   (int, int)? _center;
   bool _loading = false, _correcting = false;
   bool get _following => _debug.following;
-  set _following(bool value) => _debug.following = value;
   bool _active = true, _refreshPending = false;
   bool _tailLayout = false, _tailSyncScheduled = false;
   bool? _towardsOlder;
@@ -297,13 +293,11 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     if (_debug.paused) {
       _debug.resume();
     }
-    _seekTarget = target;
+    _debug.requestSeek(target);
     _scroll.cancelPendingWheel();
-    _historyWindow.invalidateReads();
     _scroll.nextLayoutOffset = null;
     _wheelRemainder = 0;
     _towardsOlder = null;
-    _following = false;
     _correcting = false;
     _selection.text = '';
     _loading = false;
@@ -397,7 +391,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
 
   @override
   void dispose() {
-    _seekTarget = null;
+    _debug.clearPendingSeek();
     _protocolLibrary?.catalogChanges.removeListener(_onProtocolCatalogChanged);
     _protocolLibrary = null;
     _lastObservedFrameProtocol = null;
@@ -440,7 +434,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     _chromeIssue = null;
     _resetWindow();
     if (session.historyAnchor case final anchor?) {
-      _following = false;
+      _debug.enterBrowseMode();
       _tailLayout = false;
       _scroll.nextLayoutOffset = null;
       _replaceHistoryWindow(const []);
@@ -453,19 +447,12 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   void _resetWindow() {
     _pendingLiveViews.remove(this);
     _scroll.nextLayoutOffset = null;
-    _seekTarget = null;
     _scrollbarPreview.value = null;
     _scroll.cancelPendingWheel();
     _wheelRemainder = 0;
-    _historyWindow.reset(
-      session.history,
-      latest: () => session.latest,
-      liveRange: () =>
-          (first: session.firstLatestSequence, last: session.latestSequence),
-    );
+    _debug.resetWindow();
     _historySeekLayout = false;
     _center = null;
-    _following = display.follow;
     _tailSyncScheduled = false;
     _tailLayout = false;
     if (_following && _window.isNotEmpty) {
@@ -517,7 +504,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     }
     _refreshPending = false;
     _refreshChrome();
-    if (_historyWindow.historyChanged) {
+    if (_debug.historyChanged) {
       _debug.resume();
       setState(_resetWindow);
       if (_following) _scrollToTail();
@@ -546,7 +533,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
         _pendingLiveViews.add(this);
         _scheduleLiveFrame();
       }
-    } else if (_historyWindow.consumePublicationAdvance()) {
+    } else if (_debug.consumePublicationAdvance()) {
       _checkEdges();
     }
   }
@@ -556,7 +543,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
         _debug.paused ||
         !_following ||
         _selection.hasText ||
-        _historyWindow.historyChanged ||
+        _debug.historyChanged ||
         _window.lastOrNull?.sequence == session.latestSequence) {
       return;
     }
@@ -757,7 +744,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   }
 
   void _replaceHistoryWindow(List<SessionRecord> records) {
-    _historyWindow.replace(records);
+    _debug.replaceWindow(records);
     _historySeekLayout = false;
   }
 
@@ -828,8 +815,8 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     final generation = _generation;
     _loading = true;
     try {
-      final page = await _historyWindow.restore(anchor.sequence);
-      if (!mounted || !_historyWindow.isCurrent(generation) || page == null) {
+      final page = await _debug.restoreAnchor(anchor.sequence);
+      if (!mounted || !_debug.isCurrentWindow(generation) || page == null) {
         return;
       }
       setState(() {
@@ -846,7 +833,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
         }
       });
     } catch (error) {
-      if (mounted && _historyWindow.isCurrent(generation)) {
+      if (mounted && _debug.isCurrentWindow(generation)) {
         _reportReadError(error);
       }
     } finally {
@@ -855,7 +842,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   }
 
   bool _onScroll(ScrollNotification event) {
-    if (event.depth != 0 || _correcting || _historyWindow.historyChanged) {
+    if (event.depth != 0 || _correcting || _debug.historyChanged) {
       return false;
     }
     final delta = switch (event) {
@@ -897,11 +884,11 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   }
 
   void _scrollDirection(double delta) {
-    if (_correcting || _historyWindow.historyChanged) return;
+    if (_correcting || _debug.historyChanged) return;
     if (delta < 0 && !_canScrollOlder) return;
     _towardsOlder = delta < 0;
     if (delta < 0 && _following) {
-      _following = false;
+      _debug.enterBrowseMode();
       // 滚动通知在布局后发出，工具栏在下一帧更新。
       final generation = _generation;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -947,7 +934,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     if (_wheelRemainder.abs() < 1) _wheelRemainder = 0;
   }
 
-  ({int first, int last})? get _historyRange => _historyWindow.range;
+  ({int first, int last})? get _historyRange => _debug.windowRange;
 
   void _seekFraction(double fraction, int first, int last) {
     if (fraction >= 1) {
@@ -959,16 +946,14 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     }
     final target = first + ((last - first) * fraction).round();
     _scrollbarPreview.value = fraction;
-    if (_seekTarget == target || _activeSeekTarget == (target, _generation)) {
+    if (_debug.isActiveSeekTarget(target)) {
       return;
     }
-    _seekTarget = target;
+    _debug.requestSeek(target);
     _scroll.cancelPendingWheel();
-    _historyWindow.invalidateReads();
     _scroll.nextLayoutOffset = null;
     _wheelRemainder = 0;
     _towardsOlder = null;
-    _following = false;
     _correcting = false;
     _selection.text = '';
     _loading = false;
@@ -976,7 +961,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   }
 
   void _requestHistorySeek() {
-    if (!mounted || _seeking || _seekTarget == null) return;
+    if (!mounted || _debug.isSeeking || _debug.seekTarget == null) return;
     if (!_draggingScrollbar) {
       unawaited(_seekHistory());
       return;
@@ -986,7 +971,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     // 帧开始时只处理最后一个拖动目标，已在内存中的记录可在本帧布局。
     SchedulerBinding.instance.scheduleFrameCallback((_) {
       _seekScheduled = false;
-      if (mounted && !_seeking && _seekTarget != null) {
+      if (mounted && !_debug.isSeeking && _debug.seekTarget != null) {
         unawaited(_seekHistory());
       }
     });
@@ -994,7 +979,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
 
   bool _jumpToMountedHistoryRow(int sequence) {
     if (!_scroll.hasClients ||
-        (_historyWindow.skippedReceive && !display.hideReceive)) {
+        (_debug.skippedReceive && !display.hideReceive)) {
       return false;
     }
     final position = _scroll.position;
@@ -1040,7 +1025,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   }
 
   bool _jumpToResidentHistoryRow(int sequence) {
-    if ((_historyWindow.skippedReceive && !display.hideReceive) ||
+    if ((_debug.skippedReceive && !display.hideReceive) ||
         sequence < (_historyRange?.first ?? sequence) ||
         !_scroll.hasClients ||
         !_scroll.position.hasViewportDimension) {
@@ -1065,64 +1050,44 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   }
 
   Future<void> _seekHistory() async {
-    _seeking = true;
-    try {
-      while (_seekTarget != null) {
-        final target = _seekTarget!;
-        _seekTarget = null;
-        final generation = _generation;
-        _activeSeekTarget = (target, generation);
-        try {
-          var landed =
-              mounted &&
-              _historyWindow.isCurrent(generation) &&
-              (_jumpToMountedHistoryRow(target) ||
-                  _jumpToResidentHistoryRow(target));
-          if (!landed && mounted && _historyWindow.isCurrent(generation)) {
-            final page = await _historyWindow.seek(
-              target,
-              hideReceive: display.hideReceive,
-            );
+    await _debug.runSeekLoop(
+      tryJumpInMemory: (target, generation) =>
+          mounted &&
+          (_jumpToMountedHistoryRow(target) ||
+              _jumpToResidentHistoryRow(target)),
+      onSeekPageLoaded: (page) {
+        if (!mounted) return;
+        _replaceHistoryWindow(page.records);
+        _historySeekLayout = true;
+        // 首屏落位后按可见距离补齐后续记录。
+        if (page.fromDisk) _towardsOlder = false;
+        _recenter((sequence: page.sequence, byteOffset: 0, offset: 0));
+        _viewportChanges.value++;
+        _chromeChanges.value++;
+      },
+      onSeekStepFinished: (generation, landed) {
+        if (!mounted || generation != _generation) return;
+        if (landed) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted &&
-                _historyWindow.isCurrent(generation) &&
-                page != null) {
-              _replaceHistoryWindow(page.records);
-              _historySeekLayout = true;
-              // 首屏落位后按可见距离补齐后续记录。
-              if (page.fromDisk) _towardsOlder = false;
-              _recenter((sequence: page.sequence, byteOffset: 0, offset: 0));
-              _viewportChanges.value++;
-              _chromeChanges.value++;
-              landed = true;
-            }
-          }
-          if (mounted && generation == _generation) {
-            if (landed) {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted &&
-                    generation == _generation &&
-                    !_draggingScrollbar) {
-                  _scrollbarPreview.value = null;
-                  _checkEdges();
-                }
-              });
-            } else if (!_draggingScrollbar) {
+                generation == _generation &&
+                !_draggingScrollbar) {
               _scrollbarPreview.value = null;
+              _checkEdges();
             }
-          }
-        } catch (error) {
-          if (mounted && _historyWindow.isCurrent(generation)) {
-            _scrollbarPreview.value = null;
-            _reportReadError(error);
-          }
+          });
+        } else if (!_draggingScrollbar) {
+          _scrollbarPreview.value = null;
         }
-        if (_draggingScrollbar) break;
-      }
-    } finally {
-      _activeSeekTarget = null;
-      _seeking = false;
-      _requestHistorySeek();
-    }
+      },
+      onSeekError: (error, generation) {
+        if (!mounted) return;
+        _scrollbarPreview.value = null;
+        _reportReadError(error);
+      },
+      shouldStop: () => !mounted || _draggingScrollbar,
+    );
+    _requestHistorySeek();
   }
 
   bool _draggingScrollbar = false;
@@ -1130,7 +1095,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   void _endHistoryDrag() {
     _draggingScrollbar = false;
     _requestHistorySeek();
-    if (_scrollbarPreview.value == 1 || (!_seeking && !_correcting)) {
+    if (_scrollbarPreview.value == 1 || (!_debug.isSeeking && !_correcting)) {
       _scrollbarPreview.value = null;
       _checkEdges();
     }
@@ -1138,7 +1103,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
 
   Future<void> _preloadOldestHistory() async {
     if (!mounted || !_following) return;
-    await _historyWindow.preloadOldest(hideReceive: display.hideReceive);
+    await _debug.preloadOldest();
   }
 
   bool _coversHistory(({int first, int last}) range) =>
@@ -1353,7 +1318,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   }
 
   Future<void> _loadPage({required bool older}) async {
-    final cursor = _historyWindow.pageCursor(older: older);
+    final cursor = _debug.pageCursor(older: older);
     if (cursor == null) {
       _wheelRemainder = 0;
       return;
@@ -1361,16 +1326,15 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     final generation = _generation;
     bool stillBrowsing() =>
         mounted &&
-        _historyWindow.isCurrent(generation) &&
+        _debug.isCurrentWindow(generation) &&
         !_following &&
         _towardsOlder == older;
     _loading = true;
     var advanced = false;
     try {
-      final page = await _historyWindow.readAdjacent(
+      final page = await _debug.loadAdjacent(
         cursor: cursor,
         older: older,
-        hideReceive: display.hideReceive,
         stillBrowsing: stillBrowsing,
       );
       if (!stillBrowsing() || page == null) return;
@@ -1390,7 +1354,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
         _center = (row.record.sequence, row.start);
       }
       final previousLast = _window.last.sequence;
-      _historyWindow.extend(
+      _debug.extendWindow(
         page,
         older: older,
         anchorSequence: anchor?.sequence,
@@ -1398,9 +1362,9 @@ class _DataViewState extends State<CommunicationSessionDataView> {
       final center = _center;
       final tailMoved = _tailLayout && _window.last.sequence != previousLast;
       if (tailMoved ||
-          (center != null && !_historyWindow.containsSequence(center.$1))) {
+          (center != null && !_debug.containsSequence(center.$1))) {
         if (anchor != null &&
-            _historyWindow.containsSequence(anchor.sequence)) {
+            _debug.containsSequence(anchor.sequence)) {
           _recenter(anchor);
         } else {
           final wasTail = _tailLayout;
@@ -1416,7 +1380,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
       _viewportChanges.value++;
       _chromeChanges.value++;
     } catch (error) {
-      if (mounted && _historyWindow.isCurrent(generation)) {
+      if (mounted && _debug.isCurrentWindow(generation)) {
         _reportReadError(error);
       }
     } finally {
@@ -1463,16 +1427,16 @@ class _DataViewState extends State<CommunicationSessionDataView> {
 
   void _toggleReceiveVisibility() {
     final reveal = display.hideReceive;
-    final refill = reveal && _historyWindow.skippedReceive && !_following;
+    final refill = reveal && _debug.skippedReceive && !_following;
     final anchor = refill
         ? _visibleAnchor() ??
               session.historyAnchor ??
               (sequence: _window.first.sequence, byteOffset: 0, offset: 0.0)
         : null;
-    _historyWindow.invalidateReads();
+    _debug.invalidateHistoryReads();
     _scroll.nextLayoutOffset = null;
     _scroll.cancelPendingWheel();
-    _seekTarget = null;
+    _debug.clearPendingSeek();
     _scrollbarPreview.value = null;
     _loading = false;
     _correcting = false;
@@ -1556,7 +1520,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
         if (display.follow) {
           _returnToLatest();
         } else {
-          _following = false;
+          _debug.enterBrowseMode();
           _rememberAnchor();
         }
     }

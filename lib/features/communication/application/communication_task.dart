@@ -18,10 +18,10 @@ class ProtocolTaskStart {
 enum _TaskInputMode { undecided, bytes, raw }
 
 /// 绑定连接、链路轮次与任务身份的独占协议通道。
-class ProtocolTaskChannel {
+class ProtocolTaskChannel implements ConnectionTaskScope {
   ProtocolTaskChannel._(this._runtime, this.connection, this.kind)
     : taskId = 'task-${++_runtime._nextTaskId}',
-      ready = _runtime._connections[connection.id]!.sends.waitForInFlight();
+      ready = _runtime._connections[connection.id]!.waitForInFlightWrites();
   final CommunicationRuntime _runtime;
   final ConnectionSnapshot connection;
   final ProtocolTaskKind kind;
@@ -210,7 +210,7 @@ class ProtocolTaskChannel {
     final budget = _runtime.sendBudget;
     if (c == null
         ? bytes.length > budget.maxWriteBytes
-        : !c.sends.canAccept(bytes.length)) {
+        : !c.canAcceptWrite(bytes.length)) {
       return SerialWriteResult.failure('发送队列已满或内容超出预算', acceptedBytes: 0);
     }
     // 调用时复制内容，等待 ready 期间调用者修改草稿不会改变本次请求。
@@ -265,11 +265,11 @@ class ProtocolTaskChannel {
     raw?.closeSync();
     final c = _runtime._connections[connection.id];
     if (c != null && identical(c.task, this)) {
-      c.sends.rejectPending(reason ?? '任务已结束', scope: this);
+      c.rejectPendingWrites(reason ?? '任务已结束', scope: this);
       final transport = c.transport;
-      if (_runtime._canWrite(c) &&
+      if (c.canWrite &&
           transport is CancellableCommunicationTransport &&
-          c.sends.activeFor(this)) {
+          c.hasActiveWriteFor(this)) {
         unawaited(
           Future<void>.sync(
             () =>
@@ -314,5 +314,6 @@ extension ProtocolTasks on CommunicationRuntime {
     return ProtocolTaskStart(channel.connection, channel: channel);
   }
 
-  ProtocolTaskChannel? taskFor(String id) => _connections[id]?.task;
+  ProtocolTaskChannel? taskFor(String id) =>
+      _connections[id]?.task as ProtocolTaskChannel?;
 }

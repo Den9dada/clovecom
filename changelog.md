@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-12-08
+
+### refactor: 深化通信核心、快捷指令、控制器与 Lua/协议库接缝
+
+- **统一串口与连接配置词汇表**：将 `SerialInterfaceParams`、`TcpClientPrefs`、`TcpServerPrefs`、`UdpPrefs`、`NicEndpoint` 与 `ConnectionDefinition` 沉淀至 [connection_definition.dart](lib/shared/transport/connection_definition.dart)；`Win32SerialTransport`、`SerialNativeDriver`、`Win32SerialDriver` 直接消费 `SerialInterfaceParams`，`CommGateway.openEphemeral` 统一接收 `ConnectionDefinition`，移除 `SerialConfigTranslation`、`serialViewConfig`/`serialConnectionConfig` 与编辑器重复标签映射。
+- **封装 `ConnectionChannel` 深模块**：新增 [connection_channel.dart](lib/features/communication/application/connection_channel.dart)，将单条连接的代际轮次（`epoch`）、阶段迁移（`phase`）、`ConnectionLifecycleState` 与私有 `_WriteScheduler` 收拢至单一深模块，消除 `CommunicationRuntime` 跨 `part` 文件对内部字段的直接改写，并移除 [communication_write_scheduler.dart](lib/features/communication/application/communication_write_scheduler.dart)。
+- **拆分 `CommunicationSessions` 并独立工作区快捷指令**：提取 [quick_command_catalog.dart](lib/features/communication/application/quick_command_catalog.dart)（在应用根 `main.dart` 注入并订阅 `ProtocolLibrary` 删除联动），`QuickCommandRunner` 与面板直接消费 `QuickCommandCatalog`；同时移除 `OpenCommunicationSession._attachments` 服务袋，替换为显式类型化控制器槽位与协议绑定状态。
+- **深化调试与发送控制器**：将异步跳转/锚点状态机（`requestSeek` / `runSeekLoop`）与历史窗口操作收拢至 `DebugSessionController`，将文件传输协议解析与路径校验收拢至 `SessionSendController.startTransferTaskValidated`，视图层仅保留像素滚动与交互转发。
+- **对齐协议库与 `LuaWorkspaceService` 接缝**：将 `InteractionDraft` 迁入 `lib/features/lua/application/interaction_draft.dart`，由 `LuaWorkspaceService` 统一托管通用脚本与交互协议草稿编辑、校验、保存与删除；`ProtocolLibrary` 收窄为运行时协议快照、编解码与「协议租约」来源，并通过监听 `LuaScriptStore` 自动同步交互协议快照与删除事件。
+
+## 2026-12-07
+
+### feat: 独立 Lua 开发工具页、统一脚本存储、re_editor 代码编辑器与无 UI 跨页服务契约
+
+- **独立 Lua 开发工具页（`lib/features/lua/`）**：新增 `PageModuleId.lua`（名称「Lua」，位于 `开发工具` 分组，快捷键 `Ctrl+5`）；原「协议编辑」页移除「交互协议编辑」子标签与顶部子标签栏，专注解析协议编辑。
+- **双分组列表与 `re_editor + re_highlight` 代码编辑**：左侧脚本列表分为「交互协议」「通用」两个可折叠分组，导入 `.lua` 时按是否含 `--[[protocol-config` 头部自动归类；右侧接入 `re_editor` + `re_highlight`（`langLua`），统一 `MapleMonoCN` 字体与 CloveCOM 明暗主题令牌，提供行号、折叠、缩进/反缩进、括号闭合、Undo/Redo、基于 `DsInput`/`DsButton` 定制的查找替换栏、诊断行跳转与「接口说明」浮层。
+- **统一脚本存储与协议库交接**：新增 `LuaScriptStore` 将全部 Lua 脚本以独立 `<id>.lua` 文件与 `manifest.json` 持久化至 `${supportDir}/scripts/`（预置 4 份内置交互协议与 1 份通用示例脚本）；`ProtocolLibrary` 组合 `LuaScriptStore` 继续对外托管交互协议快照、校验摘要缓存、协议租约与引用联动，`protocols/library-v7.json`（版本 7）仅存储解析协议。
+- **通用脚本全能力执行与控制台输出**：原生 `clovecom_lua_runner`（[runner.c](native/lua_runner/runner.c) / [host_sdk.lua](native/lua_runner/host_sdk.lua)）新增 `--run-general` 模式，开放完整 Lua 5.4 标准库与原生 `bytes.*`/`checksum.*` 扩展；`LuaWorkspaceService` 支持直接运行未保存草稿、流式采集控制台输出与随时停止（Windows Job Object 兜底）。
+- **无 UI 跨页能力契约与共享基础库**：新增 [comm_gateway.dart](lib/shared/transport/comm_gateway.dart)（`CommGateway` / `CommLinkLease`，由 `CommunicationRuntime` 实现并经 `PhysicalResourceLock` 仲裁）、[lua_script_contract.dart](lib/shared/scripting/lua_script_contract.dart)，并将纯 Dart Intel HEX 编解码与 BIN 拼接规划沉淀至 `lib/shared/binary/`。
+- **领域与架构文档**：更新 [GLOSSARY.md](GLOSSARY.md)，新增 [ADR-0011](docs/adr/0011-lua-workspace-and-unified-script-store.md) 与编辑器调研报告 [flutter-lua-code-editor.md](docs/research/flutter-lua-code-editor.md)。
+
 ## 2026-12-05 · v1.0.0+2
 
 - 发布新版通信工作台，包含双模式通信会话、统一协议库、Lua 原生工作进程和桌面交互更新。

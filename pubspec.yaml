@@ -55,6 +55,8 @@ dependencies:
   archive: ^4.3.0
   window_manager: 0.5.2
   material_ui: ^1.11.1
+  re_editor: ^0.10.0
+  re_highlight: ^0.0.3
 
 dev_dependencies:
   flutter_test:
@@ -104,6 +106,7 @@ flutter:
     - docs/development/lua-host-api.md
     - docs/development/lua-script-guide.md
     - docs/development/lua-ai-prompt.md
+    - docs/development/lua-general-ai-prompt.md
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

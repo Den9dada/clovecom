@@ -13,19 +13,6 @@ String connectionProtocolLabel(InterfaceProtocol p) => switch (p) {
   InterfaceProtocol.tcpServer => 'TCP 服务端',
   InterfaceProtocol.udp => 'UDP',
 };
-const serialParityLabels = {
-  '0': 'None',
-  '1': 'Odd',
-  '2': 'Even',
-  '3': 'Mark',
-  '4': 'Space',
-};
-const serialFlowControlLabels = {
-  'none': 'None',
-  'rts_cts': 'RTS/CTS',
-  'dtr_dsr': 'DTR/DSR',
-  'xon_xoff': 'XON/XOFF',
-};
 
 typedef ConnectionEndpoint = ({
   InterfaceKind kind,
@@ -564,8 +551,11 @@ class _ConnectionEditorState extends State<ConnectionEditor>
             label: '校验位',
             value: _parity,
             items: [
-              for (final entry in serialParityLabels.entries)
-                DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+              for (final entry in SerialInterfaceParams.parityLabels.entries)
+                DropdownMenuItem(
+                  value: '${entry.key}',
+                  child: Text(entry.value),
+                ),
             ],
             onChanged: (value) => setState(() => _parity = value!),
           ),
@@ -576,7 +566,8 @@ class _ConnectionEditorState extends State<ConnectionEditor>
             label: '流控',
             value: _flow,
             items: [
-              for (final entry in serialFlowControlLabels.entries)
+              for (final entry
+                  in SerialInterfaceParams.flowControlLabels.entries)
                 DropdownMenuItem(value: entry.key, child: Text(entry.value)),
             ],
             onChanged: (value) => setState(() => _flow = value!),

@@ -17,12 +17,12 @@ class _ConnectionLifecycle {
   final Duration retryBase;
   final bool Function() isDisposed;
   final VoidCallback onChanged;
-  final void Function(_Connection) onLinkChanged;
+  final void Function(ConnectionChannel) onLinkChanged;
   final void Function(RawPacket) onPacket;
-  final void Function(_Connection, String) onReceiveGap;
+  final void Function(ConnectionChannel, String) onReceiveGap;
   final _physicalResources = PhysicalResourceLock();
 
-  Future<void> open(_Connection c) {
+  Future<void> open(ConnectionChannel c) {
     final lifecycle = c.lifecycle;
     return lifecycle.opening ??= _open(c).whenComplete(() {
       lifecycle.opening = null;
@@ -30,7 +30,7 @@ class _ConnectionLifecycle {
     });
   }
 
-  Future<void> _open(_Connection c) async {
+  Future<void> _open(ConnectionChannel c) async {
     final lifecycle = c.lifecycle;
     if (isDisposed()) throw StateError('内核已释放');
     final id = c.definition.id;
@@ -48,8 +48,7 @@ class _ConnectionLifecycle {
       );
     }
     final generation = ++lifecycle.generation;
-    c.phase = ConnectionPhase.opening;
-    c.detail = null;
+    c.beginOpening();
     onChanged();
     try {
       final cancellation = lifecycle.openCancellation =
@@ -58,7 +57,7 @@ class _ConnectionLifecycle {
       final transport = await (createTransport != null
           ? createTransport(definition)
           : interfaces.open(definition, cancellation: cancellation));
-      c.transport = transport;
+      c.setPendingTransport(transport);
       if (generation != lifecycle.generation || isDisposed()) {
         await _teardown(c);
         return;
@@ -106,63 +105,42 @@ class _ConnectionLifecycle {
           unawaited(_transportFailed(c, transport, state.error ?? '链路已断开'));
           return;
         }
-        if (c.peer != state.peer || c.writable != state.writable) {
-          c.epoch++;
-          c.sends.rejectPending('链路轮次已变化，未执行');
-        }
-        c.peer = state.peer;
-        c.writable = state.writable;
-        c.phase = state.listening && !state.writable
-            ? ConnectionPhase.listening
-            : ConnectionPhase.open;
-        c.detail = state.detail ?? state.peer;
+        c.updateTransportState(state);
         onLinkChanged(c);
         onChanged();
       });
-      c.interfaceAvailable = true;
-      c.availabilityDetail = null;
-      lifecycle.retryAttempt = 0;
-      c.epoch++;
-      c.peer = transport.state.peer;
-      c.detail = transport.state.detail ?? transport.state.peer;
-      c.writable = transport.state.writable;
-      c.phase = transport.state.listening && !c.writable
-          ? ConnectionPhase.listening
-          : ConnectionPhase.open;
+      c.markOpened(transport, transport.state);
       onChanged();
     } catch (error) {
       if (generation != lifecycle.generation) return;
-      c.writable = false;
-      c.phase = ConnectionPhase.closing;
+      c.beginClosing();
       try {
         await _teardown(c);
       } catch (closeError) {
-        c.detail = '关闭未完成：$closeError';
+        c.setDetail('关闭未完成：$closeError');
         onChanged();
         rethrow;
       }
       if (generation != lifecycle.generation || isDisposed()) return;
-      c.detail = '$error';
+      c.setDetail('$error');
       if (driver.autoReconnect(definition)) {
         _scheduleRetry(c);
         return;
       }
-      c.phase = ConnectionPhase.failed;
-      c.detail = '$error';
+      c.markFailed('$error');
       _releasePhysical(c);
       onChanged();
       rethrow;
     }
   }
 
-  Future<void> _teardown(_Connection c) =>
+  Future<void> _teardown(ConnectionChannel c) =>
       c.lifecycle.teardown ??= _performTeardown(c)
           .whenComplete(() => c.lifecycle.teardown = null);
-  Future<void> _performTeardown(_Connection c) async {
+  Future<void> _performTeardown(ConnectionChannel c) async {
     final lifecycle = c.lifecycle;
-    c.sends.rejectPending('连接已断开，未执行');
-    final transport = c.transport;
-    c.transport = null;
+    c.rejectPendingWrites('连接已断开，未执行');
+    final transport = c.takeTransportForTeardown();
     try {
       await lifecycle.inputSub?.cancel();
       await lifecycle.stateSub?.cancel();
@@ -170,31 +148,29 @@ class _ConnectionLifecycle {
       lifecycle.stateSub = null;
       await transport?.close();
       // close 成功是独立的结束证明，settled 异常会保留写入屏障。
-      c.sends.confirmTransportClosed();
-      await c.sends.waitForInFlight();
+      c.confirmTransportClosed();
+      await c.waitForInFlightWrites();
     } catch (_) {
-      c.transport = transport;
+      c.restoreTransportOnTeardownError(transport);
       rethrow;
     }
   }
 
   Future<void> _transportFailed(
-    _Connection c,
+    ConnectionChannel c,
     CommunicationTransport transport,
     String reason,
   ) async {
     final lifecycle = c.lifecycle;
     if (!identical(c.transport, transport)) return;
     final generation = lifecycle.generation;
-    c.writable = false;
-    c.detail = reason;
-    c.phase = ConnectionPhase.closing;
+    c.beginClosing(detail: reason);
     onLinkChanged(c);
     onChanged();
     try {
       await _teardown(c);
     } catch (error) {
-      c.detail = '关闭未完成：$error';
+      c.setDetail('关闭未完成：$error');
       onChanged();
       return;
     }
@@ -202,22 +178,21 @@ class _ConnectionLifecycle {
     if (interfaces.driver(c.definition.driverId).autoReconnect(c.definition)) {
       _scheduleRetry(c);
     } else {
-      c.phase = ConnectionPhase.failed;
+      c.markFailed(reason);
       _releasePhysical(c);
       onChanged();
     }
   }
 
-  void _releasePhysical(_Connection c) {
+  void _releasePhysical(ConnectionChannel c) {
     final lifecycle = c.lifecycle;
     lifecycle.releasePhysicalResource?.call();
     lifecycle.releasePhysicalResource = null;
   }
 
-  void _scheduleRetry(_Connection c) {
+  void _scheduleRetry(ConnectionChannel c) {
     final lifecycle = c.lifecycle;
-    c.phase = ConnectionPhase.reconnecting;
-    c.writable = false;
+    c.markReconnecting();
     final delay = Duration(
       milliseconds:
           (retryBase.inMilliseconds *
@@ -233,7 +208,7 @@ class _ConnectionLifecycle {
     onChanged();
   }
 
-  Future<void> close(_Connection c) {
+  Future<void> close(ConnectionChannel c) {
     final lifecycle = c.lifecycle;
     return lifecycle.closing ??= _close(c).whenComplete(() {
       lifecycle.closing = null;
@@ -241,16 +216,14 @@ class _ConnectionLifecycle {
     });
   }
 
-  Future<void> _close(_Connection c) async {
+  Future<void> _close(ConnectionChannel c) async {
     final lifecycle = c.lifecycle;
     if (c.phase == ConnectionPhase.closed) return;
     lifecycle.retry?.cancel();
     lifecycle.retry = null;
     ++lifecycle.generation;
     lifecycle.openCancellation?.cancel();
-    c.sends.rejectPending('连接已断开，未执行');
-    c.phase = ConnectionPhase.closing;
-    c.writable = false;
+    c.beginClosing(rejectReason: '连接已断开，未执行');
     onLinkChanged(c);
     onChanged();
     try {
@@ -261,30 +234,12 @@ class _ConnectionLifecycle {
     try {
       await _teardown(c);
     } catch (error) {
-      c.detail = '关闭未完成：$error';
+      c.setDetail('关闭未完成：$error');
       onChanged();
       rethrow;
     }
     _releasePhysical(c);
-    c.phase = ConnectionPhase.closed;
+    c.markClosed();
     onChanged();
   }
-}
-
-class _ConnectionLifecycleState {
-  int sequence = 0;
-  int generation = 0;
-  int retryAttempt = 0;
-  Timer? retry;
-  Future<void>? opening;
-  Future<void>? closing;
-  Future<void>? teardown;
-  TcpConnectCancellation? openCancellation;
-  StreamSubscription<TransportInput>? inputSub;
-  StreamSubscription<CommunicationTransportState>? stateSub;
-  VoidCallback? releasePhysicalResource;
-
-  bool get disconnecting => closing != null || teardown != null;
-  bool get settled =>
-      opening == null && closing == null && teardown == null && retry == null;
 }

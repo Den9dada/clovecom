@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'app/application/app_update.dart';
 import 'features/communication/communication.dart';
+import 'features/lua/lua.dart';
 import 'app/platform/app_update_preferences.dart';
 import 'app/platform/windows_app_update.dart';
 import 'features/protocol_editor/protocol_editor.dart';
@@ -54,14 +55,30 @@ Future<void> main() async {
     interfaceScanner: () => scanInterfaceEndpoints(SerialPortCatalog()),
   );
   await runtime.initialize();
-  final protocolLibrary = ProtocolLibrary();
+  final luaRuntime = LuaRuntime();
+  final luaScriptStore = LuaScriptStore();
+  final protocolLibrary = ProtocolLibrary(
+    runtime: luaRuntime,
+    scriptStore: luaScriptStore,
+  );
+  final luaWorkspace = LuaWorkspaceService(
+    scriptStore: luaScriptStore,
+    runtime: luaRuntime,
+    commGateway: runtime,
+    activeInteractionLeaseHolders: protocolLibrary.activeLeaseHolders,
+  );
   try {
     final supportDir = await getApplicationSupportDirectory();
-    await protocolLibrary.initialize(
-      file: File('${supportDir.path}/protocols/library-v6.json'),
+    await luaScriptStore.initialize(
+      directory: Directory('${supportDir.path}/scripts'),
     );
+    await protocolLibrary.initialize(
+      file: File('${supportDir.path}/protocols/library-v7.json'),
+      scriptsDirectory: Directory('${supportDir.path}/scripts'),
+    );
+    luaWorkspace.syncFromStore();
   } catch (error) {
-    debugPrint('初始化协议库失败：$error');
+    debugPrint('初始化协议与脚本库失败：$error');
   }
   runApp(
     MyApp(
@@ -69,6 +86,8 @@ Future<void> main() async {
       ownsRuntime: true,
       protocolLibrary: protocolLibrary,
       ownsProtocolLibrary: true,
+      luaWorkspace: luaWorkspace,
+      ownsLuaWorkspace: true,
       manageWindow: desktop,
     ),
   );
@@ -81,14 +100,17 @@ class MyApp extends StatefulWidget {
     this.ownsRuntime = false,
     this.protocolLibrary,
     this.ownsProtocolLibrary = false,
+    this.luaWorkspace,
+    this.ownsLuaWorkspace = false,
     this.manageWindow = false,
     this.updateController,
     this.statusBar,
     this.createCh341Service,
   });
   final CommunicationRuntime? runtime;
-  final bool ownsRuntime, ownsProtocolLibrary, manageWindow;
+  final bool ownsRuntime, ownsProtocolLibrary, ownsLuaWorkspace, manageWindow;
   final ProtocolLibrary? protocolLibrary;
+  final LuaWorkspaceService? luaWorkspace;
   final AppUpdateController? updateController;
   final StatusBarService? statusBar;
   final Ch341ServiceFactory? createCh341Service;
@@ -102,6 +124,18 @@ class _MyAppState extends State<MyApp>
       widget.runtime ?? CommunicationRuntime();
   late final ProtocolLibrary _protocolLibrary =
       widget.protocolLibrary ?? ProtocolLibrary();
+  late final LuaWorkspaceService _luaWorkspace =
+      widget.luaWorkspace ??
+      LuaWorkspaceService(
+        scriptStore: _protocolLibrary.scriptStore,
+        runtime: _protocolLibrary.runtime,
+        commGateway: _runtime,
+        activeInteractionLeaseHolders: _protocolLibrary.activeLeaseHolders,
+      );
+  late final QuickCommandCatalog _quickCommands = QuickCommandCatalog(
+    store: _runtime.configurationStore == null ? null : FileQuickCommandsStore(),
+    protocolLibrary: _protocolLibrary,
+  );
   final _themeController = AppThemeController();
   late final StatusBarService _statusBar;
   late final bool _ownsStatusBar;
@@ -113,6 +147,8 @@ class _MyAppState extends State<MyApp>
   bool get _ownsRuntime => widget.runtime == null || widget.ownsRuntime;
   bool get _ownsProtocolLibrary =>
       widget.protocolLibrary == null || widget.ownsProtocolLibrary;
+  bool get _ownsLuaWorkspace =>
+      widget.luaWorkspace == null || widget.ownsLuaWorkspace;
 
   @override
   void initState() {
@@ -129,6 +165,8 @@ class _MyAppState extends State<MyApp>
     if (!_runtime.configurationReady) unawaited(_runtime.initialize());
     if (!_protocolLibrary.initialized) {
       unawaited(_initProtocolLibrary());
+    } else if (!_luaWorkspace.initialized) {
+      _luaWorkspace.syncFromStore();
     }
     if (widget.updateController != null) {
       _updateController = widget.updateController;
@@ -145,6 +183,7 @@ class _MyAppState extends State<MyApp>
   Future<void> _initProtocolLibrary() async {
     try {
       await _protocolLibrary.initialize();
+      _luaWorkspace.syncFromStore();
     } catch (error) {
       debugPrint('初始化内存协议库失败：$error');
     }
@@ -194,6 +233,7 @@ class _MyAppState extends State<MyApp>
     _closingWindow = true;
     try {
       await _runtime.flushConfiguration();
+      await _quickCommands.flush();
       await _themeController.flush();
       if (_ownsRuntime) await _runtime.dispose();
       if (defaultTargetPlatform == TargetPlatform.windows) {
@@ -234,7 +274,9 @@ class _MyAppState extends State<MyApp>
     _runtime.workspaceChanges.removeListener(_configurationChanged);
     if (_ownsUpdateController) _updateController?.dispose();
     _themeController.dispose();
+    _quickCommands.dispose();
     if (_ownsStatusBar) _statusBar.dispose();
+    if (_ownsLuaWorkspace) _luaWorkspace.dispose();
     if (_ownsProtocolLibrary) _protocolLibrary.dispose();
     if (_ownsRuntime) {
       unawaited(
@@ -251,6 +293,8 @@ class _MyAppState extends State<MyApp>
     providers: [
       ChangeNotifierProvider<CommunicationRuntime>.value(value: _runtime),
       ChangeNotifierProvider<ProtocolLibrary>.value(value: _protocolLibrary),
+      ChangeNotifierProvider<LuaWorkspaceService>.value(value: _luaWorkspace),
+      ChangeNotifierProvider<QuickCommandCatalog>.value(value: _quickCommands),
       Provider<StatusBarService>.value(value: _statusBar),
       Provider<Ch341ServiceFactory>.value(
         value: widget.createCh341Service ?? Ch341ServiceWin32.new,

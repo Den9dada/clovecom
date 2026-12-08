@@ -15,7 +15,7 @@ class InteractionValidationResult {
   final List<ScriptDiagnostic> diagnostics;
 }
 
-/// 草稿可持久化错误代码，校验状态与内容版本分别管理。
+/// 交互协议草稿：校验状态与内容版本分别管理。
 class InteractionDraft {
   InteractionDraft(
     InteractionProtocol protocol, {

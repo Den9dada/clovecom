@@ -5,7 +5,8 @@ import 'dart:typed_data';
 
 import 'package:win32/win32.dart' show ERROR_OPERATION_ABORTED, ERROR_TIMEOUT;
 
-import '../../domain/serial_port_model.dart';
+import '../../../../shared/transport/connection_definition.dart'
+    show SerialInterfaceParams;
 import '../../../../shared/platform/windows_async_wait.dart';
 import '../../../../shared/transport/recording.dart' show TransportInput;
 import 'native_serial_loop.dart';
@@ -40,7 +41,7 @@ class Win32SerialTransport
         WorkerLoopCommunicationTransport,
         RuntimeControlCommunicationTransport {
   Win32SerialTransport(
-    SerialPortConfig config, {
+    SerialInterfaceParams config, {
     SerialNativeDriverFactory? driverFactory,
   }) : _flowControl = config.flowControl {
     _chunks = StreamController<Uint8List>(
@@ -61,7 +62,7 @@ class Win32SerialTransport
     unawaited(_spawn(config, driverFactory ?? createWin32SerialDriver));
   }
   static Future<Win32SerialTransport> open(
-    SerialPortConfig config, {
+    SerialInterfaceParams config, {
     SerialNativeDriverFactory? driverFactory,
   }) async {
     final transport = Win32SerialTransport(
@@ -109,7 +110,7 @@ class Win32SerialTransport
   Stream<CommunicationTransportState> get states => const Stream.empty();
 
   Future<void> _spawn(
-    SerialPortConfig config,
+    SerialInterfaceParams config,
     SerialNativeDriverFactory factory,
   ) async {
     try {
@@ -383,11 +384,11 @@ class Win32SerialTransport
     'serial.cd': const {'supported': true, 'access': 'read_only'},
     'serial.rts': {
       'supported': true,
-      'access': _flowControl == 'RTS/CTS' ? 'managed_by_driver' : 'read_write',
+      'access': _flowControl == 'rts_cts' ? 'managed_by_driver' : 'read_write',
     },
     'serial.dtr': {
       'supported': true,
-      'access': _flowControl == 'DTR/DSR' ? 'managed_by_driver' : 'read_write',
+      'access': _flowControl == 'dtr_dsr' ? 'managed_by_driver' : 'read_write',
     },
   };
 
@@ -430,7 +431,7 @@ class _HostWrite {
 }
 
 void _serialWorker(
-  (SendPort, SerialPortConfig, SerialNativeDriverFactory) args,
+  (SendPort, SerialInterfaceParams, SerialNativeDriverFactory) args,
 ) {
   final (host, config, factory) = args;
   SerialNativeDriver? driver;

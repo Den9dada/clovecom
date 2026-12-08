@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:clovecom/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom/features/lua/lua.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
 import 'package:clovecom/features/communication/application/communication_configuration_store.dart';
 import 'package:clovecom/features/communication/application/communication_runtime.dart';
@@ -41,10 +42,6 @@ void main() {
       runtime: runtime,
       defaults: DisplayConfig.new,
       store: store,
-      quickCommandsStore: FileQuickCommandsStore(
-        resolveFile: () async =>
-            File.fromUri(root.uri.resolve('commands.json')),
-      ),
       historyRoot: () async => root,
     );
 
@@ -208,7 +205,12 @@ void main() {
       runtime.addConnection(_serial(id));
       await runtime.openConnection(id);
     }
-    final draft = library.createInteraction(
+    final workspace = LuaWorkspaceService(
+      scriptStore: library.scriptStore,
+      runtime: library.runtime,
+    )..syncFromStore();
+    addTearDown(workspace.dispose);
+    final draft = workspace.createInteraction(
       '单连接发送',
       InteractionPurpose.fileSend,
       source: newInteractionSource('单连接发送', InteractionPurpose.fileSend)
@@ -221,7 +223,7 @@ void main() {
   return {status="success"}''',
           ),
     );
-    await library.saveInteraction(draft.id);
+    await workspace.saveInteraction(draft.id);
 
     await runtime.protocolTasks.run(
       connectionId: '10',

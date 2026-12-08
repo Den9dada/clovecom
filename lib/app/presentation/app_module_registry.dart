@@ -2,9 +2,12 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../features/lua/lua.dart';
+import '../../features/lua/lua_page.dart';
 import '../../features/protocol_editor/protocol_editor.dart';
 import '../../features/protocol_editor/protocol_editor_page.dart';
 import '../../shared/workbench/page_module_id.dart';
+import '../../shared/workbench/status_bar_service.dart';
 import '../../features/ch34x/ch34x.dart';
 import '../../features/communication/communication_page.dart';
 import '../../features/toolbox/toolbox.dart';
@@ -42,28 +45,28 @@ abstract final class AppModuleRegistry {
       builder: _communication,
     ),
     AppModuleDefinition(
-      id: PageModuleId.toolbox,
-      title: '工具箱',
-      icon: Icons.handyman_outlined,
-      group: '开发工具',
+      id: PageModuleId.ch34x,
+      title: 'CH34x调试',
+      icon: Icons.memory_outlined,
+      group: '设备通信',
       shortcut: SingleActivator(
         LogicalKeyboardKey.digit2,
         control: true,
         includeRepeats: false,
       ),
-      builder: _toolbox,
+      builder: _ch34x,
     ),
     AppModuleDefinition(
-      id: PageModuleId.ch34x,
-      title: 'CH34x调试',
-      icon: Icons.memory_outlined,
+      id: PageModuleId.toolbox,
+      title: '工具箱',
+      icon: Icons.handyman_outlined,
       group: '开发工具',
       shortcut: SingleActivator(
         LogicalKeyboardKey.digit3,
         control: true,
         includeRepeats: false,
       ),
-      builder: _ch34x,
+      builder: _toolbox,
     ),
     AppModuleDefinition(
       id: PageModuleId.protocolEditor,
@@ -76,6 +79,18 @@ abstract final class AppModuleRegistry {
         includeRepeats: false,
       ),
       builder: _protocolEditor,
+    ),
+    AppModuleDefinition(
+      id: PageModuleId.lua,
+      title: 'Lua',
+      icon: Icons.code_rounded,
+      group: '开发工具',
+      shortcut: SingleActivator(
+        LogicalKeyboardKey.digit5,
+        control: true,
+        includeRepeats: false,
+      ),
+      builder: _lua,
     ),
   ];
 
@@ -95,5 +110,27 @@ abstract final class AppModuleRegistry {
       return const Center(child: CircularProgressIndicator());
     }
     return ProtocolEditorPage(library: library);
+  }
+
+  static Widget _lua(BuildContext context) {
+    final (library, libraryReady) = context
+        .select<ProtocolLibrary?, (ProtocolLibrary?, bool)>(
+          (value) => (value, value?.initialized ?? false),
+        );
+    final (workspace, workspaceReady) = context
+        .select<LuaWorkspaceService?, (LuaWorkspaceService?, bool)>(
+          (value) => (value, value?.initialized ?? false),
+        );
+    if (library == null ||
+        !libraryReady ||
+        workspace == null ||
+        !workspaceReady) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return LuaPage(
+      protocolLibrary: library,
+      workspaceService: workspace,
+      statusBar: context.read<StatusBarService?>(),
+    );
   }
 }

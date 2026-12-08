@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import '../../../shared/design_system/theme/traework_theme.dart';
 import '../../protocol_editor/protocol_editor.dart';
 import '../application/communication_sessions.dart';
+import '../application/quick_command_catalog.dart';
 import '../application/quick_command_runner.dart';
 import 'quick_command_file_actions.dart';
 import 'quick_command_checkbox.dart';
@@ -18,9 +19,16 @@ import '../../../shared/design_system/widgets/ds_toast.dart';
 
 /// 右侧边栏「快捷指令」表格面板（支持 T/H/F 类型微标、启用复选框、延迟/重复配置、按序号批量发送与内嵌编辑区）。
 class QuickCommandPanel extends StatefulWidget {
-  const QuickCommandPanel({super.key, required this.sessions});
+  const QuickCommandPanel({
+    super.key,
+    required this.sessions,
+    this.catalog,
+    this.runner,
+  });
 
   final CommunicationSessions sessions;
+  final QuickCommandCatalog? catalog;
+  final QuickCommandRunner? runner;
 
   @override
   State<QuickCommandPanel> createState() => QuickCommandPanelState();
@@ -79,23 +87,80 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
   int _editorVersion = 0;
 
   CommunicationSessions get sessions => widget.sessions;
-  QuickCommandRunner get _runner => sessions.quickCommandRunner;
+  QuickCommandCatalog get catalog => _catalog;
+  QuickCommandCatalog? _ownedCatalog;
+  QuickCommandRunner? _ownedRunner;
+  late QuickCommandCatalog _catalog;
+  late QuickCommandRunner _runner;
+  bool _initializedDeps = false;
   bool get _batchRunning => _runner.running;
   int? get _activeBatchIndex => _runner.activeIndex;
   ProtocolLibrary? get _library =>
       sessions.protocolLibrary ?? context.read<ProtocolLibrary?>();
 
   @override
-  void initState() {
-    super.initState();
-    _runner.addListener(_onRunnerChanged);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextCatalog =
+        widget.catalog ??
+        context.read<QuickCommandCatalog?>() ??
+        (_ownedCatalog ??= QuickCommandCatalog());
+    final nextRunner =
+        widget.runner ??
+        (_ownedRunner ??= QuickCommandRunner(
+          catalog: nextCatalog,
+          sessions: widget.sessions,
+        ));
+    if (!_initializedDeps) {
+      _initializedDeps = true;
+      _catalog = nextCatalog;
+      _runner = nextRunner;
+      _catalog.addListener(_onRunnerChanged);
+      _runner.addListener(_onRunnerChanged);
+    } else {
+      _rebindDeps(nextCatalog, nextRunner);
+    }
   }
 
   @override
   void didUpdateWidget(covariant QuickCommandPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.sessions, widget.sessions)) {
-      oldWidget.sessions.quickCommandRunner.removeListener(_onRunnerChanged);
+    if (!identical(oldWidget.sessions, widget.sessions) ||
+        !identical(oldWidget.catalog, widget.catalog) ||
+        !identical(oldWidget.runner, widget.runner)) {
+      final nextCatalog =
+          widget.catalog ??
+          context.read<QuickCommandCatalog?>() ??
+          (_ownedCatalog ??= QuickCommandCatalog());
+      if (widget.runner == null && !identical(oldWidget.sessions, widget.sessions)) {
+        _ownedRunner?.dispose();
+        _ownedRunner = QuickCommandRunner(
+          catalog: nextCatalog,
+          sessions: widget.sessions,
+        );
+      }
+      final nextRunner =
+          widget.runner ??
+          (_ownedRunner ??= QuickCommandRunner(
+            catalog: nextCatalog,
+            sessions: widget.sessions,
+          ));
+      _rebindDeps(nextCatalog, nextRunner);
+    }
+  }
+
+  void _rebindDeps(
+    QuickCommandCatalog nextCatalog,
+    QuickCommandRunner nextRunner,
+  ) {
+    if (!identical(_catalog, nextCatalog)) {
+      _catalog.removeListener(_onRunnerChanged);
+      _catalog = nextCatalog;
+      _catalog.addListener(_onRunnerChanged);
+    }
+    if (!identical(_runner, nextRunner)) {
+      _runner.removeListener(_onRunnerChanged);
+      _runner = nextRunner;
       _runner.addListener(_onRunnerChanged);
     }
   }
@@ -106,7 +171,12 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
 
   @override
   void dispose() {
-    _runner.removeListener(_onRunnerChanged);
+    if (_initializedDeps) {
+      _catalog.removeListener(_onRunnerChanged);
+      _runner.removeListener(_onRunnerChanged);
+    }
+    _ownedRunner?.dispose();
+    _ownedCatalog?.dispose();
     _filterController.dispose();
     _filterFocusNode.dispose();
     _listScrollController.dispose();
@@ -122,7 +192,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
   }
 
   List<int> _validSelectedIndices() {
-    final len = sessions.quickCommands.length;
+    final len = _catalog.commands.length;
     final list = _selectedIndices.value
         .where((i) => i >= 0 && i < len)
         .toList()
@@ -131,7 +201,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
   }
 
   void _duplicateCommands(List<int> indices) {
-    final all = sessions.quickCommands;
+    final all = _catalog.commands;
     final copies = <SessionQuickCommand>[];
     for (final i in indices) {
       if (i < 0 || i >= all.length) continue;
@@ -143,11 +213,11 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
       );
     }
     if (copies.isEmpty) return;
-    sessions.appendQuickCommands(copies);
+    _catalog.appendAll(copies);
   }
 
   void _deleteCommands(List<int> indices) {
-    final allLen = sessions.quickCommands.length;
+    final allLen = _catalog.commands.length;
     final toRemove = indices.where((i) => i >= 0 && i < allLen).toSet();
     if (toRemove.isEmpty) return;
     final editingIdx = _editingIndex;
@@ -161,12 +231,12 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
         }
       }
     }
-    sessions.removeQuickCommands(toRemove);
+    _catalog.removeMany(toRemove);
     _selectedIndices.value = const <int>{};
   }
 
   void _sortCommands(QuickCommandSortMode mode) {
-    sessions.sortQuickCommands(mode);
+    _catalog.sort(mode);
     _selectedIndices.value = const <int>{};
   }
 
@@ -290,8 +360,8 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
   void _saveEditedCommand(SessionQuickCommand result) {
     final editIdx = _editingIndex;
     if (editIdx == null) {
-      sessions.addQuickCommand(result);
-      _selectedIndices.value = {sessions.quickCommands.length - 1};
+      _catalog.add(result);
+      _selectedIndices.value = {_catalog.commands.length - 1};
       setState(() {
         _editorOpen = false;
         _editingIndex = null;
@@ -299,7 +369,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
         _editingInitialKind = null;
       });
     } else {
-      sessions.updateQuickCommand(editIdx, result);
+      _catalog.update(editIdx, result);
       _selectedIndices.value = {editIdx};
       setState(() {
         _editorOpen = false;
@@ -328,20 +398,20 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
   Future<void> _toggleBatchSend() => _runner.toggleBatch();
 
   void _toggleAllEnabled(bool enable) {
-    final all = sessions.quickCommands;
+    final all = _catalog.commands;
     if (all.isEmpty) return;
-    sessions.replaceQuickCommands([
+    _catalog.replaceAll([
       for (final cmd in all) cmd.copyWith(enabled: enable),
     ]);
   }
 
   Future<void> _confirmClear() async {
-    if (sessions.quickCommands.isEmpty) return;
+    if (_catalog.commands.isEmpty) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('清空快捷指令'),
-        content: Text('确定清空全部 ${sessions.quickCommands.length} 条快捷指令吗？'),
+        content: Text('确定清空全部 ${_catalog.commands.length} 条快捷指令吗？'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -358,14 +428,14 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
     if (confirmed == true && mounted) {
       _runner.stopBatch();
       _closeEditor();
-      sessions.clearQuickCommands();
+      _catalog.clear();
       _selectedIndices.value = const <int>{};
     }
   }
 
   Future<void> _saveNow() async {
     try {
-      await sessions.saveQuickCommandsNow();
+      await _catalog.saveNow();
       if (mounted) showDsToast('快捷指令配置已保存', kind: DsToastKind.success);
     } catch (error) {
       if (mounted) showDsToast('保存快捷指令失败：$error', kind: DsToastKind.error);
@@ -373,11 +443,11 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
   }
 
   Future<void> _importCommands() {
-    final owner = sessions;
+    final owner = _catalog;
     return importQuickCommands(
       context: context,
-      sessions: owner,
-      isCurrent: () => mounted && identical(sessions, owner),
+      catalog: owner,
+      isCurrent: () => mounted && identical(_catalog, owner),
       prepareReplacement: () {
         _runner.stopBatch();
         _closeEditor();
@@ -387,10 +457,10 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
   }
 
   Future<void> _exportCommands() {
-    final owner = sessions;
+    final owner = _catalog;
     return exportQuickCommands(
-      sessions: owner,
-      isCurrent: () => mounted && identical(sessions, owner),
+      catalog: owner,
+      isCurrent: () => mounted && identical(_catalog, owner),
     );
   }
 
@@ -413,7 +483,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
   List<Widget> _buildMenuChildren() {
     final targetIdx = _menuTargetIndex;
     final targetCmd = _menuTargetCommand;
-    final hasItems = sessions.quickCommands.isNotEmpty;
+    final hasItems = _catalog.commands.isNotEmpty;
     final selected = _validSelectedIndices();
     final batchTargets =
         targetIdx != null && selected.length > 1 && selected.contains(targetIdx)
@@ -570,7 +640,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final borderColor = colors.outlineVariant.withValues(alpha: 0.5);
-    final all = sessions.quickCommands;
+    final all = _catalog.commands;
     final availableTargets = _runner.availableTargets;
     final selectedTargets = _runner.selectedTargets;
     final hasSelectedTarget = selectedTargets.isNotEmpty;
@@ -1076,7 +1146,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                                 ),
                                                 checked: cmd.enabled,
                                                 onChanged: () =>
-                                                    sessions.updateQuickCommand(
+                                                    _catalog.update(
                                                       index,
                                                       cmd.copyWith(
                                                         enabled: !cmd.enabled,
@@ -1399,7 +1469,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                           initialKind: _editingInitialKind,
                           sequenceHint:
                               ((_editingIndex ??
-                                          sessions.quickCommands.length) +
+                                          _catalog.commands.length) +
                                       1)
                                   .toString()
                                   .padLeft(2, '0'),

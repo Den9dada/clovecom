@@ -122,5 +122,28 @@ void main() {
     expect(controller.toggleSearch(), isFalse);
     expect(controller.searchHits, isEmpty);
     expect(controller.searchCounterText, '0/0');
+
+    // 异步跳转状态机合并重复目标并退出跟随态
+    controller.enterLiveFollow();
+    expect(controller.following, isTrue);
+    controller.requestSeek(1);
+    controller.requestSeek(5);
+    expect(controller.following, isFalse);
+    expect(controller.seekTarget, 5);
+    expect(controller.isActiveSeekTarget(5), isTrue);
+
+    final jumped = <int>[];
+    await controller.runSeekLoop(
+      tryJumpInMemory: (target, _) {
+        jumped.add(target);
+        return true;
+      },
+      onSeekPageLoaded: (_) {},
+      onSeekStepFinished: (_, _) {},
+      onSeekError: (_, _) {},
+    );
+    expect(jumped, [5]);
+    expect(controller.isSeeking, isFalse);
+    expect(controller.seekTarget, isNull);
   });
 }

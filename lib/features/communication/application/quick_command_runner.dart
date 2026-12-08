@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import '../../protocol_editor/protocol_editor.dart';
 import 'communication_runtime.dart';
 import 'communication_sessions.dart';
+import 'quick_command_catalog.dart';
 import 'serial/serial_write_result.dart';
 import 'session_send_codec.dart';
 
@@ -35,12 +36,14 @@ typedef TerminalInputWriter =
 /// - 收拢编码、文件校验、协议任务独占检查与终端/调试双模式路由。
 class QuickCommandRunner extends ChangeNotifier {
   QuickCommandRunner({
+    required this.catalog,
     required this.sessions,
     TerminalInputWriter? terminalInputWriter,
     Future<bool> Function(String path)? fileExists,
   }) : _terminalInputWriter = terminalInputWriter,
        _fileExists = fileExists ?? ((path) => File(path).exists());
 
+  final QuickCommandCatalog catalog;
   final CommunicationSessions sessions;
   TerminalInputWriter? _terminalInputWriter;
   final Future<bool> Function(String path) _fileExists;
@@ -124,7 +127,7 @@ class QuickCommandRunner extends ChangeNotifier {
       sessions.emitNotice('请先选择至少一个可用接口', kind: CommunicationNoticeKind.warning);
       return;
     }
-    final hasEnabled = sessions.quickCommands.any((cmd) => cmd.enabled);
+    final hasEnabled = catalog.commands.any((cmd) => cmd.enabled);
     if (!hasEnabled) {
       sessions.emitNotice(
         '请先勾选至少一条启用的快捷指令',
@@ -147,7 +150,7 @@ class QuickCommandRunner extends ChangeNotifier {
     notifyListeners();
     try {
       while (identical(_active, run) && !_disposed) {
-        final list = sessions.quickCommands;
+        final list = catalog.commands;
         final queue = [
           for (final (index, command) in list.indexed)
             if (command.enabled) (index, command),
