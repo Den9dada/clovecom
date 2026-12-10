@@ -3,13 +3,13 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:clovecom/shared/transport/connection_definition.dart';
-import 'package:clovecom/features/communication/application/serial/serial_byte_transport.dart';
-import 'package:clovecom/features/communication/application/serial/serial_native_driver.dart';
-import 'package:clovecom/features/communication/application/serial/win32_serial_driver.dart';
-import 'package:clovecom/features/communication/application/communication_runtime.dart';
-import 'package:clovecom/features/communication/application/communication_transport.dart';
-import 'package:clovecom/shared/transport/connections.dart';
+import 'package:clovecom_core/shared/transport/connection_definition.dart';
+import 'package:clovecom_core/features/communication/application/serial/serial_byte_transport.dart';
+import 'package:clovecom_core/features/communication/application/serial/serial_native_driver.dart';
+import 'package:clovecom_core/features/communication/application/serial/win32_serial_driver.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/application/communication_transport.dart';
+import 'package:clovecom_core/shared/transport/connections.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:win32/win32.dart' show ERROR_SUCCESS, Win32Result;
 

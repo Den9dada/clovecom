@@ -2,17 +2,17 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:clovecom/features/communication/domain/serial_port_model.dart';
-import 'package:clovecom/features/protocol_editor/application/protocol_library.dart';
+import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom_core/features/protocol_editor/application/protocol_library.dart';
 import 'package:clovecom/app/application/app_update.dart';
-import 'package:clovecom/features/communication/application/communication_configuration_store.dart';
-import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/application/communication_configuration_store.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import 'package:clovecom/features/communication/application/communication_sessions.dart';
-import 'package:clovecom/features/communication/application/communication_transport.dart';
+import 'package:clovecom_core/features/communication/application/communication_transport.dart';
 import 'package:clovecom/features/communication/application/quick_command_catalog.dart';
-import 'package:clovecom/features/communication/application/quick_commands_store.dart';
+import 'package:clovecom/features/communication/application/quick_command_catalog.dart';
 import 'package:clovecom/app/platform/app_update_preferences.dart';
-import 'package:clovecom/shared/platform/configuration_file.dart';
+import 'package:clovecom_core/shared/platform/configuration_file.dart';
 import 'package:clovecom/shared/design_system/theme/app_theme_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -187,13 +187,15 @@ void main() {
 
   test('快捷指令仅接受当前版本的对象与明确指令类型', () async {
     final target = file('commands.json');
-    final store = FileQuickCommandsStore(resolveFile: () async => target);
+    final store = FileCommunicationConfigurationStore(file: target);
     await target.writeAsString(
       '{"version":1,"commands":[{"name":"指令","payload":"01","kind":"hex"}]}',
     );
-    final commands = (await store.load())!;
-    expect(commands.single.kind, QuickCommandKind.hex);
-    await store.save(commands);
+    final catalog = QuickCommandCatalog(store: store);
+    addTearDown(catalog.dispose);
+    await catalog.ready;
+    expect(catalog.commands.single.kind, QuickCommandKind.hex);
+    await catalog.saveNow();
     expect(jsonDecode(await target.readAsString()), containsPair('version', 1));
     for (final unreadable in [
       '[{"name":"旧指令","payload":"01","hex":true}]',
@@ -202,8 +204,8 @@ void main() {
       '{"version":1,"commands":[{}]}',
     ]) {
       await target.writeAsString(unreadable);
-      await expectLater(store.load(), throwsFormatException);
-      await expectLater(store.save(commands), throwsFormatException);
+      expect(() => decodeQuickCommandsJson(unreadable), throwsFormatException);
+      await expectLater(catalog.saveNow(), throwsFormatException);
       expect(await target.readAsString(), unreadable);
     }
   });
@@ -227,7 +229,7 @@ void main() {
       historyRoot: () async => directory,
     );
     final catalog = QuickCommandCatalog(
-      store: FileQuickCommandsStore(resolveFile: () async => commands),
+      store: FileCommunicationConfigurationStore(file: commands),
     );
     try {
       await sessions.ready;

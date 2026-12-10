@@ -5,7 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:clovecom/shared/platform/file_dialogs.dart';
 
 import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/theme/traework_theme.dart';
+import '../../../../shared/design_system/theme/app_design_tokens.dart';
 import '../../../../shared/design_system/widgets/ds_widgets.dart';
 import '../../application/i2c_tool_viewmodel.dart';
 import '../../domain/i2c_register_map.dart';
@@ -35,21 +35,14 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
     return _cache!;
   }
 
-  int _p(String s) {
-    s = s.trim();
-    if (s.startsWith('0x') || s.startsWith('0X'))
-      return int.tryParse(s.substring(2), radix: 16) ?? 0;
-    return int.tryParse(s) ?? 0;
-  }
-
   Future<void> _export() async {
     final cfg = I2cChipConfig(
       moduleName: _moduleCtrl.text.isEmpty ? 'New' : _moduleCtrl.text.trim(),
       version: _versionCtrl.text.trim(),
       interfaceType: _ifCtrl.text.isEmpty ? 'I2C' : _ifCtrl.text.trim(),
       speed: int.tryParse(_speedCtrl.text) ?? 400,
-      deviceAddress: _p(_addrCtrl.text),
-      baseAddress: _p(_baseCtrl.text),
+      deviceAddress: I2cRegisterMap.parseAddress(_addrCtrl.text),
+      baseAddress: I2cRegisterMap.parseAddress(_baseCtrl.text),
     );
     final map = I2cRegisterMap(
       filePath: '',
@@ -520,13 +513,9 @@ class _Reg {
   }
 
   I2cRegister get reg {
-    final s = oCtrl.text.trim();
-    final off = s.startsWith('0x') || s.startsWith('0X')
-        ? int.tryParse(s.substring(2), radix: 16) ?? 0
-        : int.tryParse(s) ?? 0;
     return I2cRegister(
       name: nCtrl.text.isEmpty ? 'REG' : nCtrl.text,
-      offset: off,
+      offset: I2cRegisterMap.parseAddress(oCtrl.text),
       bitWidth: bitWidth,
       bitFields: f.map((x) => x.bf).toList(),
     );

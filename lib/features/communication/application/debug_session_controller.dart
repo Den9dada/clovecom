@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
@@ -7,7 +8,6 @@ import 'communication_session_rows.dart';
 import 'communication_sessions.dart';
 import 'session_history.dart';
 import 'session_history_search.dart';
-import 'session_history_window_controller.dart';
 
 /// 调试模式历史搜索执行器签名（默认使用 `searchSessionHistory`，测试可注入假实现）。
 typedef DebugHistorySearchRunner =
@@ -20,11 +20,191 @@ typedef DebugHistorySearchRunner =
       bool Function()? isCancelled,
     });
 
+/// 磁盘检索落点信息。
+typedef HistorySeekLanding = ({int sequence, bool fromDisk});
+
+/// 历史锚点恢复结果。
+typedef HistoryRestoreOutcome = ({
+  bool anchorFound,
+  bool expired,
+  int? fallbackSequence,
+});
+
+/// 调试模式视口导航状态。
+enum DebugViewportMode { liveTail, browsing, seeking, restoring }
+
+/// 会话数据变更后控制器返回给展示层的粗粒度视口动作。
+enum DebugSessionEventAction {
+  none,
+  resetWindow,
+  seededLatest,
+  refreshLive,
+  checkEdges,
+}
+
+/// 跨多会话视图的实时刷新帧节流调度器（可注入帧回调，便于脱离 Widget 树单测）。
+class DebugLiveFramePacer {
+  DebugLiveFramePacer({
+    required void Function(VoidCallback) scheduleFrame,
+    required void Function(VoidCallback) schedulePostFrame,
+  }) : _scheduleFrame = scheduleFrame,
+       _schedulePostFrame = schedulePostFrame;
+
+  final void Function(VoidCallback) _scheduleFrame;
+  final void Function(VoidCallback) _schedulePostFrame;
+
+  final Map<
+    Object,
+    ({bool Function() isActiveSplitFollower, VoidCallback onFlush})
+  >
+  _views = {};
+  final Set<Object> _pending = {};
+  bool _frameScheduled = false;
+
+  void register(
+    Object token, {
+    required bool Function() isActiveSplitFollower,
+    required VoidCallback onFlush,
+  }) {
+    _views[token] = (
+      isActiveSplitFollower: isActiveSplitFollower,
+      onFlush: onFlush,
+    );
+  }
+
+  void unregister(Object token) {
+    _views.remove(token);
+    _pending.remove(token);
+  }
+
+  bool cancelPending(Object token) => _pending.remove(token);
+
+  bool hasOtherActiveSplitFollower(Object token) => _views.entries.any(
+    (entry) => entry.key != token && entry.value.isActiveSplitFollower(),
+  );
+
+  void requestRefresh(Object token, {required bool dense}) {
+    final view = _views[token];
+    if (view == null) return;
+    if (!dense && !_pending.contains(token)) {
+      view.onFlush();
+      return;
+    }
+    _pending.add(token);
+    _scheduleNextFrame();
+  }
+
+  void _scheduleNextFrame() {
+    if (_frameScheduled || _pending.isEmpty) return;
+    _frameScheduled = true;
+    _scheduleFrame(() {
+      _frameScheduled = false;
+      if (_pending.isEmpty) return;
+      final token = _pending.first;
+      _pending.remove(token);
+      _views[token]?.onFlush();
+      // 当前帧提交后再请求下一屏，避免构建尚未结束时提前请求下一帧。
+      if (_pending.isNotEmpty) {
+        _schedulePostFrame(_scheduleNextFrame);
+      }
+    });
+  }
+}
+
+/// 邻页补页结果。
+typedef HistoryAdjacentOutcome = ({
+  bool atOldest,
+  bool expired,
+  bool advanced,
+  int previousLast,
+});
+
+/// 保留按序号排列、受条数和字节限制的内部会话查看窗口。
+class _HistoryWindow {
+  static const _recordLimit = 800;
+  static const _byteLimit = 4 * 1024 * 1024;
+
+  List<SessionRecord> _records = const [];
+  int? _bytes;
+
+  List<SessionRecord> get records => _records;
+
+  void replace(List<SessionRecord> records) {
+    _records = records;
+    _bytes = null;
+  }
+
+  void extend(
+    List<SessionRecord> page, {
+    required bool older,
+    required int? anchorSequence,
+  }) {
+    final leading = older ? page : _records;
+    final trailing = older ? _records : page;
+    final pivot = leading.length;
+    final length = pivot + trailing.length;
+    SessionRecord at(int index) =>
+        index < pivot ? leading[index] : trailing[index - pivot];
+
+    var bytes = (_bytes ?? _cost(_records)) + _cost(page);
+    var first = 0, end = length;
+    // 优先淘汰滚动方向相反的一端。临界记录是可见锚点时，改从另一端裁剪。
+    while (end - first > 1 &&
+        (end - first > _recordLimit || bytes > _byteLimit)) {
+      final trimFront = older
+          ? at(end - 1).sequence == anchorSequence
+          : at(first).sequence != anchorSequence;
+      bytes -= trimFront ? at(first++).cost : at(--end).cost;
+    }
+
+    if (first == 0 && end == pivot) {
+      _records = leading;
+    } else if (first == pivot && end == length) {
+      _records = trailing;
+    } else {
+      final kept = List<SessionRecord>.filled(end - first, at(first));
+      if (first < pivot) {
+        kept.setRange(0, math.min(end, pivot) - first, leading, first);
+      }
+      if (end > pivot) {
+        final start = math.max(first, pivot);
+        kept.setRange(start - first, end - first, trailing, start - pivot);
+      }
+      _records = kept;
+    }
+    _bytes = bytes;
+  }
+
+  bool containsSequence(int sequence) {
+    var first = 0, end = _records.length;
+    while (first < end) {
+      final middle = (first + end) ~/ 2;
+      final candidate = _records[middle].sequence;
+      if (candidate == sequence) return true;
+      if (candidate < sequence) {
+        first = middle + 1;
+      } else {
+        end = middle;
+      }
+    }
+    return false;
+  }
+
+  int _cost(List<SessionRecord> records) {
+    var bytes = 0;
+    for (final record in records) {
+      bytes += record.cost;
+    }
+    return bytes;
+  }
+}
+
 /// 绑定单条 `OpenCommunicationSession` 的调试模式深模块（与 `TerminalSessionController` 对称）。
 ///
 /// 职责：
 /// - 暂停冻结状态与实时积压计数；
-/// - 历史窗口、跟随/浏览模式切换、跨页定位与分包行投影；
+/// - 历史窗口维护（800 条 / 4 MiB 裁剪预算）、代际守卫、邻页补页、锚点恢复与跨页磁盘检索；
+/// - 解析协议目录订阅与分包行投影；
 /// - 跨 16MB 磁盘历史的防抖搜索、世代取消与命中导航；
 /// - 附着在通信会话资源生命周期上，双模式来回切换时保留调试工作现场，随会话关闭自动释放。
 class DebugSessionController extends ChangeNotifier {
@@ -33,12 +213,8 @@ class DebugSessionController extends ChangeNotifier {
     DebugHistorySearchRunner? searchRunner,
   }) : _searchRunner = searchRunner ?? searchSessionHistory {
     _following = session.display.follow;
-    _historyWindow.reset(
-      session.history,
-      latest: () => session.latest,
-      liveRange: () =>
-          (first: session.firstLatestSequence, last: session.latestSequence),
-    );
+    bindProtocolLibrary(session.protocolLibrary);
+    _resetHistoryState();
   }
 
   /// 获取或惰性创建并挂载到会话上的调试模式控制器。
@@ -51,49 +227,141 @@ class DebugSessionController extends ChangeNotifier {
     );
   }
 
+  static const _pageSize = 160;
+  static const _seekPageBytes = 64 * 1024;
+
   final OpenCommunicationSession session;
   final DebugHistorySearchRunner _searchRunner;
-  final SessionHistoryWindowController _historyWindow =
-      SessionHistoryWindowController();
+  final _HistoryWindow _window = _HistoryWindow();
   final SessionDisplayRows projection = SessionDisplayRows();
 
   bool _disposed = false;
 
-  // ===== 跟随 / 浏览 / 窗口投影 / 异步跳转状态机 =====
+  // ===== 解析协议目录订阅 =====
+  ProtocolLibrary? _protocolLibrary;
+  ProtocolDefinition? _lastObservedFrameProtocol;
+
+  ProtocolLibrary? get protocolLibrary => _protocolLibrary;
+
+  ProtocolDefinition? get activeFrameProtocol {
+    final display = session.display;
+    if (display.framing != SessionFramingMode.protocol) return null;
+    final id = display.frameProtocolId;
+    if (id == null || id.isEmpty) return null;
+    return (_protocolLibrary ?? session.protocolLibrary)?.savedProtocol(id);
+  }
+
+  /// 绑定或切换协议库以监听已保存解析协议目录变动。
+  void bindProtocolLibrary(ProtocolLibrary? nextLibrary) {
+    if (_disposed || identical(nextLibrary, _protocolLibrary)) return;
+    _protocolLibrary?.catalogChanges.removeListener(_onProtocolCatalogChanged);
+    _protocolLibrary = nextLibrary;
+    _protocolLibrary?.catalogChanges.addListener(_onProtocolCatalogChanged);
+    _lastObservedFrameProtocol = activeFrameProtocol;
+  }
+
+  void _onProtocolCatalogChanged() {
+    if (_disposed) return;
+    final next = activeFrameProtocol;
+    if (identical(next, _lastObservedFrameProtocol)) return;
+    _lastObservedFrameProtocol = next;
+    notifyListeners();
+  }
+
+  /// 为当前会话绑定指定解析协议并切换至协议断帧模式。
+  void selectFrameProtocol(ProtocolDefinition picked) {
+    if (_disposed) return;
+    session.display.frameProtocolId = picked.id;
+    session.display.framing = SessionFramingMode.protocol;
+    _lastObservedFrameProtocol = picked;
+    notifyListeners();
+  }
+
+  // ===== 历史窗口、代际守卫、跟随与浏览状态机 =====
+  int _historyGeneration = 0;
+  int _revision = 0;
+  int? _oldestRead;
+  int? _waitingCursor;
+  bool _skippedReceive = false;
+  bool _preloading = false;
+
   bool _following = false;
   int? _seekTarget;
   (int, int)? _activeSeekTarget;
   bool _seeking = false;
+  bool _restoring = false;
 
   bool get following => _following;
   int? get seekTarget => _seekTarget;
   bool get isSeeking => _seeking;
-  int get windowRevision => _historyWindow.revision;
-  List<SessionRecord> get windowRecords => _historyWindow.records;
-  ({int first, int last})? get windowRange => _historyWindow.range;
-  bool get historyChanged => _historyWindow.historyChanged;
-  bool get skippedReceive => _historyWindow.skippedReceive;
+  DebugViewportMode get viewportMode {
+    if (_seeking || _seekTarget != null) return DebugViewportMode.seeking;
+    if (_restoring) return DebugViewportMode.restoring;
+    return _following ? DebugViewportMode.liveTail : DebugViewportMode.browsing;
+  }
+  int get windowRevision => _revision;
+  List<SessionRecord> get windowRecords => _window.records;
+  bool get skippedReceive => _skippedReceive;
+  bool get historyChanged => _historyGeneration != session.history.generation;
 
-  bool isCurrentWindow(int generation) => _historyWindow.isCurrent(generation);
-  bool consumePublicationAdvance() =>
-      _historyWindow.consumePublicationAdvance();
-  void replaceWindow(List<SessionRecord> records) =>
-      _historyWindow.replace(records);
-  void extendWindow(
-    HistoryWindowPage page, {
-    required bool older,
-    required int? anchorSequence,
-  }) => _historyWindow.extend(
-    page,
-    older: older,
-    anchorSequence: anchorSequence,
-  );
-  bool containsSequence(int sequence) =>
-      _historyWindow.containsSequence(sequence);
-  int? pageCursor({required bool older}) =>
-      _historyWindow.pageCursor(older: older);
-  Future<void> preloadOldest() =>
-      _historyWindow.preloadOldest(hideReceive: session.display.hideReceive);
+  bool isCurrentWindow(int revision) => _revision == revision && !historyChanged;
+
+  ({int first, int last})? get windowRange {
+    final diskFirst = session.history.oldestPublishedSequence;
+    final liveFirst = session.firstLatestSequence;
+    final liveLast = session.latestSequence;
+    final first = diskFirst == null
+        ? liveFirst
+        : math.min(diskFirst, liveFirst ?? diskFirst);
+    if (first == null) return null;
+    return (
+      first: first,
+      last: math.max(session.history.publishedSequence, liveLast ?? first),
+    );
+  }
+
+  bool containsSequence(int sequence) => _window.containsSequence(sequence);
+
+  bool consumePublicationAdvance() {
+    final waiting = _waitingCursor;
+    if (waiting == null ||
+        (session.history.publishedSequence == waiting &&
+            session.history.hasPending)) {
+      return false;
+    }
+    _waitingCursor = null;
+    return true;
+  }
+
+  void _resetHistoryState() {
+    _historyGeneration = session.history.generation;
+    invalidateHistoryReads();
+    _replaceWindowInternal(session.latest);
+  }
+
+  void _replaceWindowInternal(List<SessionRecord> records) {
+    _window.replace(records);
+    _skippedReceive = false;
+  }
+
+  void clearWindow() {
+    _replaceWindowInternal(const []);
+  }
+
+  /// 当前窗口为空而会话已有最新记录时载入最新记录。
+  bool seedLatestIfEmpty() {
+    if (_disposed || _window.records.isNotEmpty || session.latestSequence == null) {
+      return false;
+    }
+    _replaceWindowInternal(session.latest);
+    return true;
+  }
+
+  void invalidateHistoryReads() {
+    _revision++;
+    _oldestRead = null;
+    _waitingCursor = null;
+  }
 
   bool isActiveSeekTarget(int target) =>
       _seekTarget == target || _activeSeekTarget == (target, windowRevision);
@@ -103,17 +371,17 @@ class DebugSessionController extends ChangeNotifier {
     if (_disposed) return;
     _seekTarget = target;
     _following = false;
-    _historyWindow.invalidateReads();
+    invalidateHistoryReads();
   }
 
   void clearPendingSeek() {
     _seekTarget = null;
   }
 
-  /// 串行消费待处理的跳转目标（先尝试内存锚点，未命中再异步读取磁盘页）。
+  /// 串行消费待处理的跳转目标（先尝试内存锚点，未命中再异步读取磁盘页并更新窗口）。
   Future<void> runSeekLoop({
     required bool Function(int target, int generation) tryJumpInMemory,
-    required void Function(HistorySeekPage page) onSeekPageLoaded,
+    required void Function(HistorySeekLanding landing) onSeekPageLoaded,
     required void Function(int generation, bool landed) onSeekStepFinished,
     required void Function(Object error, int generation) onSeekError,
     bool Function()? shouldStop,
@@ -129,13 +397,16 @@ class DebugSessionController extends ChangeNotifier {
           var landed =
               isCurrentWindow(generation) && tryJumpInMemory(target, generation);
           if (!landed && isCurrentWindow(generation)) {
-            final page = await _historyWindow.seek(
+            final page = await _seekOnDisk(
               target,
               hideReceive: session.display.hideReceive,
             );
             if (isCurrentWindow(generation) && page != null) {
-              _historyWindow.replace(page.records);
-              onSeekPageLoaded(page);
+              _replaceWindowInternal(page.records);
+              onSeekPageLoaded((
+                sequence: page.sequence,
+                fromDisk: page.fromDisk,
+              ));
               landed = true;
             }
           }
@@ -153,17 +424,88 @@ class DebugSessionController extends ChangeNotifier {
     }
   }
 
+  /// 退出暂停并登记按序号跳转目标；返回是否需要触发视口检索循环。
+  bool beginSeekToSequence(int target) {
+    if (_disposed) return false;
+    if (_paused) {
+      resume();
+    }
+    requestSeek(target);
+    return true;
+  }
+
+  /// 按滚动条比例发起跳转或返回实时末尾。
+  ({bool returnToLatest, bool started}) beginSeekToFraction(
+    double fraction, {
+    required int first,
+    required int last,
+  }) {
+    if (_disposed) return (returnToLatest: false, started: false);
+    if (fraction >= 1) {
+      return (returnToLatest: true, started: false);
+    }
+    final target = first + ((last - first) * fraction).round();
+    if (isActiveSeekTarget(target)) {
+      return (returnToLatest: false, started: false);
+    }
+    requestSeek(target);
+    return (returnToLatest: false, started: true);
+  }
+
+  /// 打开或切换会话视口时统一初始化状态机，返回是否需要恢复历史锚点。
+  ({bool shouldRestore, ({int sequence, int byteOffset, double offset})? anchor})
+  prepareOpenView() {
+    resetWindow();
+    if (session.historyAnchor case final anchor?) {
+      enterBrowseMode();
+      clearWindow();
+      _restoring = true;
+      return (shouldRestore: true, anchor: anchor);
+    }
+    return (shouldRestore: false, anchor: null);
+  }
+
+  /// 清除历史锚点并回到实时最新窗口。
+  void returnToLatest() {
+    session.historyAnchor = null;
+    resetWindow();
+  }
+
+  /// 统一裁决会话数据/发布事件对应的视口动作，收敛状态迁移不变量。
+  DebugSessionEventAction onSessionEvent({
+    required bool isLoading,
+    required bool hasSelection,
+  }) {
+    if (_disposed) return DebugSessionEventAction.none;
+    if (historyChanged) {
+      resume();
+      resetWindow();
+      return DebugSessionEventAction.resetWindow;
+    }
+    if (_paused) return DebugSessionEventAction.none;
+    final latest = session.latestSequence;
+    final shown = _window.records.lastOrNull?.sequence;
+    if (!isLoading && shown == null && latest != null) {
+      return seedLatestIfEmpty()
+          ? DebugSessionEventAction.seededLatest
+          : DebugSessionEventAction.none;
+    }
+    if (_following && !hasSelection && shown != latest) {
+      return DebugSessionEventAction.refreshLive;
+    }
+    if (consumePublicationAdvance()) {
+      return DebugSessionEventAction.checkEdges;
+    }
+    return DebugSessionEventAction.none;
+  }
+
   /// 将历史窗口与跟随状态重置到会话最新数据。
   void resetWindow({bool? follow}) {
     if (_disposed) return;
     _seekTarget = null;
+    _restoring = false;
     _following = follow ?? session.display.follow;
-    _historyWindow.reset(
-      session.history,
-      latest: () => session.latest,
-      liveRange: () =>
-          (first: session.firstLatestSequence, last: session.latestSequence),
-    );
+    _resetHistoryState();
   }
 
   /// 退出暂停并恢复实时跟随最新数据。
@@ -171,8 +513,8 @@ class DebugSessionController extends ChangeNotifier {
     if (_disposed) return;
     _paused = false;
     _following = true;
-    _historyWindow.invalidateReads();
-    _historyWindow.replace(session.latest);
+    invalidateHistoryReads();
+    _replaceWindowInternal(session.latest);
     notifyListeners();
   }
 
@@ -180,6 +522,35 @@ class DebugSessionController extends ChangeNotifier {
   void enterBrowseMode() {
     if (_disposed || !_following) return;
     _following = false;
+  }
+
+  /// 实时跟随态刷新窗口；返回 `true` 表示视口需要重建。
+  bool refreshLiveWindow({
+    required int hexAsciiStride,
+    required bool hasSelection,
+  }) {
+    if (_disposed ||
+        _paused ||
+        !_following ||
+        hasSelection ||
+        historyChanged ||
+        _window.records.lastOrNull?.sequence == session.latestSequence) {
+      return false;
+    }
+    _replaceWindowInternal(session.latest);
+    if (!session.display.hideReceive) {
+      return true;
+    }
+    return projection.replace(
+      _window.records,
+      hideReceive: true,
+      liveTail: true,
+      framing: session.display.framing,
+      frameProtocol: activeFrameProtocol,
+      frameGapMs: session.display.frameGapMs,
+      hexAscii: session.display.hexAscii,
+      hexAsciiStride: hexAsciiStride,
+    );
   }
 
   /// 按当前显示配置将窗口记录投影为可渲染行索引。
@@ -190,36 +561,206 @@ class DebugSessionController extends ChangeNotifier {
     List<SessionRecord>? sourceRecords,
   }) {
     final display = session.display;
+    final protocol = frameProtocol ?? activeFrameProtocol;
+    _lastObservedFrameProtocol = protocol;
     projection.replace(
-      sourceRecords ?? _historyWindow.records,
+      sourceRecords ?? _window.records,
       hideReceive: display.hideReceive,
       liveTail: liveTail ?? _following,
       framing: display.framing,
-      frameProtocol: frameProtocol,
+      frameProtocol: protocol,
       frameGapMs: display.frameGapMs,
       hexAscii: display.hexAscii,
       hexAsciiStride: hexAsciiStride,
     );
   }
 
-  Future<HistoryAnchorPage?> restoreAnchor(int sequence) =>
-      _historyWindow.restore(sequence);
+  /// 从磁盘或内存恢复指定序号的历史锚点页并更新内部窗口。
+  Future<HistoryRestoreOutcome?> restoreHistoryAnchor(int sequence) async {
+    final revision = _revision;
+    _restoring = true;
+    try {
+      final live = session.latest;
+      final retained = live.any((record) => record.sequence == sequence);
+      final page = await session.history.readPage(after: sequence - 1);
+      if (_disposed || !isCurrentWindow(revision)) return null;
+      final onDisk = page.records.any((record) => record.sequence == sequence);
+      final records = page.records.isEmpty || (retained && !onDisk)
+          ? live
+          : page.records;
+      _replaceWindowInternal(records);
+      final anchorFound = retained || onDisk;
+      return (
+        anchorFound: anchorFound,
+        expired: page.oldest != null && sequence < page.oldest!,
+        fallbackSequence: anchorFound ? null : records.firstOrNull?.sequence,
+      );
+    } finally {
+      if (isCurrentWindow(revision)) {
+        _restoring = false;
+      }
+    }
+  }
 
-  Future<HistorySeekPage?> seekToSequence(int target) =>
-      _historyWindow.seek(target, hideReceive: session.display.hideReceive);
-
-  Future<HistoryWindowPage?> loadAdjacent({
+  /// 按方向加载邻接历史页并按预算裁剪扩展内部窗口。
+  Future<HistoryAdjacentOutcome?> loadAdjacentPage({
     required bool older,
-    required int cursor,
+    required int? Function() visibleAnchorSequence,
     required bool Function() stillBrowsing,
-  }) => _historyWindow.readAdjacent(
-    cursor: cursor,
-    older: older,
-    hideReceive: session.display.hideReceive,
-    stillBrowsing: stillBrowsing,
-  );
+  }) async {
+    final cursor = older
+        ? _window.records.firstOrNull?.sequence
+        : _window.records.lastOrNull?.sequence;
+    if (cursor == null ||
+        cursor == (older ? _oldestRead : session.latestSequence)) {
+      return null;
+    }
+    final revision = _revision;
+    final history = session.history;
+    final hideReceive = session.display.hideReceive;
+    final page = await history.readPage(
+      before: older ? cursor : null,
+      after: older ? null : cursor,
+      limit: _pageSize,
+      skipReceiveEdge: hideReceive,
+    );
+    if (_disposed || !isCurrentWindow(revision) || !stillBrowsing()) {
+      return null;
+    }
 
-  void invalidateHistoryReads() => _historyWindow.invalidateReads();
+    var source = page.records;
+    if (source.isEmpty) {
+      final live = older ? const <SessionRecord>[] : session.latest;
+      final connectsToLive =
+          live.isNotEmpty && live.first.sequence <= cursor + 1;
+      final published = history.publishedSequence;
+      if (history.hasPending &&
+          !connectsToLive &&
+          (!older || cursor - 1 > published)) {
+        _waitingCursor = published;
+        return null;
+      }
+      if (older) {
+        _oldestRead = cursor;
+        return (
+          atOldest: true,
+          expired: false,
+          advanced: false,
+          previousLast: _window.records.last.sequence,
+        );
+      }
+      final recent = live.where((record) => record.sequence > cursor);
+      source =
+          (hideReceive
+                  ? recent.skipWhile((record) => !_isSentOrNotice(record))
+                  : recent)
+              .take(_pageSize)
+              .toList();
+      if (source.isEmpty) return null;
+    }
+
+    final expired = !older && page.oldest != null && cursor + 1 < page.oldest!;
+    final skippedReceive =
+        hideReceive &&
+        (older
+            ? source.last.sequence + 1 < cursor
+            : source.first.sequence > cursor + 1);
+    final previousLast = _window.records.last.sequence;
+    _skippedReceive |= skippedReceive;
+    _window.extend(
+      source,
+      older: older,
+      anchorSequence: visibleAnchorSequence(),
+    );
+    final advanced = older
+        ? _window.records.first.sequence != cursor
+        : _window.records.last.sequence != cursor;
+    return (
+      atOldest: false,
+      expired: expired,
+      advanced: advanced,
+      previousLast: previousLast,
+    );
+  }
+
+  Future<void> preloadOldest() async {
+    final oldest = session.history.oldestPublishedSequence;
+    final windowStart = _window.records.firstOrNull?.sequence;
+    if (_preloading ||
+        oldest == null ||
+        windowStart == null ||
+        oldest >= windowStart) {
+      return;
+    }
+    _preloading = true;
+    try {
+      await session.history.readPage(
+        after: oldest - 1,
+        limit: _pageSize,
+        byteLimit: _seekPageBytes,
+        skipReceiveEdge: session.display.hideReceive,
+      );
+    } catch (_) {
+      // 实际定位会重读，并负责向用户提示错误。
+    } finally {
+      _preloading = false;
+    }
+  }
+
+  Future<({List<SessionRecord> records, int sequence, bool fromDisk})?>
+  _seekOnDisk(int target, {required bool hideReceive}) async {
+    final revision = _revision;
+    final history = session.history;
+    var cursor = target - 1;
+    while (isCurrentWindow(revision)) {
+      final live = session.latest;
+      var searchDisk = false;
+      if (hideReceive) {
+        final written = history.firstSentOrNoticeAtOrAfter(cursor + 1);
+        final recent = live
+            .where(
+              (record) => record.sequence > cursor && _isSentOrNotice(record),
+            )
+            .firstOrNull
+            ?.sequence;
+        final candidate = written == null
+            ? recent
+            : math.min(written, recent ?? written);
+        if (candidate == null) return null;
+        cursor = candidate - 1;
+        searchDisk = candidate == written && candidate != recent;
+      }
+      var fromDisk = false;
+      var source = live;
+      if (searchDisk || live.isEmpty || cursor < live.first.sequence - 1) {
+        final page = await history.readPage(
+          after: cursor,
+          limit: _pageSize,
+          byteLimit: _seekPageBytes,
+        );
+        if (!isCurrentWindow(revision)) return null;
+        fromDisk = page.records.isNotEmpty;
+        if (fromDisk) source = page.records;
+      }
+      for (final record in source) {
+        if (record.sequence > cursor &&
+            (!hideReceive || _isSentOrNotice(record))) {
+          return (
+            records: source,
+            sequence: record.sequence,
+            fromDisk: fromDisk,
+          );
+        }
+      }
+      final end = source.lastOrNull?.sequence;
+      if (end == null || end <= cursor) return null;
+      cursor = end;
+    }
+    return null;
+  }
+
+  static bool _isSentOrNotice(SessionRecord record) =>
+      record.sent || record.packet == null;
 
   // ===== 暂停冻结状态机 =====
   bool _paused = false;
@@ -385,8 +926,11 @@ class DebugSessionController extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _protocolLibrary?.catalogChanges.removeListener(_onProtocolCatalogChanged);
+    _protocolLibrary = null;
+    _lastObservedFrameProtocol = null;
     _seekTarget = null;
-    _historyWindow.invalidateReads();
+    invalidateHistoryReads();
     _searchGeneration++;
     _searchDebounce?.cancel();
     _searchDebounce = null;

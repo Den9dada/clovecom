@@ -3,9 +3,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:clovecom/features/communication/application/communication_runtime.dart';
-import 'package:clovecom/features/communication/application/network/network_transports.dart';
-import 'package:clovecom/features/communication/domain/interface_params.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/application/network/network_transports.dart';
+import 'package:clovecom_core/features/communication/domain/interface_params.dart';
 
 // 仅替换系统 socket 边界，send 的返回值由实际 dart:io 适配器解释。
 class ControlledDatagram implements RawDatagramSocket {

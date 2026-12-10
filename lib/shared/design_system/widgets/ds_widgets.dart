@@ -7,7 +7,6 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_design_tokens.dart';
-import '../theme/traework_theme.dart';
 import 'ds_dialog.dart';
 import 'ds_interaction.dart';
 import 'ds_menu_layout.dart';
@@ -449,7 +448,7 @@ class _DsMenuButtonState<T> extends State<DsMenuButton<T>> {
     }
     final menuConstraints =
         (selectBox
-                ? BoxConstraints.tightFor(width: anchor.size.width)
+                ? BoxConstraints(minWidth: anchor.size.width)
                 : widget.constraints ?? const BoxConstraints())
             .enforce(
               BoxConstraints(
@@ -460,7 +459,7 @@ class _DsMenuButtonState<T> extends State<DsMenuButton<T>> {
     final point = geometry.position(
       Size(
         selectBox
-            ? menuConstraints.maxWidth
+            ? menuConstraints.minWidth
             : widget.constraints?.hasBoundedWidth == true
             ? menuConstraints.maxWidth
             : 0,
@@ -527,6 +526,8 @@ class DsSelect<T> extends StatelessWidget {
     this.enabled = true,
     this.expand = false,
     this.groupHeaders = false,
+    this.height = 28,
+    this.fontSize,
   });
 
   final T value;
@@ -535,14 +536,18 @@ class DsSelect<T> extends StatelessWidget {
   final bool enabled;
   final bool expand;
   final bool groupHeaders;
+  final double height;
+  final double? fontSize;
 
   @override
   Widget build(BuildContext context) {
     final effectiveEnabled = enabled && onChanged != null;
+    final resolvedFontSize = fontSize ?? TraeWorkFontSizes.bodyBase;
+    final compact = height <= 24;
     return ConstrainedBox(
       constraints: BoxConstraints(
-        minHeight: 28,
-        maxHeight: 28,
+        minHeight: height,
+        maxHeight: height,
         maxWidth: expand ? double.infinity : 160,
       ),
       child: DsMenuButton<int>(
@@ -586,7 +591,7 @@ class DsSelect<T> extends StatelessWidget {
               PopupMenuItem<int>(
                 value: index,
                 enabled: items[index].enabled,
-                height: 32,
+                height: compact ? 26 : 32,
                 padding: EdgeInsets.zero,
                 child: Builder(
                   builder: (context) {
@@ -594,9 +599,11 @@ class DsSelect<T> extends StatelessWidget {
                     final selected = items[index].value == value;
                     return ExcludeSemantics(
                       child: Container(
-                        height: 30,
+                        height: compact ? 24 : 30,
                         margin: const EdgeInsets.symmetric(vertical: 1),
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: compact ? 8 : 10,
+                        ),
                         alignment: Alignment.centerLeft,
                         decoration: BoxDecoration(
                           color: selected
@@ -605,7 +612,11 @@ class DsSelect<T> extends StatelessWidget {
                           borderRadius: AppRadius.mdBorder,
                         ),
                         child: DefaultTextStyle.merge(
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
+                            fontSize: fontSize,
                             color: selected
                                 ? tokens.accentPrimary
                                 : tokens.textPrimary,
@@ -626,7 +637,9 @@ class DsSelect<T> extends StatelessWidget {
           onChanged?.call(items[index].value);
         },
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: TraeWorkSpacers.s10),
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 6 : TraeWorkSpacers.s10,
+          ),
           child: Row(
             mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
             children: [
@@ -634,7 +647,7 @@ class DsSelect<T> extends StatelessWidget {
                 fit: expand ? FlexFit.tight : FlexFit.loose,
                 child: DefaultTextStyle(
                   style: traeworkText(
-                    size: TraeWorkFontSizes.bodyBase,
+                    size: resolvedFontSize,
                     color: effectiveEnabled
                         ? Theme.of(context).colorScheme.onSurface
                         : Theme.of(
@@ -651,8 +664,11 @@ class DsSelect<T> extends StatelessWidget {
                       const Text('请选择'),
                 ),
               ),
-              const SizedBox(width: 8),
-              const Icon(Icons.keyboard_arrow_down_rounded, size: 16),
+              SizedBox(width: compact ? 2 : 8),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: compact ? 14 : 16,
+              ),
             ],
           ),
         ),

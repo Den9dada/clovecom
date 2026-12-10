@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import '../domain/serial_port_model.dart';
+import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
 import '../application/serial/serial_port_catalog.dart';
 
 /// 菜单直接监听目录快照，展开期间仍能响应设备插拔。

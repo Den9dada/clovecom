@@ -8,8 +8,10 @@ import 'app/platform/app_update_preferences.dart';
 import 'app/platform/windows_app_update.dart';
 import 'features/protocol_editor/protocol_editor.dart';
 import 'features/ch34x/ch34x.dart';
+import 'shared/platform/core_listenable_bridge.dart';
 import 'shared/workbench/status_bar_service.dart';
 
+import 'package:clovecom_core/shared/platform/app_data_directory.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
@@ -61,24 +63,32 @@ Future<void> main() async {
     runtime: luaRuntime,
     scriptStore: luaScriptStore,
   );
-  final luaWorkspace = LuaWorkspaceService(
-    scriptStore: luaScriptStore,
-    runtime: luaRuntime,
-    commGateway: runtime,
-    activeInteractionLeaseHolders: protocolLibrary.activeLeaseHolders,
-  );
+  final luaWorkspace = protocolLibrary.createLuaWorkspace();
   try {
     final supportDir = await getApplicationSupportDirectory();
-    await luaScriptStore.initialize(
-      directory: Directory('${supportDir.path}/scripts'),
-    );
+    final dataLayout = ClovecomDataLayout(supportDir);
+    await luaScriptStore.initialize(directory: dataLayout.scriptsDirectory);
     await protocolLibrary.initialize(
-      file: File('${supportDir.path}/protocols/library-v7.json'),
-      scriptsDirectory: Directory('${supportDir.path}/scripts'),
+      file: dataLayout.protocolsLibraryFile,
+      scriptsDirectory: dataLayout.scriptsDirectory,
     );
-    luaWorkspace.syncFromStore();
   } catch (error) {
     debugPrint('初始化协议与脚本库失败：$error');
+  }
+  CommRpcServer? guiRpcServer;
+  if (desktop) {
+    try {
+      final dataDir = await resolveClovecomDataDirectory();
+      final rpc = CommRpcServer.forGui(
+        dataDir: dataDir,
+        runtime: runtime,
+        protocolLibrary: protocolLibrary,
+      );
+      await rpc.start();
+      guiRpcServer = rpc;
+    } catch (error) {
+      debugPrint('启动 GUI 本地 CLI 附着 RPC 服务失败：$error');
+    }
   }
   runApp(
     MyApp(
@@ -89,6 +99,7 @@ Future<void> main() async {
       luaWorkspace: luaWorkspace,
       ownsLuaWorkspace: true,
       manageWindow: desktop,
+      guiRpcServer: guiRpcServer,
     ),
   );
 }
@@ -103,12 +114,14 @@ class MyApp extends StatefulWidget {
     this.luaWorkspace,
     this.ownsLuaWorkspace = false,
     this.manageWindow = false,
+    this.guiRpcServer,
     this.updateController,
     this.statusBar,
     this.createCh341Service,
   });
   final CommunicationRuntime? runtime;
   final bool ownsRuntime, ownsProtocolLibrary, ownsLuaWorkspace, manageWindow;
+  final CommRpcServer? guiRpcServer;
   final ProtocolLibrary? protocolLibrary;
   final LuaWorkspaceService? luaWorkspace;
   final AppUpdateController? updateController;
@@ -125,15 +138,11 @@ class _MyAppState extends State<MyApp>
   late final ProtocolLibrary _protocolLibrary =
       widget.protocolLibrary ?? ProtocolLibrary();
   late final LuaWorkspaceService _luaWorkspace =
-      widget.luaWorkspace ??
-      LuaWorkspaceService(
-        scriptStore: _protocolLibrary.scriptStore,
-        runtime: _protocolLibrary.runtime,
-        commGateway: _runtime,
-        activeInteractionLeaseHolders: _protocolLibrary.activeLeaseHolders,
-      );
+      widget.luaWorkspace ?? _protocolLibrary.createLuaWorkspace();
   late final QuickCommandCatalog _quickCommands = QuickCommandCatalog(
-    store: _runtime.configurationStore == null ? null : FileQuickCommandsStore(),
+    store: _runtime.configurationStore == null
+        ? null
+        : FileCommunicationConfigurationStore(filename: 'quick_commands.json'),
     protocolLibrary: _protocolLibrary,
   );
   final _themeController = AppThemeController();
@@ -165,8 +174,6 @@ class _MyAppState extends State<MyApp>
     if (!_runtime.configurationReady) unawaited(_runtime.initialize());
     if (!_protocolLibrary.initialized) {
       unawaited(_initProtocolLibrary());
-    } else if (!_luaWorkspace.initialized) {
-      _luaWorkspace.syncFromStore();
     }
     if (widget.updateController != null) {
       _updateController = widget.updateController;
@@ -195,7 +202,6 @@ class _MyAppState extends State<MyApp>
   Future<void> _initProtocolLibrary() async {
     try {
       await _protocolLibrary.initialize();
-      _luaWorkspace.syncFromStore();
     } catch (error) {
       debugPrint('初始化内存协议库失败：$error');
     }
@@ -244,6 +250,7 @@ class _MyAppState extends State<MyApp>
     if (_closingWindow || _allowNativeClose) return;
     _closingWindow = true;
     try {
+      await widget.guiRpcServer?.shutdown();
       await _runtime.flushConfiguration();
       await _quickCommands.flush();
       await _themeController.flush();
@@ -292,10 +299,14 @@ class _MyAppState extends State<MyApp>
     if (_ownsProtocolLibrary) _protocolLibrary.dispose();
     if (_ownsRuntime) {
       unawaited(
-        _runtime.dispose().catchError((Object error) {
-          debugPrint('通信内核释放失败：$error');
-        }),
+        (widget.guiRpcServer?.shutdown() ?? Future<void>.value())
+            .then((_) => _runtime.dispose())
+            .catchError((Object error) {
+              debugPrint('通信内核释放失败：$error');
+            }),
       );
+    } else if (widget.guiRpcServer != null) {
+      unawaited(widget.guiRpcServer!.shutdown());
     }
     super.dispose();
   }
@@ -303,9 +314,9 @@ class _MyAppState extends State<MyApp>
   @override
   Widget build(BuildContext context) => MultiProvider(
     providers: [
-      ChangeNotifierProvider<CommunicationRuntime>.value(value: _runtime),
-      ChangeNotifierProvider<ProtocolLibrary>.value(value: _protocolLibrary),
-      ChangeNotifierProvider<LuaWorkspaceService>.value(value: _luaWorkspace),
+      CoreChangeNotifierProvider<CommunicationRuntime>.value(value: _runtime),
+      CoreChangeNotifierProvider<ProtocolLibrary>.value(value: _protocolLibrary),
+      CoreChangeNotifierProvider<LuaWorkspaceService>.value(value: _luaWorkspace),
       ChangeNotifierProvider<QuickCommandCatalog>.value(value: _quickCommands),
       Provider<StatusBarService>.value(value: _statusBar),
       Provider<Ch341ServiceFactory>.value(

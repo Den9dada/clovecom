@@ -2,9 +2,8 @@
 
 ## 仓库规则
 
-- 每一次提交需要在 changelog.md 中记录（远程仓库：<https://github.com/Den9dada/clovecom.git>）。
+- 每一次提交需要在 `changelog/YYYY-MM-DD.md` 中按当日日期分文件记录（远程仓库：<https://github.com/Den9dada/clovecom.git>）。
 - 共享约定（中文交流/注释/提交）见 Home Repo：../home/AGENTS.md。
-- 领域用语见 CONTEXT.md。
 - Flutter 构建、运行和性能验收统一使用 Impeller 渲染后端。Windows 启动器须显式启用 Impeller，禁止切换或回退到 Skia。
 
 ## Agent skills

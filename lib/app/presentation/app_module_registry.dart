@@ -113,22 +113,14 @@ abstract final class AppModuleRegistry {
   }
 
   static Widget _lua(BuildContext context) {
-    final (library, libraryReady) = context
-        .select<ProtocolLibrary?, (ProtocolLibrary?, bool)>(
-          (value) => (value, value?.initialized ?? false),
-        );
     final (workspace, workspaceReady) = context
         .select<LuaWorkspaceService?, (LuaWorkspaceService?, bool)>(
           (value) => (value, value?.initialized ?? false),
         );
-    if (library == null ||
-        !libraryReady ||
-        workspace == null ||
-        !workspaceReady) {
+    if (workspace == null || !workspaceReady) {
       return const Center(child: CircularProgressIndicator());
     }
     return LuaPage(
-      protocolLibrary: library,
       workspaceService: workspace,
       statusBar: context.read<StatusBarService?>(),
     );

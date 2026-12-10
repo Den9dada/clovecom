@@ -1,16 +1,45 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:clovecom/app/application/app_update.dart';
 import 'package:clovecom/app/presentation/desktop_title_bar.dart';
 import 'package:clovecom/shared/design_system/desktop_theme.dart';
 import 'package:clovecom/shared/design_system/theme/app_theme_controller.dart';
+import 'package:clovecom/shared/design_system/widgets/ds_toast.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/material_ui_finders.dart';
 
+String _feedXml({String version = '1.0.1.2', String tag = 'v1.0.1+2'}) =>
+    '''
+<?xml version="1.0" encoding="utf-8"?>
+<AppInstaller xmlns="http://schemas.microsoft.com/appx/appinstaller/2018"
+    Version="$version" Uri="$appUpdateFeedUrl">
+  <MainPackage Name="CloveCOM.Desktop" Publisher="CN=CloveCOM" Version="$version"
+      ProcessorArchitecture="x64"
+      Uri="https://github.com/Den9dada/clovecom/releases/download/$tag/CloveCOM-$version-windows-x64.msix" />
+</AppInstaller>
+''';
+
 class _FakeUpdateHost implements AppUpdateHost {
+  _FakeUpdateHost({this.installed, this.onDownload});
+
+  final InstalledApp? installed;
+  final Future<AppUpdatePackage> Function(
+    AppUpdateFeed feed,
+    bool packaged,
+    void Function(AppUpdateProgress)? onProgress,
+  )?
+  onDownload;
+  int launchCount = 0;
+
   @override
-  Future<InstalledApp> installedApp() => throw UnimplementedError();
+  Future<InstalledApp> installedApp() async {
+    if (installed != null) return installed!;
+    throw UnimplementedError();
+  }
 
   @override
   Future<void> openInstaller(String xml) async {}
@@ -20,10 +49,14 @@ class _FakeUpdateHost implements AppUpdateHost {
     AppUpdateFeed feed, {
     required bool packaged,
     void Function(AppUpdateProgress)? onProgress,
-  }) => throw UnimplementedError();
+  }) => onDownload != null
+      ? onDownload!(feed, packaged, onProgress)
+      : throw UnimplementedError();
 
   @override
-  Future<void> launchInstaller(AppUpdatePackage package) async {}
+  Future<void> launchInstaller(AppUpdatePackage package) async {
+    launchCount++;
+  }
 }
 
 void main() {
@@ -111,5 +144,140 @@ void main() {
     expect(find.byKey(const ValueKey('theme-dark-winc-night')), findsOneWidget);
     expect(find.byKey(const ValueKey('theme-dark-ember')), findsOneWidget);
     expect(find.byKey(const ValueKey('theme-dark-veil-umber')), findsOneWidget);
+  });
+
+  testWidgets('更新下拉列表展示不可点击的当前版本、检测间隔子列表与检测更新，并在检测到更新后切换为带圆形进度的更新按键', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    tester.view.physicalSize = const Size(1200, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final downloadCompleter = Completer<AppUpdatePackage>();
+    void Function(AppUpdateProgress)? reportProgress;
+    AppUpdateInterval? savedInterval;
+    var feedAvailable = false;
+
+    final host = _FakeUpdateHost(
+      installed: InstalledApp(
+        version: AppVersion.parse('1.0.0.1'),
+        packaged: false,
+      ),
+      onDownload: (feed, packaged, onProgress) {
+        reportProgress = onProgress;
+        return downloadCompleter.future;
+      },
+    );
+    final themeController = AppThemeController();
+    final updateController = AppUpdateController(
+      service: AppUpdateService(
+        host: host,
+        loadFeed: () async => feedAvailable ? _feedXml() : null,
+      ),
+      checkInterval: AppUpdateInterval.sixHours,
+      saveInterval: (value) async {
+        savedInterval = value;
+      },
+    );
+    addTearDown(themeController.dispose);
+    addTearDown(updateController.dispose);
+
+    await tester.pumpWidget(
+      AppThemeScope(
+        controller: themeController,
+        child: MaterialApp(
+          theme: buildDesktopTheme(wincTheme: themeController.activeTheme),
+          builder: (context, child) =>
+              DsToastHost(key: DsToastHostState.rootKey, child: child!),
+          home: Scaffold(
+            body: DesktopTitleBar(
+              navigationExpanded: true,
+              onMenu: () {},
+              updateController: updateController,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. 点击下拉列表按键，弹出菜单
+    await tester.tap(find.byKey(const ValueKey('app-update-check-button')));
+    await tester.pumpAndSettle();
+
+    // 当前版本项存在、展示正确版本号且不可点击
+    final versionItemFinder = find.byKey(
+      const ValueKey('app-update-version-item'),
+    );
+    expect(versionItemFinder, findsOneWidget);
+    expect(find.text('当前版本：1.0.0.1'), findsOneWidget);
+    final versionButton = tester.widget<MenuItemButton>(versionItemFinder);
+    expect(versionButton.onPressed, isNull);
+
+    // 存在检测更新间隔子列表和检测更新项
+    expect(
+      find.byKey(const ValueKey('app-update-interval-submenu')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('app-update-check-now-item')),
+      findsOneWidget,
+    );
+
+    // 2. 展开检测更新间隔子列表并切换间隔
+    await tester.tap(find.byKey(const ValueKey('app-update-interval-submenu')));
+    await tester.pumpAndSettle();
+    for (final interval in AppUpdateInterval.values) {
+      expect(
+        find.byKey(ValueKey('app-update-interval-${interval.name}')),
+        findsOneWidget,
+      );
+    }
+    await tester.tap(find.byKey(const ValueKey('app-update-interval-day')));
+    await tester.pumpAndSettle();
+    expect(savedInterval, AppUpdateInterval.day);
+    expect(updateController.checkInterval, AppUpdateInterval.day);
+
+    // 3. 定时检测到新版本后，下拉列表按键切换为更新按键
+    feedAvailable = true;
+    await updateController.check();
+    await tester.pumpAndSettle();
+    expect(updateController.phase, AppUpdatePhase.available);
+    expect(find.byIcon(Icons.download_rounded), findsOneWidget);
+
+    // 4. 点击更新按键开始下载，中心显示进度且外框为圆形进度条
+    await tester.tap(find.byKey(const ValueKey('app-update-check-button')));
+    await tester.pump();
+    expect(updateController.phase, AppUpdatePhase.downloading);
+    expect(
+      find.byKey(const ValueKey('app-update-progress-ring')),
+      findsOneWidget,
+    );
+    expect(find.text('…'), findsOneWidget);
+
+    reportProgress?.call(const AppUpdateProgress(42, 100));
+    await tester.pump();
+    expect(find.text('42%'), findsOneWidget);
+    final ring = tester.widget<CircularProgressIndicator>(
+      find.byKey(const ValueKey('app-update-progress-ring')),
+    );
+    expect(ring.value, closeTo(0.42, 0.001));
+
+    // 5. 下载完成后切换为重启按键
+    downloadCompleter.complete(
+      AppUpdatePackage(
+        file: File('fake-setup.exe'),
+        expectedSha256: '0' * 64,
+        packaged: false,
+        version: AppVersion.parse('1.0.1.2'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(updateController.phase, AppUpdatePhase.ready);
+    expect(find.byIcon(Icons.restart_alt), findsOneWidget);
   });
 }

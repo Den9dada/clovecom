@@ -1,10 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import 'package:clovecom/features/communication/application/communication_sessions.dart';
-import 'package:clovecom/features/communication/application/communication_transport.dart';
-import 'package:clovecom/features/communication/domain/serial_port_model.dart'
+import 'package:clovecom_core/features/communication/application/communication_transport.dart';
+import 'package:clovecom_core/features/communication/domain/serial_port_model.dart'
     show DisplayConfig;
 import 'package:clovecom/features/communication/presentation/communication_session_data_view.dart';
 import 'package:flutter/gestures.dart';

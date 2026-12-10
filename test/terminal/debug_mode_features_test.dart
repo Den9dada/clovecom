@@ -1,11 +1,11 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:clovecom/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
 import 'package:clovecom/features/communication/application/communication_sessions.dart';
 import 'package:clovecom/features/communication/application/session_history.dart';
 import 'package:clovecom/features/communication/application/session_send_codec.dart';
-import 'package:clovecom/shared/transport/recording.dart';
+import 'package:clovecom_core/shared/transport/recording.dart';
 import 'package:clovecom/features/communication/application/windows_text_encoding.dart';
 import 'package:clovecom/features/communication/application/communication_session_framing.dart';
 import 'package:clovecom/features/communication/application/communication_session_rows.dart';

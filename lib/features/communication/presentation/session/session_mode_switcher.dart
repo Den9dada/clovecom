@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/theme/traework_theme.dart';
+import '../../../../shared/design_system/theme/app_design_tokens.dart';
 import '../../application/communication_sessions.dart';
 
 /// 会话顶部工具栏的双模式紧凑分段切换控件（`调试 | 终端`）。

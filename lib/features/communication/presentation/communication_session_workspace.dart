@@ -9,16 +9,16 @@ import 'session/session_shortcuts.dart';
 import 'session_tag_picker.dart';
 import 'workspace_right_sidebar.dart';
 import '../../../shared/design_system/desktop_theme.dart';
-import '../../../shared/design_system/theme/traework_theme.dart';
+import '../../../shared/design_system/theme/app_design_tokens.dart';
 import '../../../shared/design_system/widgets/ds_toast.dart';
 import '../../../shared/design_system/widgets/ds_widgets.dart';
 
-import '../application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import '../application/communication_sessions.dart';
 import '../application/quick_command_catalog.dart';
 import '../application/quick_command_runner.dart';
 import '../application/session_layout.dart';
-import '../domain/interface_params.dart';
+import 'package:clovecom_core/features/communication/domain/interface_params.dart';
 
 typedef SessionContentBuilder = Widget Function(
   BuildContext context,

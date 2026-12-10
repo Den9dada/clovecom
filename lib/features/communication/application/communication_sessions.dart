@@ -5,13 +5,13 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-import '../domain/serial_port_model.dart';
+import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
 import '../../protocol_editor/protocol_editor.dart';
-import 'serial/serial_write_result.dart';
-import '../../../shared/platform/configuration_file.dart';
-import '../../../shared/transport/recording.dart';
-import 'communication_configuration_store.dart';
-import 'communication_runtime.dart';
+import 'package:clovecom_core/features/communication/application/serial/serial_write_result.dart';
+import 'package:clovecom_core/shared/platform/configuration_file.dart';
+import 'package:clovecom_core/shared/transport/recording.dart';
+import 'package:clovecom_core/features/communication/application/communication_configuration_store.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import 'debug_session_controller.dart';
 import 'session_history.dart';
 import 'session_layout.dart';
@@ -131,7 +131,7 @@ class SessionDisplay {
   String? frameProtocolId;
   int frameGapMs = 20;
   bool sendBarCollapsed = false;
-  double sendBarHeight = 116;
+  double sendBarHeight = 96;
   SessionSendMode sendMode = SessionSendMode.data;
   SessionSendChecksum sendChecksum = SessionSendChecksum.none;
 
@@ -654,6 +654,8 @@ class CommunicationSessions extends ChangeNotifier {
     _detachReceiver = runtime.attachSessionWorkspace(
       _shutdown,
       onReceiveGap: _onReceiveGap,
+      onEnsureSessionOpen: _ensureSessionOpen,
+      readSessionStats: _readSessionStats,
     );
     _receive = runtime.packets.listen(_onReceive);
     runtime.workspaceChanges.addListener(_sync);
@@ -948,6 +950,23 @@ class CommunicationSessions extends ChangeNotifier {
       _syncing = false;
     }
     notifyListeners();
+  }
+
+  void _ensureSessionOpen(String id) {
+    if (_disposed) return;
+    if (!_ready) {
+      unawaited(ready.then((_) => _ensureSessionOpen(id)));
+      return;
+    }
+    final groups = layout.groups;
+    if (groups.isEmpty) return;
+    open(id, groups.first);
+  }
+
+  ({int txBytes, int rxBytes})? _readSessionStats(String id) {
+    final session = _opened[id];
+    if (session == null || session.closed) return null;
+    return (txBytes: session.sentBytes, rxBytes: session.receivedBytes);
   }
 
   void _onReceiveGap(String id, String reason) {

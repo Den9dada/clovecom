@@ -5,6 +5,7 @@ import '../application/communication_sessions.dart';
 import '../application/quick_command_catalog.dart';
 import '../application/quick_command_runner.dart';
 import '../../../shared/design_system/desktop_theme.dart';
+import '../../../shared/design_system/widgets/app_dropdown.dart';
 import 'communication_session_list.dart';
 import 'quick_command_panel.dart';
 import '../../../shared/design_system/widgets/resizable_divider.dart';
@@ -177,12 +178,18 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
         ? const ValueKey('right-sidebar-gear-top')
         : ValueKey('right-sidebar-gear-$paneIndex');
 
-    return PopupMenuButton<Object>(
+    return AppPopupMenuButton<Object>(
       key: gearKey,
       tooltip: '面板选项',
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-      icon: const Icon(Icons.settings_outlined, size: 15),
+      menuWidth: 148,
+      anchorBuilder: (context, toggle, focusNode) => IconButton(
+        focusNode: focusNode,
+        tooltip: '面板选项',
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+        icon: const Icon(Icons.settings_outlined, size: 15),
+        onPressed: toggle,
+      ),
       onSelected: (value) {
         if (value == 'split') {
           _splitPane(paneIndex);
@@ -195,10 +202,11 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
       itemBuilder: (context) => [
         PopupMenuItem<Object>(
           value: 'split',
+          height: 30,
           enabled: pane.visibleTabs.length > 1,
           child: const Row(
             children: [
-              Icon(Icons.splitscreen_outlined, size: 16),
+              Icon(Icons.splitscreen_outlined, size: 15),
               SizedBox(width: 8),
               Text('拆分'),
             ],
@@ -207,9 +215,10 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
         if (canClose)
           PopupMenuItem<Object>(
             value: 'close',
+            height: 30,
             child: Row(
               children: [
-                const Icon(Icons.view_stream_outlined, size: 16),
+                const Icon(Icons.view_stream_outlined, size: 15),
                 const SizedBox(width: 8),
                 Text(_panes.length == 2 ? '取消拆分' : '关闭当前窗口'),
               ],
@@ -219,30 +228,22 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
         for (final item in RightSidebarPanel.values)
           PopupMenuItem<Object>(
             value: item,
-            height: 32,
-            padding: EdgeInsets.zero,
+            height: 30,
             enabled:
                 !pane.visibleTabs.contains(item) || pane.visibleTabs.length > 1,
             child: Builder(
               builder: (context) {
                 final tokens = context.tokens;
                 final selected = pane.visibleTabs.contains(item);
-                return Container(
-                  height: 30,
-                  margin: const EdgeInsets.symmetric(vertical: 1),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    color: selected ? tokens.accentSubtle : Colors.transparent,
-                    borderRadius: AppRadius.mdBorder,
-                  ),
-                  child: Row(
-                    children: [
-                      SizedBox.square(
-                        dimension: 7,
-                        child: ColoredBox(color: item.dotColor(tokens)),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
+                return Row(
+                  children: [
+                    SizedBox.square(
+                      dimension: 7,
+                      child: ColoredBox(color: item.dotColor(tokens)),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
                         item.label,
                         style: TextStyle(
                           color: selected
@@ -253,8 +254,14 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
                               : FontWeight.w400,
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                    if (selected)
+                      Icon(
+                        Icons.check_rounded,
+                        size: 14,
+                        color: tokens.accentPrimary,
+                      ),
+                  ],
                 );
               },
             ),

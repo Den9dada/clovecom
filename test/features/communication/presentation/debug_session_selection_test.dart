@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:clovecom/features/communication/application/session_history.dart';
 import 'package:clovecom/features/communication/presentation/session/debug_session_selection.dart';
-import 'package:clovecom/shared/transport/recording.dart';
+import 'package:clovecom_core/shared/transport/recording.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

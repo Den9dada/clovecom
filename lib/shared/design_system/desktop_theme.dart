@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'theme/app_design_tokens.dart';
 import 'theme/terminal_color_schemes.dart';
-import 'theme/traework_theme.dart';
 import 'theme/winc_themes.dart';
 
 export 'theme/app_design_tokens.dart';

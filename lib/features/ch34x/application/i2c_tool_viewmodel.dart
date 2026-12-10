@@ -9,7 +9,8 @@
 // - Excel 反向导出
 
 import 'dart:async';
-import 'package:material_ui/material_ui.dart';
+import 'package:clovecom_core/shared/binary/hex_text_parser.dart';
+import 'package:flutter/foundation.dart';
 import '../domain/ch341_device_info.dart';
 import '../domain/ch341_operation_result.dart';
 import '../domain/i2c_register_map.dart';
@@ -20,11 +21,16 @@ import 'i2c_register_writer.dart';
 
 class I2cToolViewModel extends ChangeNotifier {
   final Ch341ServiceBase _service;
-  final I2cRegisterParser _parser = I2cRegisterParser();
-  final I2cRegisterWriter _writer = I2cRegisterWriter();
+  final I2cRegisterParser _parser;
+  final I2cRegisterWriter _writer;
 
-  I2cToolViewModel({Ch341ServiceBase? service})
-      : _service = service ?? Ch341ServiceWin32();
+  I2cToolViewModel({
+    Ch341ServiceBase? service,
+    I2cRegisterParser? parser,
+    I2cRegisterWriter? writer,
+  }) : _service = service ?? Ch341ServiceWin32(),
+       _parser = parser ?? I2cRegisterParser(),
+       _writer = writer ?? I2cRegisterWriter();
 
   static const int _maxLogEntries = 500;
   static const int _logPruneCount = 100;
@@ -44,11 +50,17 @@ class I2cToolViewModel extends ChangeNotifier {
   bool _isConnecting = false;
   Timer? _autoScanTimer;
   bool _autoScanEnabled = false;
+  bool _isBusScanning = false;
+  final Set<int> _foundBusAddresses = {};
+  int _busScanProgress = 0;
 
   List<Ch341DeviceInfo> get availableDevices => _availableDevices;
   int? get selectedDeviceIndex => _selectedDeviceIndex;
   bool get isConnected => _isConnected;
   bool get isConnecting => _isConnecting;
+  bool get isBusScanning => _isBusScanning;
+  Set<int> get foundBusAddresses => Set.unmodifiable(_foundBusAddresses);
+  int get busScanProgress => _busScanProgress;
 
   // ─── I2C 速率 ─────────────────────────────────────────
 
@@ -358,6 +370,13 @@ class I2cToolViewModel extends ChangeNotifier {
     await readRegister(regIndex);
   }
 
+  /// 直接载入已构造好的寄存器映射（供单测及内存构表使用）。
+  void setRegisterMap(I2cRegisterMap map) {
+    _registerMap = map;
+    _selectedRegisterIndex = map.registers.isEmpty ? null : 0;
+    notifyListeners();
+  }
+
   // ─── 寄存器读取 ───────────────────────────────────────
 
   Future<void> readRegister(int regIndex) async {
@@ -368,22 +387,17 @@ class I2cToolViewModel extends ChangeNotifier {
     _isBusy = true;
     notifyListeners();
 
-    final readLen = (reg.bitWidth + 7) ~/ 8; // 8位→1B, 16位→2B
     final result = _service.i2cReadRegister(
       _selectedDeviceIndex!,
       config.deviceAddress,
       reg.offset,
-      readLen,
+      reg.byteLength,
     );
 
     if (result.success && result.data != null && result.data!.isNotEmpty) {
-      // 小端序组装多字节值
-      int value = 0;
-      for (var j = 0; j < result.data!.length; j++) {
-        value |= result.data![j] << (8 * j);
-      }
-      reg.currentValue = value;
-      reg.discardEditing();
+      reg.commitValue(
+        reg.decodeBytes(result.data!, littleEndian: config.littleEndian),
+      );
     }
     _addLog(result);
     _isBusy = false;
@@ -397,8 +411,8 @@ class I2cToolViewModel extends ChangeNotifier {
     final reg = _registerMap!.registers[regIndex];
     final config = _registerMap!.chipConfig;
 
-    final writeValue = reg.editingValue ?? reg.currentValue;
-    if (writeValue == null) {
+    final finalValue = reg.resolveWriteValue();
+    if (finalValue == null) {
       _addLog(Ch341OperationResult.fail(
         errorMessage: '寄存器 ${reg.name}(${reg.offsetHex}) 没有要写入的值，'
             '请先点击"读取"获取当前值，或编辑后再写入',
@@ -409,27 +423,13 @@ class I2cToolViewModel extends ChangeNotifier {
       return;
     }
 
-    // 读-改-写保护：先读取当前值，合并只读位域
-    int finalValue = writeValue;
-    if (reg.currentValue != null) {
-      int readOnlyMask = 0;
-      for (final bf in reg.bitFields) {
-        if (bf.isReadOnly) {
-          readOnlyMask |= bf.mask;
-        }
-      }
-      finalValue = (reg.currentValue! & readOnlyMask) |
-          (writeValue & ~readOnlyMask);
-    }
-
     _isBusy = true;
     notifyListeners();
 
-    final writeLen = (reg.bitWidth + 7) ~/ 8;
-    final writeBytes = <int>[];
-    for (var j = 0; j < writeLen; j++) {
-      writeBytes.add((finalValue >> (8 * j)) & 0xFF);
-    }
+    final writeBytes = reg.encodeBytes(
+      finalValue,
+      littleEndian: config.littleEndian,
+    );
     final result = _service.i2cWriteRegister(
       _selectedDeviceIndex!,
       config.deviceAddress,
@@ -438,8 +438,7 @@ class I2cToolViewModel extends ChangeNotifier {
     );
 
     if (result.success) {
-      reg.currentValue = finalValue;
-      reg.discardEditing();
+      reg.commitValue(finalValue);
     }
     _addLog(result);
     _isBusy = false;
@@ -462,20 +461,16 @@ class I2cToolViewModel extends ChangeNotifier {
     int failCount = 0;
     for (int i = 0; i < registers.length; i++) {
       final reg = registers[i];
-      final readLen = (reg.bitWidth + 7) ~/ 8;
       final result = _service.i2cReadRegister(
         _selectedDeviceIndex!,
         config.deviceAddress,
         reg.offset,
-        readLen,
+        reg.byteLength,
       );
       if (result.success && result.data != null && result.data!.isNotEmpty) {
-        int value = 0;
-        for (var j = 0; j < result.data!.length; j++) {
-          value |= result.data![j] << (8 * j);
-        }
-        reg.currentValue = value;
-        reg.discardEditing();
+        reg.commitValue(
+          reg.decodeBytes(result.data!, littleEndian: config.littleEndian),
+        );
         successCount++;
       } else {
         failCount++;
@@ -503,30 +498,37 @@ class I2cToolViewModel extends ChangeNotifier {
     _progressLabel = '全部写入中...';
     notifyListeners();
 
-    int count = 0;
+    int successCount = 0;
+    int failCount = 0;
     for (int i = 0; i < registers.length; i++) {
       final reg = registers[i];
-      final value = reg.editingValue ?? reg.currentValue;
-      if (value == null) continue;
-      final writeLen = (reg.bitWidth + 7) ~/ 8;
-      final writeBytes = <int>[];
-      for (var j = 0; j < writeLen; j++) {
-        writeBytes.add((value >> (8 * j)) & 0xFF);
-      }
+      final finalValue = reg.resolveWriteValue();
+      if (finalValue == null) continue;
+      final writeBytes = reg.encodeBytes(
+        finalValue,
+        littleEndian: config.littleEndian,
+      );
       final result = _service.i2cWriteRegister(
         _selectedDeviceIndex!,
         config.deviceAddress,
         reg.offset,
         writeBytes,
       );
+      if (result.success) {
+        reg.commitValue(finalValue);
+        successCount++;
+      } else {
+        failCount++;
+      }
       _addLog(result);
-      count++;
       _progress = (i + 1) / registers.length;
       if ((i + 1) % 4 == 0) notifyListeners();
     }
 
     _isBusy = false;
-    _progressLabel = '写入完成: $count 个寄存器';
+    final total = successCount + failCount;
+    _progressLabel = '写入完成: $successCount/$total 成功'
+        '${failCount > 0 ? ', $failCount 失败' : ''}';
     notifyListeners();
   }
 
@@ -673,6 +675,29 @@ class I2cToolViewModel extends ChangeNotifier {
     _isBusy = false; notifyListeners();
   }
 
+  Future<void> transformWriteHex(
+    int devAddr,
+    int regAddr,
+    String hexInput,
+  ) async {
+    if (!_isConnected) {
+      addLogMessage('请先连接 CH341 设备', false);
+      return;
+    }
+    final List<int> data;
+    try {
+      data = HexTextParser.parseBytes(hexInput);
+    } on FormatException catch (e) {
+      addLogMessage(e.message, false);
+      return;
+    }
+    if (data.isEmpty) {
+      addLogMessage('请输入要写入的十六进制数据', false);
+      return;
+    }
+    await transformWrite(devAddr, regAddr, data);
+  }
+
   // ─── I2C 设备扫描 ──────────────────────────────────────
 
   Future<Set<int>> i2cScan({
@@ -687,25 +712,35 @@ class I2cToolViewModel extends ChangeNotifier {
       notifyListeners();
       return found;
     }
-    _isBusy = true; notifyListeners();
+    _isBusy = true;
+    _isBusScanning = true;
+    _foundBusAddresses.clear();
+    _busScanProgress = 0;
+    notifyListeners();
     int scanned = 0;
     for (int addr = 0x03; addr <= 0x77; addr++) {
       try {
         if (_service.probeI2cAddress(_selectedDeviceIndex!, addr)) {
           found.add(addr);
+          _foundBusAddresses.add(addr);
+          _busScanProgress = scanned;
           onProgress?.call(scanned, addr);
         }
       } catch (_) {}
       scanned++;
       if (scanned % 8 == 0) {
+        _busScanProgress = scanned;
         onProgress?.call(scanned, null);
       }
     }
+    _busScanProgress = 128;
+    _isBusScanning = false;
     _addLog(Ch341OperationResult.ok(
       data: found.toList(), duration: Duration.zero,
       description: 'I2C 扫描完成: ${found.length} 个设备',
     ));
-    _isBusy = false; notifyListeners();
+    _isBusy = false;
+    notifyListeners();
     return found;
   }
 

@@ -1,1 +1,0 @@
-export '../../lua/lua.dart' show InteractionProtocol, InteractionPurpose, ScriptDiagnostic, ScriptMetadata, newInteractionSource;

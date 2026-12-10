@@ -3,7 +3,7 @@ import 'package:re_editor/re_editor.dart';
 import 'package:re_highlight/languages/lua.dart';
 
 import '../../../shared/design_system/desktop_theme.dart';
-import '../../../shared/design_system/theme/traework_theme.dart';
+import '../../../shared/design_system/theme/app_design_tokens.dart';
 import '../../../shared/design_system/widgets/ds_widgets.dart';
 
 /// 基于 `re_editor` + `re_highlight` (`langLua`) 的 Lua 代码编辑器组件。

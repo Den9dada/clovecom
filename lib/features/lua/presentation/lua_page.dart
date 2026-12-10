@@ -8,14 +8,14 @@ import 'package:re_editor/re_editor.dart';
 
 import '../../../shared/design_system/desktop_theme.dart';
 import '../../../shared/design_system/layout/responsive.dart';
-import '../../../shared/design_system/theme/traework_theme.dart';
+import '../../../shared/design_system/theme/app_design_tokens.dart';
 import '../../../shared/design_system/widgets/ds_toast.dart';
 import '../../../shared/design_system/widgets/ds_widgets.dart';
 import '../../../shared/design_system/widgets/list_delete_menu.dart';
 import '../../../shared/platform/file_dialogs.dart';
 import '../../../shared/workbench/page_module_id.dart';
 import '../../../shared/workbench/status_bar_service.dart';
-import '../../protocol_editor/protocol_editor.dart';
+import '../../../shared/platform/core_listenable_bridge.dart';
 import '../lua.dart';
 import 'lua_api_panel.dart';
 import 'lua_code_editor_view.dart';
@@ -26,12 +26,10 @@ import 'lua_code_editor_view.dart';
 class LuaPage extends StatefulWidget {
   const LuaPage({
     super.key,
-    required this.protocolLibrary,
     required this.workspaceService,
     this.statusBar,
   });
 
-  final ProtocolLibrary protocolLibrary;
   final LuaWorkspaceService workspaceService;
   final StatusBarService? statusBar;
 
@@ -343,11 +341,11 @@ class _LuaPageState extends State<LuaPage> {
   }
 
   Future<void> _deleteInteraction(InteractionDraft draft) async {
-    if (widget.protocolLibrary.isLeased(draft.id)) {
+    if (widget.workspaceService.isInteractionLeased(draft.id)) {
       await _perform(() => widget.workspaceService.deleteInteraction(draft.id));
       return;
     }
-    if (widget.protocolLibrary.isReferenced(draft.id)) {
+    if (widget.workspaceService.isInteractionReferenced(draft.id)) {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => DsDialog(
@@ -417,9 +415,7 @@ class _LuaPageState extends State<LuaPage> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([
-        widget.protocolLibrary.draftChanges,
-        widget.protocolLibrary.leaseChanges,
+      listenable: mergeListenables([
         widget.workspaceService,
         _action,
       ]),
@@ -663,7 +659,7 @@ class _LuaPageState extends State<LuaPage> {
     final selected =
         _selectedCategory == LuaScriptCategory.interaction &&
         _selectedId == d.id;
-    final referenced = widget.protocolLibrary.isReferenced(d.id);
+    final referenced = widget.workspaceService.isInteractionReferenced(d.id);
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: ListDeleteMenu(

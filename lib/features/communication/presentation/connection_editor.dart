@@ -1,10 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/design_system/desktop_theme.dart';
-import '../../../shared/design_system/theme/traework_theme.dart';
-import '../application/communication_runtime.dart';
-import '../domain/interface_params.dart';
-import '../application/network/nic_scanner.dart';
+import '../../../shared/design_system/theme/app_design_tokens.dart';
+import '../../../shared/platform/core_listenable_bridge.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/domain/interface_params.dart';
+import 'package:clovecom_core/features/communication/application/network/nic_scanner.dart';
 import '../../../shared/design_system/widgets/ds_toast.dart';
 import '../../../shared/design_system/widgets/app_dropdown.dart';
 
@@ -207,7 +208,7 @@ class _ConnectionEditorState extends State<ConnectionEditor>
     ),
   );
 
-  Widget _interfaceSelector({required bool serial}) => ListenableBuilder(
+  Widget _interfaceSelector({required bool serial}) => CoreListenableBuilder(
     listenable: widget.runtime,
     builder: (context, _) {
       final scan = widget.runtime.interfaceScan;

@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/theme/traework_theme.dart';
-import '../../domain/bin_link_segment.dart';
+import '../../../../shared/design_system/theme/app_design_tokens.dart';
+import 'package:clovecom_core/shared/binary/bin_link_segment.dart';
 import 'bin_link_segment_colors.dart';
 
 class BinLinkSegmentLayout extends StatelessWidget {

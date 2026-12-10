@@ -3,8 +3,9 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:clovecom_core/shared/platform/observable.dart';
 import '../../protocol_editor/protocol_editor.dart';
-import 'communication_runtime.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import 'communication_sessions.dart';
 import 'session_send_codec.dart';
 
@@ -62,9 +63,9 @@ class SessionSendController extends ChangeNotifier {
   final List<SendHistoryEntry> _history = [];
   bool _sending = false;
   bool _disposed = false;
-  Listenable? _loopChanges;
-  Listenable? _taskChanges;
-  Listenable? _catalogChanges;
+  CoreListenable? _loopChanges;
+  CoreListenable? _taskChanges;
+  CoreListenable? _catalogChanges;
   bool _loopActive = false;
 
   // 文件传输 / 交互协议扩展区下的会话级工作状态（随会话内存存活，切换模式保留）。

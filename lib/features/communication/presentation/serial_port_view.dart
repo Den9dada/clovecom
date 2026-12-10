@@ -3,11 +3,11 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../domain/serial_port_model.dart';
+import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
 import '../../protocol_editor/protocol_editor.dart' show ProtocolLibrary;
 import '../../../shared/workbench/status_bar_service.dart';
-import '../application/communication_configuration_store.dart';
-import '../application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/application/communication_configuration_store.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import '../application/communication_sessions.dart';
 import '../application/quick_command_catalog.dart';
 import '../application/quick_command_runner.dart';
@@ -289,7 +289,7 @@ class _InterfaceSessionPaneState extends State<_InterfaceSessionPane> {
                       },
                       onVerticalDragEnd: (_) => widget.saveDisplay(),
                       child: SizedBox(
-                        height: 5,
+                        height: 4,
                         child: Center(
                           child: Divider(
                             height: 1,
@@ -306,7 +306,7 @@ class _InterfaceSessionPaneState extends State<_InterfaceSessionPane> {
                     excluding: hideSend,
                     child: FocusTraversalGroup(
                       child: SizedBox(
-                        height: collapsed ? 28 : sendHeight,
+                        height: collapsed ? 24 : sendHeight,
                         child: SessionSendBar(
                           key: _sendBar,
                           session: session,

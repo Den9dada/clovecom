@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:clovecom/shared/design_system/desktop_theme.dart';
-import 'package:clovecom/shared/design_system/theme/terminal_color_schemes.dart';
 
 void main() {
   test('动作禁用优先于按下和选中，危险动作不混入品牌背景', () {
@@ -61,18 +60,15 @@ void main() {
   });
 
   test('buildDesktopTheme 适配深色主题与高亮主色对比度', () {
-    final dracula = buildDesktopTheme(
-      scheme: resolveTerminalColorScheme('dracula'),
-    );
-    expect(dracula.brightness, Brightness.dark);
-    expect(dracula.colorScheme.surface, const Color(0xff282a36));
-    expect(dracula.colorScheme.onSurface, const Color(0xfff8f8f2));
+    final nightDef = defaultWincTheme(dark: true);
+    final night = buildDesktopTheme(wincTheme: nightDef);
+    expect(night.brightness, Brightness.dark);
+    expect(night.colorScheme.surface, nightDef.tokens.card);
+    expect(night.colorScheme.onSurface, nightDef.tokens.text);
 
-    final cobalt2 = buildDesktopTheme(
-      scheme: resolveTerminalColorScheme('cobalt2'),
-    );
-    final primary = cobalt2.colorScheme.primary;
-    final foreground = cobalt2.colorScheme.onPrimary;
+    final ember = buildDesktopTheme(wincTheme: findBuiltInWincTheme('ember')!);
+    final primary = ember.colorScheme.primary;
+    final foreground = ember.colorScheme.onPrimary;
     final luminances = [
       primary.computeLuminance(),
       foreground.computeLuminance(),
@@ -82,13 +78,13 @@ void main() {
       greaterThanOrEqualTo(4.5),
     );
     expect(
-      identical(
-        buildDesktopTheme(scheme: resolveTerminalColorScheme('dracula')),
-        dracula,
-      ),
+      identical(buildDesktopTheme(wincTheme: nightDef), night),
       isTrue,
     );
-    expect(dracula.extension<TerminalThemeExtension>()?.scheme.id, 'dracula');
+    expect(
+      night.extension<TerminalThemeExtension>()?.scheme.id,
+      'winc-night',
+    );
   });
 
   test('所有内置 Winc 主题满足原生令牌、语法色、状态色与缓存约束', () {

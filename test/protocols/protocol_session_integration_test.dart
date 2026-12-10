@@ -2,15 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import 'package:clovecom/features/communication/application/communication_session_rows.dart';
 import 'package:clovecom/features/communication/application/communication_sessions.dart';
 import 'package:clovecom/features/communication/application/session_history.dart';
 import 'package:clovecom/features/communication/application/session_send_controller.dart';
-import 'package:clovecom/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
 import 'package:clovecom/features/lua/lua.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
-import 'package:clovecom/shared/transport/recording.dart';
+import 'package:clovecom_core/shared/transport/recording.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/communication_transports.dart';
@@ -123,10 +123,7 @@ void main() {
 
     final initialVersion = library.catalogVersion;
 
-    final workspace = LuaWorkspaceService(
-      scriptStore: library.scriptStore,
-      runtime: library.runtime,
-    )..syncFromStore();
+    final workspace = library.createLuaWorkspace();
     addTearDown(workspace.dispose);
 
     // 1. 编辑草稿只触发 draftChanges，零触发 catalogChanges 与 leaseChanges
@@ -286,11 +283,7 @@ void main() {
     final sessionA = sessions['conn-a']!;
     final sendControllerA = SessionSendController.of(sessionA);
 
-    final workspace = LuaWorkspaceService(
-      scriptStore: library.scriptStore,
-      runtime: library.runtime,
-      activeInteractionLeaseHolders: library.activeLeaseHolders,
-    )..syncFromStore();
+    final workspace = library.createLuaWorkspace();
     addTearDown(workspace.dispose);
 
     // 1. 在会话扩展区选中交互协议后，协议库识别静态引用；删除后自动清理并通知

@@ -6,9 +6,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../domain/bin_edit_operation.dart';
 import '../domain/bin_file_entry.dart';
-import '../domain/hex_parser.dart';
-import '../domain/hex_text_parser.dart';
-import '../domain/hex_writer.dart';
+import 'package:clovecom_core/shared/binary/hex_parser.dart';
+import 'package:clovecom_core/shared/binary/hex_text_parser.dart';
+import 'package:clovecom_core/shared/binary/hex_writer.dart';
 
 /// HxE（十六进制编辑器）状态与命令模型：
 /// 统一支持 HEX / BIN 文件导入、多标签页切换、字节/选区编辑撤销以及单文件/批量 HEX/BIN 导出。

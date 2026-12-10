@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:clovecom/shared/transport/connection_definition.dart';
-import 'package:clovecom/features/communication/application/serial/serial_byte_transport.dart';
+import 'package:clovecom_core/shared/transport/connection_definition.dart';
+import 'package:clovecom_core/features/communication/application/serial/serial_byte_transport.dart';
 
 // 两个串口互连，仅一端发送，另一端无写入可触发接收轮询。
 Future<void> main() async {

@@ -6,8 +6,8 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/crc_file_entry.dart';
-import '../../../shared/checksum/crc_params.dart';
-import '../../../shared/checksum/crc_calculator.dart';
+import 'package:clovecom_core/shared/checksum/crc_params.dart';
+import 'package:clovecom_core/shared/checksum/crc_calculator.dart';
 
 typedef _CrcSource = ({String? hex, String? ascii, List<List<int>> files});
 typedef _CrcCalculation = ({List<int>? decoded, int? result});

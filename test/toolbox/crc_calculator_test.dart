@@ -1,5 +1,5 @@
-import 'package:clovecom/shared/checksum/crc_params.dart';
-import 'package:clovecom/shared/checksum/crc_calculator.dart';
+import 'package:clovecom_core/shared/checksum/crc_params.dart';
+import 'package:clovecom_core/shared/checksum/crc_calculator.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

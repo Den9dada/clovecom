@@ -1,4 +1,4 @@
-import 'package:clovecom/features/toolbox/domain/hex_text_parser.dart';
+import 'package:clovecom_core/shared/binary/hex_text_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

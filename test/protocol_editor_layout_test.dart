@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'package:clovecom/features/protocol_editor/application/drafts.dart';
+import 'package:clovecom_core/features/protocol_editor/application/drafts.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
 import 'package:clovecom/shared/design_system/layout/responsive.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor_page.dart';

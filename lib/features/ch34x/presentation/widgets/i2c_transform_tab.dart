@@ -5,9 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/theme/traework_theme.dart';
+import '../../../../shared/design_system/theme/app_design_tokens.dart';
 import '../../application/i2c_tool_viewmodel.dart';
-import '../../domain/ch341_operation_result.dart';
 
 class I2cTransformTab extends StatefulWidget {
   const I2cTransformTab({super.key});
@@ -25,11 +24,6 @@ class _I2cTransformTabState extends State<I2cTransformTab> {
   static const double _logMinHeight = 80;
   static const double _logMaxHeight = 600;
 
-  // I2C 扫描状态
-  bool _isScanning = false;
-  final Set<int> _foundAddresses = {};
-  int _scanProgress = 0;
-
   @override
   void dispose() {
     _devAddrCtrl.dispose();
@@ -44,73 +38,19 @@ class _I2cTransformTabState extends State<I2cTransformTab> {
   int get _readLen =>
       int.tryParse(_readLenCtrl.text.trim())?.clamp(0, 256) ?? 1;
 
-  List<int> get _writeData {
-    final hex = _writeDataCtrl.text.trim().replaceAll(RegExp(r'\s+'), '');
-    if (hex.isEmpty) return [];
-    final bytes = <int>[];
-    for (int i = 0; i < hex.length; i += 2) {
-      if (i + 2 <= hex.length) {
-        final b = int.tryParse(hex.substring(i, i + 2), radix: 16);
-        if (b != null) bytes.add(b);
-      }
-    }
-    return bytes;
-  }
+  Future<void> _doRead() => context.read<I2cToolViewModel>().transformRead(
+    _devAddr,
+    _regAddr,
+    _readLen,
+  );
 
-  Future<void> _doRead() async {
-    if (!context.read<I2cToolViewModel>().isConnected) {
-      context.read<I2cToolViewModel>().addLogMessage('请先连接 CH341 设备', false);
-      return;
-    }
-    await context.read<I2cToolViewModel>().transformRead(
-      _devAddr,
-      _regAddr,
-      _readLen,
-    );
-  }
+  Future<void> _doWrite() => context.read<I2cToolViewModel>().transformWriteHex(
+    _devAddr,
+    _regAddr,
+    _writeDataCtrl.text,
+  );
 
-  Future<void> _doWrite() async {
-    if (!context.read<I2cToolViewModel>().isConnected) {
-      context.read<I2cToolViewModel>().addLogMessage('请先连接 CH341 设备', false);
-      return;
-    }
-    final data = _writeData;
-    if (data.isEmpty) {
-      context.read<I2cToolViewModel>().addLogMessage('请输入要写入的十六进制数据', false);
-      return;
-    }
-    await context.read<I2cToolViewModel>().transformWrite(
-      _devAddr,
-      _regAddr,
-      data,
-    );
-  }
-
-  Future<void> _doScan() async {
-    if (!context.read<I2cToolViewModel>().isConnected) {
-      context.read<I2cToolViewModel>().addLogMessage('请先连接 CH341 设备', false);
-      return;
-    }
-    setState(() {
-      _isScanning = true;
-      _foundAddresses.clear();
-      _scanProgress = 0;
-    });
-
-    await context.read<I2cToolViewModel>().i2cScan(
-      onProgress: (progress, addr) {
-        setState(() {
-          _scanProgress = progress;
-          if (addr != null) _foundAddresses.add(addr);
-        });
-      },
-    );
-
-    setState(() {
-      _isScanning = false;
-      _scanProgress = 128;
-    });
-  }
+  Future<void> _doScan() => context.read<I2cToolViewModel>().i2cScan();
 
   @override
   Widget build(BuildContext context) {
@@ -229,7 +169,7 @@ class _I2cTransformTabState extends State<I2cTransformTab> {
                             style: Theme.of(context).textTheme.titleSmall,
                           ),
                           const Spacer(),
-                          if (_isScanning)
+                          if (vm.isBusScanning)
                             const SizedBox(
                               width: 14,
                               height: 14,
@@ -243,23 +183,23 @@ class _I2cTransformTabState extends State<I2cTransformTab> {
                             ),
                         ],
                       ),
-                      if (_isScanning || _foundAddresses.isNotEmpty) ...[
+                      if (vm.isBusScanning || vm.foundBusAddresses.isNotEmpty) ...[
                         const SizedBox(height: 4),
-                        LinearProgressIndicator(value: _scanProgress / 128),
+                        LinearProgressIndicator(value: vm.busScanProgress / 128),
                         const SizedBox(height: 4),
                         Text(
-                          _isScanning
-                              ? '扫描中... $_scanProgress/128'
-                              : '发现 ${_foundAddresses.length} 个设备',
+                          vm.isBusScanning
+                              ? '扫描中... ${vm.busScanProgress}/128'
+                              : '发现 ${vm.foundBusAddresses.length} 个设备',
                           style: const TextStyle(
                             fontSize: TraeWorkFontSizes.bodySm,
                           ),
                         ),
-                        if (_foundAddresses.isNotEmpty)
+                        if (vm.foundBusAddresses.isNotEmpty)
                           Wrap(
                             spacing: 4,
                             runSpacing: 2,
-                            children: _foundAddresses
+                            children: vm.foundBusAddresses
                                 .map(
                                   (a) => Chip(
                                     materialTapTargetSize:

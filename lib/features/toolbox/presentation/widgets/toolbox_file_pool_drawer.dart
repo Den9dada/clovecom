@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/theme/traework_theme.dart';
+import '../../../../shared/design_system/theme/app_design_tokens.dart';
 import '../../application/toolbox_file_pool.dart';
 
 /// 工具箱右侧悬浮文件列表面板（浮层展示，打开/关闭不改变下方工具区尺寸）。

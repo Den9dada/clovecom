@@ -10,6 +10,8 @@ Var KeepDataCheckbox
 Var PurgeFailed
 Var CreateDesktopShortcut
 Var DesktopShortcutCheckbox
+Var AddCliToPath
+Var AddCliToPathCheckbox
 Var UpdatePid
 Var RestartAfterUpdate
 Var InPlaceUpdate
@@ -84,6 +86,11 @@ Function .onInit
   ${If} ${Errors}
     StrCpy $CreateDesktopShortcut ${BST_CHECKED}
   ${EndIf}
+  ClearErrors
+  ReadRegDWORD $AddCliToPath HKCU "${REG_KEY}" "AddCliToPath"
+  ${If} ${Errors}
+    StrCpy $AddCliToPath ${BST_CHECKED}
+  ${EndIf}
   ${GetParameters} $0
   ClearErrors
   ${GetOptions} $0 "/DESKTOP=" $1
@@ -94,6 +101,20 @@ Function .onInit
       StrCpy $CreateDesktopShortcut ${BST_CHECKED}
     ${Else}
       MessageBox MB_ICONSTOP "DESKTOP 参数必须为 0 或 1。" /SD IDOK
+      SetErrorLevel 1
+      Quit
+    ${EndIf}
+  ${EndIf}
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/ADDPATH=" $1
+  ${IfNot} ${Errors}
+    ${If} $1 == "0"
+      StrCpy $AddCliToPath ${BST_UNCHECKED}
+    ${ElseIf} $1 == "1"
+      StrCpy $AddCliToPath ${BST_CHECKED}
+    ${Else}
+      MessageBox MB_ICONSTOP "ADDPATH 参数必须为 0 或 1。" /SD IDOK
       SetErrorLevel 1
       Quit
     ${EndIf}
@@ -125,7 +146,7 @@ Function .onInstFailed
 FunctionEnd
 
 Function ShortcutPage
-  !insertmacro MUI_HEADER_TEXT "快捷方式" "选择是否在桌面创建应用快捷方式。"
+  !insertmacro MUI_HEADER_TEXT "安装选项" "选择桌面快捷方式与命令行（CLI）环境变量配置。"
   nsDialogs::Create 1018
   Pop $0
   ${If} $0 == error
@@ -134,12 +155,95 @@ Function ShortcutPage
   ${NSD_CreateCheckbox} 0 0 100% 20u "创建桌面快捷方式"
   Pop $DesktopShortcutCheckbox
   ${NSD_SetState} $DesktopShortcutCheckbox $CreateDesktopShortcut
+  ${NSD_CreateCheckbox} 0 26u 100% 20u "将 CloveCOM CLI（bin\）加入当前用户 PATH（可在终端直接使用 clovecom 命令）"
+  Pop $AddCliToPathCheckbox
+  ${NSD_SetState} $AddCliToPathCheckbox $AddCliToPath
   nsDialogs::Show
 FunctionEnd
 
 Function ShortcutPageLeave
   ${NSD_GetState} $DesktopShortcutCheckbox $CreateDesktopShortcut
+  ${NSD_GetState} $AddCliToPathCheckbox $AddCliToPath
 FunctionEnd
+
+!macro DefineUserPathHelpers UN
+Function ${UN}UpdateUserPath
+  ; 参数（栈顶）：动作（"ADD" 或 "REMOVE"），次栈顶：要添加/移除的目录（不含末尾反斜杠）。
+  Exch $R0 ; 动作
+  Exch
+  Exch $R1 ; 目标目录
+  Push $R2 ; 当前 PATH
+  Push $R3 ; 新 PATH
+  Push $R4 ; 当前分号位置 / 临时片段
+  Push $R5 ; 剩余未处理串
+  Push $R6 ; 标志：目标是否已存在
+
+  ReadRegStr $R2 HKCU "Environment" "Path"
+  StrCpy $R3 ""
+  StrCpy $R5 "$R2"
+  StrCpy $R6 "0"
+
+  ${DoWhile} $R5 != ""
+    ; 查找下一个分号
+    StrCpy $R4 0
+    ${Do}
+      StrCpy $0 $R5 1 $R4
+      ${If} $0 == ""
+      ${OrIf} $0 == ";"
+        ${ExitDo}
+      ${EndIf}
+      IntOp $R4 $R4 + 1
+    ${Loop}
+    StrCpy $1 $R5 $R4
+    IntOp $R4 $R4 + 1
+    StrCpy $R5 $R5 "" $R4
+    ${If} $1 != ""
+      ${If} $1 == $R1
+        ${If} $R0 == "ADD"
+          StrCpy $R6 "1"
+          ${If} $R3 == ""
+            StrCpy $R3 "$1"
+          ${Else}
+            StrCpy $R3 "$R3;$1"
+          ${EndIf}
+        ${EndIf}
+      ${Else}
+        ${If} $R3 == ""
+          StrCpy $R3 "$1"
+        ${Else}
+          StrCpy $R3 "$R3;$1"
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  ${Loop}
+
+  ${If} $R0 == "ADD"
+  ${AndIf} $R6 == "0"
+    ${If} $R3 == ""
+      StrCpy $R3 "$R1"
+    ${Else}
+      StrCpy $R3 "$R3;$R1"
+    ${EndIf}
+  ${EndIf}
+
+  ${If} $R3 != $R2
+    WriteRegExpandStr HKCU "Environment" "Path" "$R3"
+    ; 广播 WM_SETTINGCHANGE (0x001A) 通知新终端感知 PATH 变更。
+    System::Call 'user32::SendMessageTimeoutW(p 0xFFFF, i 0x001A, p 0, w "Environment", i 0x0002, i 5000, *p .r0)'
+  ${EndIf}
+
+  Pop $R6
+  Pop $R5
+  Pop $R4
+  Pop $R3
+  Pop $R2
+  Pop $R1
+  Pop $R0
+FunctionEnd
+!macroend
+
+!insertmacro DefineUserPathHelpers ""
+!insertmacro DefineUserPathHelpers "un."
 
 Function un.onInit
   SetShellVarContext current
@@ -255,6 +359,16 @@ Section "安装"
     Delete "$DESKTOP\${PRODUCT_NAME}.lnk"
   ${EndIf}
   WriteRegDWORD HKCU "${REG_KEY}" "DesktopShortcut" $CreateDesktopShortcut
+  WriteRegDWORD HKCU "${REG_KEY}" "AddCliToPath" $AddCliToPath
+  ${If} $AddCliToPath == ${BST_CHECKED}
+    Push "$INSTDIR\bin"
+    Push "ADD"
+    Call UpdateUserPath
+  ${Else}
+    Push "$INSTDIR\bin"
+    Push "REMOVE"
+    Call UpdateUserPath
+  ${EndIf}
   installComplete:
 SectionEnd
 
@@ -308,6 +422,9 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${PRODUCT_NAME}\卸载.lnk"
   RMDir "$SMPROGRAMS\${PRODUCT_NAME}"
   Delete "$DESKTOP\${PRODUCT_NAME}.lnk"
+  Push "$INSTDIR\bin"
+  Push "REMOVE"
+  Call un.UpdateUserPath
   DeleteRegKey HKCU "${REG_KEY}"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
 SectionEnd

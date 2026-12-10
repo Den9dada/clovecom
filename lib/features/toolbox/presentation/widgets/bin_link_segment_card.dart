@@ -1,9 +1,9 @@
 import 'package:clovecom/shared/design_system/desktop_theme.dart';
-import 'package:clovecom/shared/design_system/theme/traework_theme.dart';
+import 'package:clovecom/shared/design_system/theme/app_design_tokens.dart';
 import 'package:clovecom/shared/design_system/widgets/app_dropdown.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../domain/bin_link_segment.dart';
+import 'package:clovecom_core/shared/binary/bin_link_segment.dart';
 
 class BinLinkSegmentCard extends StatefulWidget {
   const BinLinkSegmentCard({

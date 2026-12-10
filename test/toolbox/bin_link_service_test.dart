@@ -1,5 +1,5 @@
-import 'package:clovecom/features/toolbox/domain/bin_link_segment.dart';
-import 'package:clovecom/features/toolbox/domain/bin_link_service.dart';
+import 'package:clovecom_core/shared/binary/bin_link_segment.dart';
+import 'package:clovecom_core/shared/binary/bin_link_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

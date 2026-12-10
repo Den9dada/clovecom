@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:clovecom/features/communication/application/communication_transport.dart';
+import 'package:clovecom_core/features/communication/application/communication_transport.dart';
 
 /// 两台独立响应设备只实现线上的Ymodem对端；应用使用真实协议。
 class YmodemDevice implements CommunicationTransport {

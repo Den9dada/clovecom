@@ -2,14 +2,14 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import 'package:clovecom/features/communication/application/communication_sessions.dart';
 import 'package:clovecom/features/communication/application/quick_command_catalog.dart';
 import 'package:clovecom/features/communication/application/quick_command_runner.dart';
-import 'package:clovecom/features/communication/application/communication_transport.dart';
-import 'package:clovecom/features/communication/application/network/interface_scan.dart';
-import 'package:clovecom/features/communication/domain/interface_params.dart';
-import 'package:clovecom/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom_core/features/communication/application/communication_transport.dart';
+import 'package:clovecom_core/features/communication/application/network/interface_scan.dart';
+import 'package:clovecom_core/features/communication/domain/interface_params.dart';
+import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
 import 'package:clovecom/features/lua/lua.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -277,10 +277,7 @@ void main() {
     expect(library.isReferenced(parseProto.id), isTrue);
     expect(library.isReferenced(interactionProto.id), isTrue);
 
-    final workspace = LuaWorkspaceService(
-      scriptStore: library.scriptStore,
-      runtime: library.runtime,
-    )..syncFromStore();
+    final workspace = library.createLuaWorkspace();
     addTearDown(workspace.dispose);
 
     await library.deleteProtocol(parseProto.id);

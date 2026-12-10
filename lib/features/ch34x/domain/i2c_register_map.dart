@@ -119,6 +119,59 @@ class I2cRegister {
   /// 放弃编辑
   void discardEditing() => _editingValue = null;
 
+  /// 寄存器占用的字节数（8位 → 1B，16位 → 2B）
+  int get byteLength => (bitWidth + 7) ~/ 8;
+
+  /// 只读位域联合掩码
+  int get readOnlyMask {
+    var mask = 0;
+    for (final bf in bitFields) {
+      if (bf.isReadOnly) mask |= bf.mask;
+    }
+    return mask;
+  }
+
+  /// 计算经读-改-写（RMW）保护后的最终待写入值（保留只读位域的当前值）。
+  int? resolveWriteValue() {
+    final writeValue = _editingValue ?? currentValue;
+    if (writeValue == null) return null;
+    if (currentValue == null) return writeValue;
+    final ro = readOnlyMask;
+    return (currentValue! & ro) | (writeValue & ~ro);
+  }
+
+  /// 按芯片字节序将寄存器值编码为待发送字节列表。
+  List<int> encodeBytes(int value, {required bool littleEndian}) {
+    final len = byteLength;
+    if (littleEndian) {
+      return <int>[for (var j = 0; j < len; j++) (value >> (8 * j)) & 0xFF];
+    }
+    return <int>[
+      for (var j = len - 1; j >= 0; j--) (value >> (8 * j)) & 0xFF,
+    ];
+  }
+
+  /// 按芯片字节序将读取到的字节序列解码为寄存器值。
+  int decodeBytes(List<int> bytes, {required bool littleEndian}) {
+    var value = 0;
+    if (littleEndian) {
+      for (var j = 0; j < bytes.length; j++) {
+        value |= (bytes[j] & 0xFF) << (8 * j);
+      }
+      return value;
+    }
+    for (var j = 0; j < bytes.length; j++) {
+      value = (value << 8) | (bytes[j] & 0xFF);
+    }
+    return value;
+  }
+
+  /// 读写成功后提交当前值并清理编辑态。
+  void commitValue(int value) {
+    currentValue = value;
+    discardEditing();
+  }
+
   /// 十六进制偏移字符串
   String get offsetHex => '0x${offset.toRadixString(16).toUpperCase().padLeft(2, '0')}';
 }
@@ -199,4 +252,13 @@ class I2cRegisterMap {
   });
 
   int get registerCount => registers.length;
+
+  /// 解析十进制或 `0x` 前缀十六进制地址文本，无法解析时回退到 0。
+  static int parseAddress(String raw) {
+    final s = raw.trim();
+    if (s.startsWith('0x') || s.startsWith('0X')) {
+      return int.tryParse(s.substring(2), radix: 16) ?? 0;
+    }
+    return int.tryParse(s) ?? 0;
+  }
 }

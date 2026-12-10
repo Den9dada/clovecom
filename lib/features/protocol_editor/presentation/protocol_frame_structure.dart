@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/design_system/desktop_theme.dart';
-import '../../../shared/design_system/theme/traework_theme.dart';
+import '../../../shared/design_system/theme/app_design_tokens.dart';
 import '../../../shared/design_system/widgets/ds_widgets.dart';
-import '../application/drafts.dart';
+import 'package:clovecom_core/features/protocol_editor/application/drafts.dart';
 import '../protocol_editor.dart';
 
 class ProtocolFrameStructure extends StatelessWidget {

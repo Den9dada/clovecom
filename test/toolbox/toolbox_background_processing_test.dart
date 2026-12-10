@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:clovecom/shared/checksum/crc_params.dart';
-import 'package:clovecom/features/toolbox/domain/bin_link_service.dart';
-import 'package:clovecom/shared/checksum/crc_calculator.dart';
-import 'package:clovecom/features/toolbox/domain/hex_writer.dart';
+import 'package:clovecom_core/shared/checksum/crc_params.dart';
+import 'package:clovecom_core/shared/binary/bin_link_service.dart';
+import 'package:clovecom_core/shared/checksum/crc_calculator.dart';
+import 'package:clovecom_core/shared/binary/hex_writer.dart';
 import 'package:clovecom/features/toolbox/application/bin_link_viewmodel.dart';
 import 'package:clovecom/features/toolbox/application/crc_viewmodel.dart';
 import 'package:clovecom/features/toolbox/application/hxe_viewmodel.dart';

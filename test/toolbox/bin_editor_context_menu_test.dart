@@ -3,7 +3,7 @@ import 'dart:math';
 
 import 'package:clovecom/features/toolbox/application/hxe_viewmodel.dart';
 import 'package:clovecom/features/toolbox/application/toolbox_file_pool.dart';
-import 'package:clovecom/features/toolbox/domain/bin_fill_pattern.dart';
+import 'package:clovecom_core/shared/binary/bin_fill_pattern.dart';
 import 'package:clovecom/features/toolbox/presentation/toolbox_tool_registry.dart';
 import 'package:clovecom/features/toolbox/presentation/tools/hxe_tool.dart';
 import 'package:clovecom/features/toolbox/presentation/widgets/bin_editor_context_menu.dart';

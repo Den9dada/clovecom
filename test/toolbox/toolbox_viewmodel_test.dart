@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:clovecom/shared/checksum/crc_params.dart';
+import 'package:clovecom_core/shared/checksum/crc_params.dart';
 import 'package:clovecom/features/toolbox/application/bin_link_viewmodel.dart';
 import 'package:clovecom/features/toolbox/application/crc_viewmodel.dart';
 import 'package:clovecom/features/toolbox/application/hxe_viewmodel.dart';

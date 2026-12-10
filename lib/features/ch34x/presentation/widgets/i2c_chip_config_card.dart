@@ -2,7 +2,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../../../shared/design_system/theme/traework_theme.dart';
+import '../../../../shared/design_system/theme/app_design_tokens.dart';
 import '../../domain/i2c_register_map.dart';
 
 class I2cChipConfigCard extends StatelessWidget {

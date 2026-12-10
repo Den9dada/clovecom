@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
-import '../../../shared/design_system/theme/traework_theme.dart';
+import '../../../shared/design_system/theme/app_design_tokens.dart';
 import '../../protocol_editor/protocol_editor.dart';
 import '../application/communication_sessions.dart';
 import '../application/quick_command_catalog.dart';
@@ -15,6 +15,7 @@ import 'quick_command_file_actions.dart';
 import 'quick_command_checkbox.dart';
 import 'quick_command_editor.dart';
 import '../../../shared/design_system/desktop_theme.dart';
+import '../../../shared/design_system/widgets/app_dropdown.dart';
 import '../../../shared/design_system/widgets/ds_toast.dart';
 
 /// 右侧边栏「快捷指令」表格面板（支持 T/H/F 类型微标、启用复选框、延迟/重复配置、按序号批量发送与内嵌编辑区）。
@@ -876,9 +877,9 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                   ),
                 );
 
-                final editorHeight = constraints.maxHeight < 240
-                    ? (constraints.maxHeight * 0.72).clamp(150.0, 194.0)
-                    : 194.0;
+                final editorHeight = constraints.maxHeight < 280
+                    ? (constraints.maxHeight * 0.72).clamp(176.0, 224.0)
+                    : 224.0;
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -1514,62 +1515,77 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                         ),
                         child: Row(
                           children: [
-                            // 循环模式（单次 / 循环）
-                            Container(
-                              height: 24,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: colors.surfaceContainerLow,
-                                borderRadius: BorderRadius.circular(4),
-                                border: Border.all(color: borderColor),
-                              ),
-                              child: DropdownButtonHideUnderline(
-                                child: DropdownButton<QuickCommandBatchLoopMode>(
-                                  key: const ValueKey(
-                                    'quick-command-batch-mode',
+                            // 循环模式（单次 / 循环，统一使用 AppPopupMenuButton）
+                            AppPopupMenuButton<QuickCommandBatchLoopMode>(
+                              key: const ValueKey('quick-command-batch-mode'),
+                              enabled: !_batchRunning,
+                              initialValue: _runner.loopMode,
+                              menuWidth: 96,
+                              onSelected: _runner.setLoopMode,
+                              itemBuilder: (_) => [
+                                for (final mode
+                                    in QuickCommandBatchLoopMode.values)
+                                  PopupMenuItem<QuickCommandBatchLoopMode>(
+                                    value: mode,
+                                    height: 30,
+                                    child: Text(
+                                      mode.label,
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            fontSize: TraeWorkFontSizes.bodyMd,
+                                          ),
+                                    ),
                                   ),
-                                  value: _runner.loopMode,
-                                  isDense: true,
-                                  dropdownColor: context.tokens.bgElevated,
-                                  borderRadius: AppRadius.lgBorder,
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: colors.onSurface,
+                              ],
+                              anchorBuilder: (context, toggle, focusNode) {
+                                final tokens = context.tokens;
+                                return SizedBox(
+                                  height: 24,
+                                  child: InkWell(
+                                    focusNode: focusNode,
+                                    canRequestFocus: !_batchRunning,
+                                    borderRadius: BorderRadius.circular(4),
+                                    onTap: _batchRunning ? null : toggle,
+                                    child: Container(
+                                      padding: const EdgeInsets.only(
+                                        left: 6,
+                                        right: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: colors.surfaceContainerLow,
+                                        borderRadius: BorderRadius.circular(4),
+                                        border: Border.all(color: borderColor),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            _runner.loopMode ==
+                                                    QuickCommandBatchLoopMode
+                                                        .once
+                                                ? '单次'
+                                                : '循环',
+                                            style: theme.textTheme.labelSmall
+                                                ?.copyWith(
+                                                  color: _batchRunning
+                                                      ? tokens.textDisabled
+                                                      : colors.onSurface,
+                                                ),
+                                          ),
+                                          const SizedBox(width: 2),
+                                          Icon(
+                                            Icons.arrow_drop_down,
+                                            size: 14,
+                                            color: _batchRunning
+                                                ? tokens.textDisabled
+                                                : colors.onSurfaceVariant,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                   ),
-                                  iconSize: 14,
-                                  selectedItemBuilder: (context) => [
-                                    for (final mode
-                                        in QuickCommandBatchLoopMode.values)
-                                      Center(
-                                        child: Text(
-                                          mode == QuickCommandBatchLoopMode.once
-                                              ? '单次'
-                                              : '循环',
-                                          style: theme.textTheme.labelSmall
-                                              ?.copyWith(
-                                                color: colors.onSurface,
-                                              ),
-                                        ),
-                                      ),
-                                  ],
-                                  items: [
-                                    for (final mode
-                                        in QuickCommandBatchLoopMode.values)
-                                      DropdownMenuItem(
-                                        value: mode,
-                                        child: Text(mode.label),
-                                      ),
-                                  ],
-                                  onChanged: _batchRunning
-                                      ? null
-                                      : (v) {
-                                          if (v != null) {
-                                            _runner.setLoopMode(v);
-                                          }
-                                        },
-                                ),
-                              ),
+                                );
+                              },
                             ),
                             const SizedBox(width: 4),
 
@@ -1776,43 +1792,18 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                                 : colors.outlineVariant,
                                           ),
                                         ),
-                                        child: Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          children: [
-                                            Container(
-                                              width: 7,
-                                              height: 7,
-                                              decoration: BoxDecoration(
-                                                shape: BoxShape.circle,
-                                                color: _batchRunning
-                                                    ? context
-                                                          .tokens
-                                                          .statusSuccess
-                                                    : context.tokens.textMuted,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 5),
-                                            Flexible(
-                                              child: Text(
-                                                _batchRunning
-                                                    ? '停止批量发送'
-                                                    : '启动批量发送',
-                                                overflow: TextOverflow.ellipsis,
-                                                style: theme
-                                                    .textTheme
-                                                    .labelSmall
-                                                    ?.copyWith(
-                                                      color: _batchRunning
-                                                          ? colors
-                                                                .onErrorContainer
-                                                          : colors.onSurface,
-                                                      fontWeight:
-                                                          FontWeight.w500,
-                                                    ),
-                                              ),
-                                            ),
-                                          ],
+                                        child: Center(
+                                          child: Text(
+                                            _batchRunning ? '停止' : '发送',
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.labelSmall
+                                                ?.copyWith(
+                                                  color: _batchRunning
+                                                      ? colors.onErrorContainer
+                                                      : colors.onSurface,
+                                                  fontWeight: FontWeight.w500,
+                                                ),
+                                          ),
                                         ),
                                       ),
                                     ),

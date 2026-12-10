@@ -5,7 +5,7 @@ import 'package:flutter/gestures.dart'
     show kDoubleTapSlop, kDoubleTapTimeout, kSecondaryMouseButton;
 import 'package:material_ui/material_ui.dart';
 
-import '../application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import '../application/communication_sessions.dart';
 import '../../../shared/design_system/desktop_theme.dart';
 import '../../../shared/design_system/widgets/ds_dialog.dart';

@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../../../shared/design_system/theme/traework_theme.dart';
-import '../../application/communication_runtime.dart';
+import '../../../../shared/design_system/theme/app_design_tokens.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import '../../application/communication_sessions.dart';
 import '../../../../shared/design_system/desktop_theme.dart';
 
@@ -164,20 +164,20 @@ class _SessionToolbarState extends State<SessionToolbar> {
 
     return SizedBox(
       key: ValueKey('session-toolbar-${session.id}'),
-      height: 36,
+      height: 28,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: toolbarBg,
           border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
         ),
         child: IconTheme(
-          data: IconThemeData(color: toolbarFg, size: 16),
+          data: IconThemeData(color: toolbarFg, size: 14),
           child: Row(
             children: [
               const SizedBox(width: 8),
               SizedBox(
-                width: 28,
-                height: 24,
+                width: 24,
+                height: 20,
                 child: IconButton(
                   key: ValueKey('session-link-${session.id}'),
                   tooltip: connected ? '已连接 · 点击断开' : '未连接 · 点击连接',
@@ -192,7 +192,7 @@ class _SessionToolbarState extends State<SessionToolbar> {
                         ? tokens.statusSuccess
                         : tokens.textPrimary,
                     shape: const RoundedRectangleBorder(
-                      borderRadius: AppRadius.mdBorder,
+                      borderRadius: AppRadius.smBorder,
                     ),
                     side: BorderSide(
                       color: connected
@@ -200,7 +200,7 @@ class _SessionToolbarState extends State<SessionToolbar> {
                           : tokens.borderDefault,
                     ),
                   ),
-                  icon: Icon(connected ? Icons.link : Icons.link_off, size: 15),
+                  icon: Icon(connected ? Icons.link : Icons.link_off, size: 13),
                 ),
               ),
               Expanded(

@@ -5,8 +5,8 @@ import 'package:clovecom/features/lua/lua.dart';
 import 'package:clovecom/features/lua/lua_page.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
 import 'package:clovecom/shared/design_system/widgets/ds_toast.dart';
-import 'package:clovecom/shared/transport/comm_gateway.dart';
-import 'package:clovecom/shared/transport/connection_definition.dart';
+import 'package:clovecom_core/shared/transport/comm_gateway.dart';
+import 'package:clovecom_core/shared/transport/connection_definition.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -59,7 +59,6 @@ void main() {
     await store.initialize();
     final runtime = LuaRuntime();
     final workspace = LuaWorkspaceService(scriptStore: store, runtime: runtime);
-    workspace.syncFromStore();
     addTearDown(() {
       workspace.dispose();
       store.dispose();
@@ -135,8 +134,7 @@ print("CLOCK=" .. tostring(os.clock() >= 0))
     final runtime = LuaRuntime();
     final library = ProtocolLibrary(runtime: runtime, scriptStore: store);
     await tester.runAsync(() => library.initialize());
-    final workspace = LuaWorkspaceService(scriptStore: store, runtime: runtime);
-    workspace.syncFromStore();
+    final workspace = library.createLuaWorkspace();
     addTearDown(() {
       workspace.dispose();
       library.dispose();
@@ -149,7 +147,6 @@ print("CLOCK=" .. tostring(os.clock() >= 0))
             DsToastHost(key: DsToastHostState.rootKey, child: child!),
         home: Scaffold(
           body: LuaPage(
-            protocolLibrary: library,
             workspaceService: workspace,
           ),
         ),
@@ -175,5 +172,39 @@ print("CLOCK=" .. tostring(os.clock() >= 0))
     // 卸载组件树，验证无残余计时器
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
+  });
+
+  test('LuaWorkspaceService 自动响应脚本库初始化与外部校验摘要更新且保留未保存草稿', () async {
+    final store = LuaScriptStore();
+    final runtime = LuaRuntime();
+    final library = ProtocolLibrary(runtime: runtime, scriptStore: store);
+    final workspace = library.createLuaWorkspace();
+    addTearDown(() {
+      workspace.dispose();
+      library.dispose();
+      store.dispose();
+    });
+
+    expect(workspace.initialized, isFalse);
+    await library.initialize();
+    expect(workspace.initialized, isTrue);
+    expect(workspace.interactionDrafts, isNotEmpty);
+
+    // 新建未保存草稿不会在底层 store 通知时被误删
+    final unsavedGeneral = workspace.createGeneralScript('未保存脚本');
+    final unsavedInteraction = workspace.createInteraction(
+      '未保存交互',
+      InteractionPurpose.control,
+    );
+    await store.updateValidatedDigest(
+      library.savedInteractions.first.id,
+      library.savedInteractions.first.digest,
+    );
+    expect(workspace.draftById(unsavedGeneral.id), isNotNull);
+    expect(workspace.interaction(unsavedInteraction.id).isNew, isTrue);
+    expect(
+      workspace.interaction(library.savedInteractions.first.id).runnable,
+      isTrue,
+    );
   });
 }

@@ -112,3 +112,33 @@ install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
 install(TARGETS clovecom_lua_runner RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}/lua" COMPONENT Runtime)
 install(FILES "../native/lua_runner/host_sdk.lua" "../third_party/lua/README" "../third_party/lua/LICENSE"
   DESTINATION "${CMAKE_INSTALL_PREFIX}/lua" COMPONENT Runtime)
+
+# 无头 CLI（bin/clovecom.exe + lib/ 共享原生资产）随 Release 构建自动生成并安装到输出目录。
+get_filename_component(CLOVECOM_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+find_program(CLOVECOM_FLUTTER_BAT NAMES flutter.bat REQUIRED)
+get_filename_component(CLOVECOM_FLUTTER_BIN "${CLOVECOM_FLUTTER_BAT}" DIRECTORY)
+set(CLOVECOM_DART_EXE "${CLOVECOM_FLUTTER_BIN}/cache/dart-sdk/bin/dart.exe")
+set(CLOVECOM_CLI_DIR "${CLOVECOM_REPO_ROOT}/packages/clovecom_cli")
+set(CLOVECOM_CLI_BUILD_DIR "${CMAKE_BINARY_DIR}/cli_bundle")
+install(CODE "
+  if(CMAKE_INSTALL_CONFIG_NAME MATCHES \"^([Rr][Ee][Ll][Ee][Aa][Ss][Ee])$\")
+    message(STATUS \"Building CloveCOM headless CLI (bin/clovecom.exe)...\")
+    execute_process(
+      COMMAND \"${CLOVECOM_DART_EXE}\" build cli --target=bin/clovecom.dart -o \"${CLOVECOM_CLI_BUILD_DIR}\"
+      WORKING_DIRECTORY \"${CLOVECOM_CLI_DIR}\"
+      RESULT_VARIABLE _cli_res
+    )
+    if(NOT _cli_res EQUAL 0)
+      message(FATAL_ERROR \"dart build cli failed with exit code \${_cli_res}\")
+    endif()
+    file(INSTALL DESTINATION \"${CMAKE_INSTALL_PREFIX}/bin\"
+      TYPE EXECUTABLE
+      FILES \"${CLOVECOM_CLI_BUILD_DIR}/bundle/bin/clovecom.exe\")
+    file(GLOB _cli_libs \"${CLOVECOM_CLI_BUILD_DIR}/bundle/lib/*.dll\")
+    if(_cli_libs)
+      file(INSTALL DESTINATION \"${CMAKE_INSTALL_PREFIX}/lib\"
+        TYPE FILE
+        FILES \${_cli_libs})
+    endif()
+  endif()
+  " COMPONENT Runtime)

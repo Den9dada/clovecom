@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:clovecom/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
 import 'package:clovecom/features/communication/application/serial/serial_port_catalog.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

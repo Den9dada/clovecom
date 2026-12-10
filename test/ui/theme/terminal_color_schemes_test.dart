@@ -2,48 +2,22 @@ import 'dart:io';
 
 import 'package:clovecom/shared/design_system/theme/app_theme_controller.dart';
 import 'package:clovecom/shared/design_system/theme/terminal_color_schemes.dart';
+import 'package:clovecom/shared/design_system/theme/winc_themes.dart';
 import 'package:clovecom/features/communication/presentation/terminal/terminal_text_highlighter.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  test('内置配色方案唯一且可解析，默认方案为 One Half Light', () {
-    final ids = terminalColorSchemes.map((s) => s.id).toList();
-    expect(ids.toSet().length, ids.length);
-    expect(ids, isNot(contains('default')));
-    expect(defaultTerminalColorSchemeId, 'one-half-light');
-    expect(defaultTerminalColorScheme.name, 'One Half Light');
-    expect(ids, contains(defaultTerminalColorSchemeId));
-    expect(terminalColorSchemes.where((s) => s.isDark), isNotEmpty);
-    expect(terminalColorSchemes.where((s) => !s.isDark), isNotEmpty);
+  test('默认终端配色由 Winc 默认浅色主题派生，旧版深色 ID 识别准确', () {
+    expect(defaultTerminalColorScheme.id, defaultWincLightThemeId);
+    expect(defaultTerminalColorScheme.isDark, isFalse);
+    expect(defaultTerminalColorScheme.ansi.length, 16);
+    expect(defaultTerminalColorScheme.palette, isNotEmpty);
 
-    for (final scheme in terminalColorSchemes) {
-      expect(scheme.name, isNotEmpty);
-      expect(scheme.ansi.length, 16);
-      expect(scheme.palette, isNotEmpty);
-      expect(resolveTerminalColorScheme(scheme.id), same(scheme));
-    }
-
-    expect(
-      resolveTerminalColorScheme('non-existent-scheme'),
-      same(defaultTerminalColorScheme),
-    );
-  });
-
-  test('AppThemePreset 提供 4 套主题 × 明暗共 8 种互异配色', () {
-    expect(AppThemePreset.values, hasLength(4));
-    final resolvedIds = <String>{};
-    for (final preset in AppThemePreset.values) {
-      final light = preset.resolve(dark: false);
-      final dark = preset.resolve(dark: true);
-      expect(light.isDark, isFalse);
-      expect(dark.isDark, isTrue);
-      expect(light.id, isNot(dark.id));
-      resolvedIds
-        ..add(light.id)
-        ..add(dark.id);
-    }
-    expect(resolvedIds, hasLength(8));
+    expect(isLegacyDarkSchemeId('github-dark'), isTrue);
+    expect(isLegacyDarkSchemeId('dracula'), isTrue);
+    expect(isLegacyDarkSchemeId('one-half-light'), isFalse);
+    expect(isLegacyDarkSchemeId('non-existent'), isFalse);
   });
 
   test('AppThemeController 默认使用 Winc 晴昼/夜航，支持三键解耦与版本迁移持久化', () async {
@@ -109,17 +83,17 @@ void main() {
   });
 
   test('buildTerminalTextSpans 支持 ANSI SGR 与终端语义着色', () {
-    final dracula = resolveTerminalColorScheme('dracula');
+    final night = defaultWincTheme(dark: true).toTerminalColorScheme();
     final baseStyle = TextStyle(
       fontFamily: 'monospace',
       fontSize: 13,
-      color: dracula.foreground,
+      color: night.foreground,
     );
 
     expect(
       buildTerminalTextSpans(
         'plain text',
-        scheme: dracula,
+        scheme: night,
         baseStyle: baseStyle,
       ),
       isNull,
@@ -127,7 +101,7 @@ void main() {
 
     final semanticSpans = buildTerminalTextSpans(
       '[I/USB] Clock: 72000000 Hz',
-      scheme: dracula,
+      scheme: night,
       baseStyle: baseStyle,
     );
     expect(semanticSpans, isNotNull);
@@ -135,17 +109,17 @@ void main() {
       semanticSpans!.map((s) => s.text).join(),
       '[I/USB] Clock: 72000000 Hz',
     );
-    expect(semanticSpans[0].style?.color, dracula.info);
-    expect(semanticSpans[2].style?.color, dracula.number);
+    expect(semanticSpans[0].style?.color, night.info);
+    expect(semanticSpans[2].style?.color, night.number);
 
     final ansiSpans = buildTerminalTextSpans(
       '\x1B[32mOK\x1B[0m \x1B[31mERR\x1B[0m',
-      scheme: dracula,
+      scheme: night,
       baseStyle: baseStyle,
     );
     expect(ansiSpans, isNotNull);
     expect(ansiSpans!.map((s) => s.text).join(), 'OK ERR');
-    expect(ansiSpans[0].style?.color, dracula.ansi[2]);
-    expect(ansiSpans[2].style?.color, dracula.ansi[1]);
+    expect(ansiSpans[0].style?.color, night.ansi[2]);
+    expect(ansiSpans[2].style?.color, night.ansi[1]);
   });
 }

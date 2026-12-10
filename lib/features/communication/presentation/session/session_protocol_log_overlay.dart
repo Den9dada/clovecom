@@ -4,9 +4,10 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/theme/traework_theme.dart';
+import '../../../../shared/design_system/theme/app_design_tokens.dart';
 import '../../../../shared/design_system/widgets/ds_toast.dart';
-import '../../application/communication_protocol_task.dart';
+import '../../../../shared/platform/core_listenable_bridge.dart';
+import 'package:clovecom_core/features/communication/application/communication_protocol_task.dart';
 import '../../application/communication_sessions.dart';
 import 'session_gutter_kernel.dart';
 
@@ -102,7 +103,7 @@ class _SessionProtocolLogOverlayState extends State<SessionProtocolLogOverlay> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    return ListenableBuilder(
+    return CoreListenableBuilder(
       listenable: widget.session.runtime.taskChangesFor(widget.session.id),
       builder: (context, _) {
         final task = widget.session.runtime.protocolTasks.taskFor(

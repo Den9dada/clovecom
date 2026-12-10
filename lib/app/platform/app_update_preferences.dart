@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../application/app_update.dart';
-import '../../shared/platform/configuration_file.dart';
+import 'package:clovecom_core/shared/platform/configuration_file.dart';
 
 /// 与通信配置分开保存，重启应用后仍沿用用户的自动检查间隔选择。
 class AppUpdatePreferences {

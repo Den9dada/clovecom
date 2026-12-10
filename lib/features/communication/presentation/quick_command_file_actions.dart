@@ -3,10 +3,9 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/design_system/widgets/ds_toast.dart';
-import '../../../shared/platform/configuration_file.dart';
+import 'package:clovecom_core/shared/platform/configuration_file.dart';
 import '../../../shared/platform/file_dialogs.dart';
 import '../application/quick_command_catalog.dart';
-import '../application/quick_commands_store.dart';
 
 enum _ImportMode { append, replace }
 

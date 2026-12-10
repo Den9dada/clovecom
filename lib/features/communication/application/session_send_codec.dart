@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../../../shared/checksum/crc_params.dart';
-import '../../../shared/checksum/crc_calculator.dart';
+import 'package:clovecom_core/shared/checksum/crc_params.dart';
+import 'package:clovecom_core/shared/checksum/crc_calculator.dart';
 import 'communication_sessions.dart';
 
 final _hexTokenRegExp = RegExp(r'^[0-9a-fA-F]+$');

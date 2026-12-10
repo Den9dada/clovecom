@@ -1,15 +1,17 @@
 import 'dart:io';
 
-import 'package:clovecom/features/communication/domain/serial_port_model.dart';
-import 'package:clovecom/features/communication/application/serial/serial_write_result.dart';
+import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom_core/features/communication/application/serial/serial_write_result.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
-import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import 'package:clovecom/features/communication/application/communication_sessions.dart';
-import 'package:clovecom/features/communication/application/quick_commands_store.dart';
-import 'package:clovecom/features/protocol_editor/application/raw_binary_lua_source.dart';
-import 'package:clovecom/features/communication/application/network/interface_scan.dart';
+import 'package:clovecom/features/communication/application/quick_command_catalog.dart';
+import 'package:clovecom_core/features/communication/application/communication_configuration_store.dart';
+import 'package:clovecom_core/features/lua/lua.dart';
+import 'package:clovecom_core/features/communication/application/network/interface_scan.dart';
 import 'package:clovecom/features/communication/presentation/quick_command_panel.dart';
 import 'package:clovecom/features/communication/presentation/serial_port_view.dart';
+import 'package:clovecom/shared/platform/core_listenable_bridge.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -53,7 +55,7 @@ void main() {
     addTearDown(runtime.dispose);
 
     await tester.pumpWidget(
-      ChangeNotifierProvider<CommunicationRuntime>.value(
+      CoreChangeNotifierProvider<CommunicationRuntime>.value(
         value: runtime,
         child: const MaterialApp(home: Scaffold(body: SerialPortView())),
       ),
@@ -168,7 +170,40 @@ void main() {
       find.byKey(const ValueKey('quick-command-name-input')),
       'GetVersion',
     );
-    await tester.tap(find.text('H HEX'));
+    // 验证类型下拉列表、校验下拉列表（统一小字号与紧凑高度）、延时/重复纵向排列及去掉取消按键
+    expect(find.text('文本(T)'), findsOneWidget);
+    final kindSelectRect = tester.getRect(
+      find.byKey(const ValueKey('quick-command-kind-select')),
+    );
+    final checksumSelectRect = tester.getRect(
+      find.byKey(const ValueKey('quick-command-checksum-select')),
+    );
+    expect(kindSelectRect.height, lessThanOrEqualTo(24));
+    expect(checksumSelectRect.height, lessThanOrEqualTo(24));
+    final delayRect = tester.getRect(
+      find.byKey(const ValueKey('quick-command-delay-input')),
+    );
+    final repeatRect = tester.getRect(
+      find.byKey(const ValueKey('quick-command-repeat-input')),
+    );
+    expect(repeatRect.top, greaterThan(delayRect.bottom));
+    expect(repeatRect.left, closeTo(delayRect.left, 0.5));
+    expect(delayRect.width, greaterThanOrEqualTo(60));
+    expect(repeatRect.width, closeTo(delayRect.width, 0.5));
+    expect(find.text('ms'), findsNothing);
+    expect(find.byTooltip('单位：ms'), findsOneWidget);
+    expect(find.byKey(const ValueKey('quick-command-close')), findsOneWidget);
+    expect(find.byKey(const ValueKey('quick-command-cancel')), findsNothing);
+    final saveRect = tester.getRect(
+      find.byKey(const ValueKey('quick-command-save')),
+    );
+    expect(saveRect.width, lessThanOrEqualTo(50));
+    expect(saveRect.height, greaterThanOrEqualTo(34));
+
+    await tester.tap(find.byKey(const ValueKey('quick-command-kind-select')));
+    await tester.pumpAndSettle();
+    expect(find.text('文件(F)'), findsOneWidget);
+    await tester.tap(find.text('HEX(H)'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('quick-command-payload-input')),
@@ -213,9 +248,8 @@ void main() {
   test('独立快捷指令配置文件支持编码、解码与文件数据源字段持久化', () async {
     final dir = await Directory.systemTemp.createTemp('clovecom-qcmd-store-');
     addTearDown(() => dir.delete(recursive: true));
-    final store = FileQuickCommandsStore(
-      resolveFile: () async => File('${dir.path}/quick_commands.json'),
-    );
+    final file = File('${dir.path}/quick_commands.json');
+    final store = FileCommunicationConfigurationStore(file: file);
 
     final items = [
       const SessionQuickCommand(
@@ -237,11 +271,18 @@ void main() {
       ),
     ];
 
-    await store.save(items);
-    final loaded = await store.load();
-    expect(loaded, isNotNull);
+    final writer = QuickCommandCatalog(store: store);
+    await writer.ready;
+    writer.replaceAll(items);
+    await writer.saveNow();
+    writer.dispose();
+
+    final reader = QuickCommandCatalog(store: store);
+    addTearDown(reader.dispose);
+    await reader.ready;
+    final loaded = reader.commands;
     expect(loaded, hasLength(2));
-    expect(loaded![0].kind, QuickCommandKind.text);
+    expect(loaded[0].kind, QuickCommandKind.text);
     expect(loaded[0].appendCR, isTrue);
     expect(loaded[0].enabled, isFalse);
     expect(loaded[0].delayMs, 500);
@@ -279,7 +320,7 @@ void main() {
     addTearDown(runtime.dispose);
 
     await tester.pumpWidget(
-      ChangeNotifierProvider<CommunicationRuntime>.value(
+      CoreChangeNotifierProvider<CommunicationRuntime>.value(
         value: runtime,
         child: const MaterialApp(home: Scaffold(body: SerialPortView())),
       ),
@@ -455,9 +496,9 @@ void main() {
     addTearDown(runtime.dispose);
 
     await tester.pumpWidget(
-      ChangeNotifierProvider<ProtocolLibrary>.value(
+      CoreChangeNotifierProvider<ProtocolLibrary>.value(
         value: library,
-        child: ChangeNotifierProvider<CommunicationRuntime>.value(
+        child: CoreChangeNotifierProvider<CommunicationRuntime>.value(
           value: runtime,
           child: const MaterialApp(
             home: Scaffold(body: SerialPortView()),
@@ -521,7 +562,7 @@ void main() {
     addTearDown(runtime.dispose);
 
     await tester.pumpWidget(
-      ChangeNotifierProvider<CommunicationRuntime>.value(
+      CoreChangeNotifierProvider<CommunicationRuntime>.value(
         value: runtime,
         child: const MaterialApp(home: Scaffold(body: SerialPortView())),
       ),
@@ -590,7 +631,7 @@ void main() {
     addTearDown(runtime.dispose);
 
     await tester.pumpWidget(
-      ChangeNotifierProvider<CommunicationRuntime>.value(
+      CoreChangeNotifierProvider<CommunicationRuntime>.value(
         value: runtime,
         child: const MaterialApp(home: Scaffold(body: SerialPortView())),
       ),
@@ -665,7 +706,7 @@ void main() {
     addTearDown(runtime.dispose);
 
     await tester.pumpWidget(
-      ChangeNotifierProvider<CommunicationRuntime>.value(
+      CoreChangeNotifierProvider<CommunicationRuntime>.value(
         value: runtime,
         child: const MaterialApp(home: Scaffold(body: SerialPortView())),
       ),

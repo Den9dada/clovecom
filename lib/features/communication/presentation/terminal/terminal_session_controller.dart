@@ -4,12 +4,12 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../application/serial/serial_write_result.dart';
+import 'package:clovecom_core/features/communication/application/serial/serial_write_result.dart';
 import '../../../../shared/design_system/desktop_theme.dart';
 import '../../../../shared/design_system/theme/terminal_color_schemes.dart';
-import '../../application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import '../../application/communication_sessions.dart';
-import '../../../../shared/transport/recording.dart';
+import 'package:clovecom_core/shared/transport/recording.dart';
 import '../../application/terminal/ghostty_key_mapper.dart';
 import '../../application/terminal/ghostty_terminal_engine.dart';
 

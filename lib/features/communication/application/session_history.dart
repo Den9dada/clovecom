@@ -8,7 +8,7 @@ import 'dart:typed_data';
 
 import 'package:path/path.dart' as path;
 
-import '../../../shared/transport/recording.dart';
+import 'package:clovecom_core/shared/transport/recording.dart';
 
 part 'session_history_codec.dart';
 part 'session_history_reader.dart';

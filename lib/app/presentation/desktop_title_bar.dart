@@ -8,8 +8,9 @@ import 'package:window_manager/window_manager.dart';
 import '../application/app_update.dart';
 import '../../shared/design_system/desktop_theme.dart';
 import '../../shared/design_system/theme/app_theme_controller.dart';
+import '../../shared/design_system/theme/app_theme_menu.dart';
 import '../../shared/design_system/widgets/ds_toast.dart';
-import 'app_update_dialog.dart';
+import 'app_update_menu_button.dart';
 
 /// 无 logo 标题栏：菜单与窗口按钮独立于拖动区域。
 class DesktopTitleBar extends StatefulWidget {
@@ -190,22 +191,11 @@ class _DesktopTitleBarState extends State<DesktopTitleBar> with WindowListener {
             icon: const Icon(Icons.menu, size: 17),
             onPressed: widget.onMenu,
           ),
-          if (widget.updateController case final updateController?) ...[
-            IconButton(
-              key: const ValueKey('app-update-check-button'),
-              tooltip: '检查更新',
-              icon: const Icon(Icons.system_update_alt, size: 17),
-              onPressed: () => showAppUpdateDialog(
-                context,
-                controller: updateController,
-                onExitForUpdate: widget.onExitForUpdate,
-              ),
-            ),
-            AppUpdateButton(
+          if (widget.updateController case final updateController?)
+            AppUpdateMenuButton(
               controller: updateController,
               onExit: widget.onExitForUpdate ?? () async {},
             ),
-          ],
           Expanded(
             child: GestureDetector(
               behavior: HitTestBehavior.translucent,

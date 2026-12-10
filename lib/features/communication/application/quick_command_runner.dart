@@ -5,10 +5,10 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../../protocol_editor/protocol_editor.dart';
-import 'communication_runtime.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import 'communication_sessions.dart';
 import 'quick_command_catalog.dart';
-import 'serial/serial_write_result.dart';
+import 'package:clovecom_core/features/communication/application/serial/serial_write_result.dart';
 import 'session_send_codec.dart';
 
 /// 快捷指令批量执行循环模式。

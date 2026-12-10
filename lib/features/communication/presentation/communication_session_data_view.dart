@@ -32,7 +32,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-import '../../../shared/design_system/theme/traework_theme.dart';
+import '../../../shared/design_system/theme/app_design_tokens.dart';
+import '../../../shared/design_system/widgets/app_dropdown.dart';
 import '../../protocol_editor/protocol_editor.dart';
 import '../application/communication_sessions.dart';
 import '../application/debug_session_controller.dart';
@@ -43,7 +44,6 @@ import '../../../shared/design_system/theme/app_theme_controller.dart';
 import '../../../shared/design_system/theme/terminal_color_schemes.dart';
 import 'terminal/terminal_text_highlighter.dart';
 import '../../../shared/design_system/widgets/ds_toast.dart';
-import '../application/session_history_window_controller.dart';
 import '../application/communication_session_rows.dart';
 import 'session/debug_session_menu.dart';
 import 'session/debug_session_selection.dart';
@@ -106,27 +106,12 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   static const _denseLiveBatch = 16;
   static const _unmeasuredViewportRows = 64;
   static const _centerKey = ValueKey('session-history-center');
-  static final _mountedViews = <_DataViewState>{};
-  static final _pendingLiveViews = <_DataViewState>{};
-  static bool _liveFrameScheduled = false;
-
-  static void _scheduleLiveFrame() {
-    if (_liveFrameScheduled || _pendingLiveViews.isEmpty) return;
-    _liveFrameScheduled = true;
-    SchedulerBinding.instance.scheduleFrameCallback((_) {
-      _liveFrameScheduled = false;
-      if (_pendingLiveViews.isEmpty) return;
-      final view = _pendingLiveViews.first;
-      _pendingLiveViews.remove(view);
-      view._refreshLiveWindow();
-      // 当前帧提交后再请求下一屏，避免构建尚未结束时提前请求下一帧。
-      if (_pendingLiveViews.isNotEmpty) {
-        SchedulerBinding.instance.addPostFrameCallback(
-          (_) => _scheduleLiveFrame(),
-        );
-      }
-    });
-  }
+  static final _liveFramePacer = DebugLiveFramePacer(
+    scheduleFrame: (cb) =>
+        SchedulerBinding.instance.scheduleFrameCallback((_) => cb()),
+    schedulePostFrame: (cb) =>
+        SchedulerBinding.instance.addPostFrameCallback((_) => cb()),
+  );
 
   late final _scroll = _HistoryScrollController(
     () => !_following && !_correcting && _scrollbarPreview.value == null,
@@ -219,7 +204,11 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   @override
   void initState() {
     super.initState();
-    _mountedViews.add(this);
+    _liveFramePacer.register(
+      this,
+      isActiveSplitFollower: () => _active && _followingSplitRows,
+      onFlush: _refreshLiveWindow,
+    );
     PaintingBinding.instance.systemFonts.addListener(_onSystemFontsChanged);
     _scroll
       ..addListener(_scheduleSelectionLayout)
@@ -261,7 +250,9 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     _debug.addListener(_onDebugControllerChanged);
     _searchController.text = _debug.searchQuery;
     session.addListener(_refresh);
-    _syncProtocolCatalogSubscription(session.protocolLibrary ?? _protocolLibrary);
+    _debug.bindProtocolLibrary(
+      session.protocolLibrary ?? context.read<ProtocolLibrary?>(),
+    );
     _openView();
   }
 
@@ -288,12 +279,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     }
   }
 
-  void _seekToSequence(int target) {
-    if (!mounted) return;
-    if (_debug.paused) {
-      _debug.resume();
-    }
-    _debug.requestSeek(target);
+  void _prepareScrollForSeek() {
     _scroll.cancelPendingWheel();
     _scroll.nextLayoutOffset = null;
     _wheelRemainder = 0;
@@ -304,31 +290,11 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     _requestHistorySeek();
   }
 
-  ProtocolLibrary? _protocolLibrary;
-  ProtocolDefinition? _lastObservedFrameProtocol;
-
-  void _syncProtocolCatalogSubscription(ProtocolLibrary? nextLibrary) {
-    if (identical(nextLibrary, _protocolLibrary)) return;
-    _protocolLibrary?.catalogChanges.removeListener(_onProtocolCatalogChanged);
-    _protocolLibrary = nextLibrary;
-    _protocolLibrary?.catalogChanges.addListener(_onProtocolCatalogChanged);
-    _lastObservedFrameProtocol = _activeFrameProtocol;
-  }
-
-  void _onProtocolCatalogChanged() {
+  void _seekToSequence(int target) {
     if (!mounted) return;
-    final next = _activeFrameProtocol;
-    if (identical(next, _lastObservedFrameProtocol)) return;
-    _lastObservedFrameProtocol = next;
-    _viewportChanges.value++;
-    _chromeChanges.value++;
-  }
-
-  ProtocolDefinition? get _activeFrameProtocol {
-    if (display.framing != SessionFramingMode.protocol) return null;
-    final id = display.frameProtocolId;
-    if (id == null || id.isEmpty) return null;
-    return (_protocolLibrary ?? session.protocolLibrary)?.savedProtocol(id);
+    if (_debug.beginSeekToSequence(target)) {
+      _prepareScrollForSeek();
+    }
   }
 
   @override
@@ -338,7 +304,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     if (_active != active) {
       _active = active;
       if (!active) {
-        if (_pendingLiveViews.remove(this)) _refreshPending = true;
+        if (_liveFramePacer.cancelPending(this)) _refreshPending = true;
         if (_chromeTimer != null) _refreshPending = true;
         _chromeTimer?.cancel();
         _chromeTimer = null;
@@ -348,14 +314,14 @@ class _DataViewState extends State<CommunicationSessionDataView> {
         });
       }
     }
-    _syncProtocolCatalogSubscription(
+    _debug.bindProtocolLibrary(
       session.protocolLibrary ?? context.read<ProtocolLibrary?>(),
     );
   }
 
   Future<void> _selectFrameProtocol() async {
     final library =
-        _protocolLibrary ??
+        _debug.protocolLibrary ??
         session.protocolLibrary ??
         context.read<ProtocolLibrary?>();
     final protocols = library?.savedProtocols ?? const <ProtocolDefinition>[];
@@ -379,11 +345,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
       ),
     );
     if (picked == null || !mounted) return;
-    _changeRows(() {
-      display.frameProtocolId = picked.id;
-      display.framing = SessionFramingMode.protocol;
-      _lastObservedFrameProtocol = picked;
-    });
+    _changeRows(() => _debug.selectFrameProtocol(picked));
     widget.saveDisplay();
     _viewportChanges.value++;
     _chromeChanges.value++;
@@ -392,14 +354,10 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   @override
   void dispose() {
     _debug.clearPendingSeek();
-    _protocolLibrary?.catalogChanges.removeListener(_onProtocolCatalogChanged);
-    _protocolLibrary = null;
-    _lastObservedFrameProtocol = null;
     widget.commands?.removeListener(_onShellCommand);
     _debug.removeListener(_onDebugControllerChanged);
     session.removeListener(_refresh);
-    _mountedViews.remove(this);
-    _pendingLiveViews.remove(this);
+    _liveFramePacer.unregister(this);
     _viewportChanges.dispose();
     _chromeTimer?.cancel();
     _searchController.dispose();
@@ -432,34 +390,33 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     _chromeTimer?.cancel();
     _chromeTimer = null;
     _chromeIssue = null;
-    _resetWindow();
-    if (session.historyAnchor case final anchor?) {
-      _debug.enterBrowseMode();
+    final plan = _debug.prepareOpenView();
+    _resetViewportShell(resetController: false);
+    if (plan.shouldRestore && plan.anchor != null) {
       _tailLayout = false;
       _scroll.nextLayoutOffset = null;
-      _replaceHistoryWindow(const []);
-      unawaited(_restore(anchor));
+      _historySeekLayout = false;
+      unawaited(_restore(plan.anchor!));
     } else if (_following) {
       _scrollToTail();
     }
   }
 
-  void _resetWindow() {
-    _pendingLiveViews.remove(this);
+  void _resetViewportShell({required bool resetController}) {
+    _liveFramePacer.cancelPending(this);
     _scroll.nextLayoutOffset = null;
     _scrollbarPreview.value = null;
     _scroll.cancelPendingWheel();
     _wheelRemainder = 0;
-    _debug.resetWindow();
+    if (resetController) {
+      _debug.resetWindow();
+    }
     _historySeekLayout = false;
     _center = null;
     _tailSyncScheduled = false;
     _tailLayout = false;
     if (_following && _window.isNotEmpty) {
-      final protocol = _activeFrameProtocol;
-      _lastObservedFrameProtocol = protocol;
       _debug.syncProjection(
-        frameProtocol: protocol,
         hexAsciiStride: _hexAsciiStride,
         liveTail: true,
         sourceRecords: _window,
@@ -504,62 +461,51 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     }
     _refreshPending = false;
     _refreshChrome();
-    if (_debug.historyChanged) {
-      _debug.resume();
-      setState(_resetWindow);
-      if (_following) _scrollToTail();
-      return;
-    }
-    if (_debug.paused) return;
-    final latest = session.latestSequence;
-    final shown = _window.lastOrNull?.sequence;
-    if (!_loading && shown == null && latest != null) {
-      _replaceHistoryWindow(session.latest);
-      _viewportChanges.value++;
-      if (_following) _scrollToTail();
-    } else if (_following && !_selection.hasText && shown != latest) {
-      final pending = (latest ?? 0) - (shown ?? 0);
-      // 多个视图同时跟随拆行长包时，错开各自的布局工作。
-      final dense =
-          pending >= _denseLiveBatch ||
-          (_followingSplitRows &&
-              _mountedViews.any(
-                (view) =>
-                    view != this && view._active && view._followingSplitRows,
-              ));
-      if (!dense && !_pendingLiveViews.contains(this)) {
-        _refreshLiveWindow();
-      } else {
-        _pendingLiveViews.add(this);
-        _scheduleLiveFrame();
-      }
-    } else if (_debug.consumePublicationAdvance()) {
-      _checkEdges();
+    switch (_debug.onSessionEvent(
+      isLoading: _loading,
+      hasSelection: _selection.hasText,
+    )) {
+      case DebugSessionEventAction.none:
+        return;
+      case DebugSessionEventAction.resetWindow:
+        setState(() => _resetViewportShell(resetController: false));
+        if (_following) _scrollToTail();
+      case DebugSessionEventAction.seededLatest:
+        _historySeekLayout = false;
+        _viewportChanges.value++;
+        if (_following) _scrollToTail();
+      case DebugSessionEventAction.refreshLive:
+        final latest = session.latestSequence ?? 0;
+        final shown = _window.lastOrNull?.sequence ?? 0;
+        final pending = latest - shown;
+        // 多个视图同时跟随拆行长包时，错开各自的布局工作。
+        final dense =
+            pending >= _denseLiveBatch ||
+            (_followingSplitRows &&
+                _liveFramePacer.hasOtherActiveSplitFollower(this));
+        _liveFramePacer.requestRefresh(this, dense: dense);
+      case DebugSessionEventAction.checkEdges:
+        _checkEdges();
     }
   }
 
   void _refreshLiveWindow() {
-    if (!_active ||
-        _debug.paused ||
-        !_following ||
-        _selection.hasText ||
-        _debug.historyChanged ||
-        _window.lastOrNull?.sequence == session.latestSequence) {
+    if (!_active) return;
+    final needsViewportRebuild = _debug.refreshLiveWindow(
+      hexAsciiStride: _hexAsciiStride,
+      hasSelection: _selection.hasText,
+    );
+    if (!needsViewportRebuild &&
+        (!_following ||
+            _debug.paused ||
+            _selection.hasText ||
+            _debug.historyChanged ||
+            _window.lastOrNull?.sequence == session.latestSequence)) {
       return;
     }
-    _replaceHistoryWindow(session.latest);
+    _historySeekLayout = false;
     _center = null;
-    if (!display.hideReceive ||
-        _projection.replace(
-          _window,
-          hideReceive: true,
-          liveTail: true,
-          framing: display.framing,
-          frameProtocol: _activeFrameProtocol,
-          frameGapMs: display.frameGapMs,
-          hexAscii: display.hexAscii,
-          hexAsciiStride: _hexAsciiStride,
-        )) {
+    if (needsViewportRebuild) {
       _viewportChanges.value++;
     }
     _scrollToTail();
@@ -582,8 +528,8 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   }
 
   void _returnToLatest() {
-    session.historyAnchor = null;
-    setState(_resetWindow);
+    _debug.returnToLatest();
+    setState(() => _resetViewportShell(resetController: false));
     _scrollToTail(force: true);
   }
 
@@ -743,11 +689,6 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  void _replaceHistoryWindow(List<SessionRecord> records) {
-    _debug.replaceWindow(records);
-    _historySeekLayout = false;
-  }
-
   /// 当非跟底重定中心落在窗口末尾附近且下方不足一屏、而上方仍有历史行时，
   /// 向上回拉视口以消除底部大片空白。
   bool _fillBottomGapIfNeeded() {
@@ -815,21 +756,17 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     final generation = _generation;
     _loading = true;
     try {
-      final page = await _debug.restoreAnchor(anchor.sequence);
-      if (!mounted || !_debug.isCurrentWindow(generation) || page == null) {
+      final outcome = await _debug.restoreHistoryAnchor(anchor.sequence);
+      if (!mounted || !_debug.isCurrentWindow(generation) || outcome == null) {
         return;
       }
       setState(() {
-        _replaceHistoryWindow(page.records);
-        if (page.anchorFound) {
+        _historySeekLayout = false;
+        if (outcome.anchorFound) {
           _recenter(anchor);
-        } else if (_window.isNotEmpty) {
-          if (page.expired) showDsToast('部分较早历史已轮换');
-          _recenter((
-            sequence: _window.first.sequence,
-            byteOffset: 0,
-            offset: 0,
-          ));
+        } else if (outcome.fallbackSequence case final fallbackSeq?) {
+          if (outcome.expired) showDsToast('部分较早历史已轮换');
+          _recenter((sequence: fallbackSeq, byteOffset: 0, offset: 0));
         }
       });
     } catch (error) {
@@ -937,27 +874,21 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   ({int first, int last})? get _historyRange => _debug.windowRange;
 
   void _seekFraction(double fraction, int first, int last) {
-    if (fraction >= 1) {
+    final plan = _debug.beginSeekToFraction(
+      fraction,
+      first: first,
+      last: last,
+    );
+    if (plan.returnToLatest) {
       if (_scrollbarPreview.value != 1) {
         _returnToLatest();
         _scrollbarPreview.value = 1;
       }
       return;
     }
-    final target = first + ((last - first) * fraction).round();
     _scrollbarPreview.value = fraction;
-    if (_debug.isActiveSeekTarget(target)) {
-      return;
-    }
-    _debug.requestSeek(target);
-    _scroll.cancelPendingWheel();
-    _scroll.nextLayoutOffset = null;
-    _wheelRemainder = 0;
-    _towardsOlder = null;
-    _correcting = false;
-    _selection.text = '';
-    _loading = false;
-    _requestHistorySeek();
+    if (!plan.started) return;
+    _prepareScrollForSeek();
   }
 
   void _requestHistorySeek() {
@@ -1055,13 +986,12 @@ class _DataViewState extends State<CommunicationSessionDataView> {
           mounted &&
           (_jumpToMountedHistoryRow(target) ||
               _jumpToResidentHistoryRow(target)),
-      onSeekPageLoaded: (page) {
+      onSeekPageLoaded: (landing) {
         if (!mounted) return;
-        _replaceHistoryWindow(page.records);
         _historySeekLayout = true;
         // 首屏落位后按可见距离补齐后续记录。
-        if (page.fromDisk) _towardsOlder = false;
-        _recenter((sequence: page.sequence, byteOffset: 0, offset: 0));
+        if (landing.fromDisk) _towardsOlder = false;
+        _recenter((sequence: landing.sequence, byteOffset: 0, offset: 0));
         _viewportChanges.value++;
         _chromeChanges.value++;
       },
@@ -1318,11 +1248,6 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   }
 
   Future<void> _loadPage({required bool older}) async {
-    final cursor = _debug.pageCursor(older: older);
-    if (cursor == null) {
-      _wheelRemainder = 0;
-      return;
-    }
     final generation = _generation;
     bool stillBrowsing() =>
         mounted &&
@@ -1332,13 +1257,25 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     _loading = true;
     var advanced = false;
     try {
-      final page = await _debug.loadAdjacent(
-        cursor: cursor,
+      ({int sequence, int byteOffset, double offset})? anchor;
+      final outcome = await _debug.loadAdjacentPage(
         older: older,
+        visibleAnchorSequence: () {
+          anchor = _visibleAnchor();
+          if (_rows.firstOrNull case final row?
+              when !_tailLayout && _center == null) {
+            _center = (row.record.sequence, row.start);
+          }
+          return anchor?.sequence;
+        },
         stillBrowsing: stillBrowsing,
       );
-      if (!stillBrowsing() || page == null) return;
-      if (page.atOldest) {
+      if (!stillBrowsing()) return;
+      if (outcome == null) {
+        _wheelRemainder = 0;
+        return;
+      }
+      if (outcome.atOldest) {
         if (_rows.firstOrNull case final row? when _wheelRemainder < 0) {
           // 到达已确认的历史起点，以首行为中心兑现剩余滚轮位移。
           _wheelRemainder = 0;
@@ -1347,25 +1284,16 @@ class _DataViewState extends State<CommunicationSessionDataView> {
         }
         return;
       }
-      final anchor = _visibleAnchor();
-      if (page.expired) showDsToast('部分较早历史已轮换');
-      if (_rows.firstOrNull case final row?
-          when !_tailLayout && _center == null) {
-        _center = (row.record.sequence, row.start);
-      }
-      final previousLast = _window.last.sequence;
-      _debug.extendWindow(
-        page,
-        older: older,
-        anchorSequence: anchor?.sequence,
-      );
+      if (outcome.expired) showDsToast('部分较早历史已轮换');
       final center = _center;
-      final tailMoved = _tailLayout && _window.last.sequence != previousLast;
+      final tailMoved =
+          _tailLayout && _window.last.sequence != outcome.previousLast;
       if (tailMoved ||
           (center != null && !_debug.containsSequence(center.$1))) {
-        if (anchor != null &&
-            _debug.containsSequence(anchor.sequence)) {
-          _recenter(anchor);
+        final capturedAnchor = anchor;
+        if (capturedAnchor != null &&
+            _debug.containsSequence(capturedAnchor.sequence)) {
+          _recenter(capturedAnchor);
         } else {
           final wasTail = _tailLayout;
           _tailLayout = false;
@@ -1373,9 +1301,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
           if (wasTail) _scroll.nextLayoutOffset = 0;
         }
       }
-      advanced = older
-          ? _window.first.sequence != cursor
-          : _window.last.sequence != cursor;
+      advanced = outcome.advanced;
       // 补页只更新数据区、历史范围和状态栏。
       _viewportChanges.value++;
       _chromeChanges.value++;
@@ -1641,7 +1567,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
           : () => unawaited(
               Clipboard.setData(ClipboardData(text: _selection.menuText)),
             ),
-      frameProtocolName: _activeFrameProtocol?.name,
+      frameProtocolName: _debug.activeFrameProtocol?.name,
       showClearShortcut: widget.commands != null,
       toggleSearch: _toggleSearch,
       togglePause: _togglePause,
@@ -1757,10 +1683,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   }
 
   SessionDisplayRows get _rows {
-    final protocol = _activeFrameProtocol;
-    _lastObservedFrameProtocol = protocol;
     _debug.syncProjection(
-      frameProtocol: protocol,
       hexAsciiStride: _hexAsciiStride,
       liveTail: _following,
       sourceRecords: _window,
@@ -2217,44 +2140,22 @@ class _DataViewState extends State<CommunicationSessionDataView> {
       onNext: () => _debug.stepSearchHit(1),
       onClose: _toggleSearch,
       filters: [
-        PopupMenuButton<SessionSearchKind>(
+        AppPopupMenuButton<SessionSearchKind>(
           tooltip: '匹配模式',
-          padding: EdgeInsets.zero,
+          initialValue: _debug.searchKind,
+          menuWidth: 112,
           onSelected: _debug.setSearchKind,
-          itemBuilder: (context) {
-            final tokens = context.tokens;
-            return [
-              for (final k in SessionSearchKind.values)
-                PopupMenuItem<SessionSearchKind>(
-                  value: k,
-                  height: 32,
-                  padding: EdgeInsets.zero,
-                  child: Container(
-                    height: 30,
-                    margin: const EdgeInsets.symmetric(vertical: 1),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    alignment: Alignment.centerLeft,
-                    decoration: BoxDecoration(
-                      color: _debug.searchKind == k
-                          ? tokens.accentSubtle
-                          : Colors.transparent,
-                      borderRadius: AppRadius.mdBorder,
-                    ),
-                    child: Text(
-                      k.label,
-                      style: TextStyle(
-                        color: _debug.searchKind == k
-                            ? tokens.accentPrimary
-                            : tokens.textPrimary,
-                        fontWeight: _debug.searchKind == k
-                            ? FontWeight.w600
-                            : FontWeight.w400,
-                      ),
-                    ),
-                  ),
+          itemBuilder: (_) => [
+            for (final k in SessionSearchKind.values)
+              PopupMenuItem<SessionSearchKind>(
+                value: k,
+                height: 30,
+                child: Text(
+                  k.label,
+                  style: TextStyle(fontSize: TraeWorkFontSizes.bodySm),
                 ),
-            ];
-          },
+              ),
+          ],
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
             child: Text(
@@ -2266,44 +2167,22 @@ class _DataViewState extends State<CommunicationSessionDataView> {
             ),
           ),
         ),
-        PopupMenuButton<SessionSearchDirection>(
+        AppPopupMenuButton<SessionSearchDirection>(
           tooltip: '方向筛选',
-          padding: EdgeInsets.zero,
+          initialValue: _debug.searchDirection,
+          menuWidth: 112,
           onSelected: _debug.setSearchDirection,
-          itemBuilder: (context) {
-            final tokens = context.tokens;
-            return [
-              for (final d in SessionSearchDirection.values)
-                PopupMenuItem<SessionSearchDirection>(
-                  value: d,
-                  height: 32,
-                  padding: EdgeInsets.zero,
-                  child: Container(
-                    height: 30,
-                    margin: const EdgeInsets.symmetric(vertical: 1),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    alignment: Alignment.centerLeft,
-                    decoration: BoxDecoration(
-                      color: _debug.searchDirection == d
-                          ? tokens.accentSubtle
-                          : Colors.transparent,
-                      borderRadius: AppRadius.mdBorder,
-                    ),
-                    child: Text(
-                      d.label,
-                      style: TextStyle(
-                        color: _debug.searchDirection == d
-                            ? tokens.accentPrimary
-                            : tokens.textPrimary,
-                        fontWeight: _debug.searchDirection == d
-                            ? FontWeight.w600
-                            : FontWeight.w400,
-                      ),
-                    ),
-                  ),
+          itemBuilder: (_) => [
+            for (final d in SessionSearchDirection.values)
+              PopupMenuItem<SessionSearchDirection>(
+                value: d,
+                height: 30,
+                child: Text(
+                  d.label,
+                  style: TextStyle(fontSize: TraeWorkFontSizes.bodySm),
                 ),
-            ];
-          },
+              ),
+          ],
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
             child: Text(

@@ -6,7 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 
 import '../../../shared/design_system/desktop_theme.dart';
-import '../../../shared/design_system/theme/traework_theme.dart';
+import '../../../shared/design_system/theme/app_design_tokens.dart';
 import '../../../shared/design_system/widgets/ds_widgets.dart';
 import '../application/ch341_service_base.dart';
 import '../../../shared/workbench/status_bar_service.dart';

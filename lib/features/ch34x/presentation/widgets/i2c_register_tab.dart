@@ -5,7 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:clovecom/shared/platform/file_dialogs.dart';
 
 import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/theme/traework_theme.dart';
+import '../../../../shared/design_system/theme/app_design_tokens.dart';
 import '../../../../shared/design_system/widgets/ds_widgets.dart';
 import '../../application/i2c_tool_viewmodel.dart';
 import '../../domain/i2c_register_map.dart';

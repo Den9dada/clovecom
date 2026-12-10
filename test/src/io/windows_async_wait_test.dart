@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:clovecom/shared/platform/windows_async_wait.dart';
+import 'package:clovecom_core/shared/platform/windows_async_wait.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

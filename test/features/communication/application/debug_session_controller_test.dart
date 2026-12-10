@@ -1,0 +1,252 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:clovecom/features/communication/application/communication_sessions.dart';
+import 'package:clovecom/features/communication/application/debug_session_controller.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom_core/features/protocol_editor/protocol_editor.dart';
+import 'package:clovecom_core/shared/transport/recording.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../../src/application/communication_runtime_test.dart' show eventually;
+import '../../../support/communication_transports.dart'
+    show add, RecordingTransport;
+
+void main() {
+  late Directory root;
+  setUp(
+    () async => root = await Directory.systemTemp.createTemp('debug-ctrl-test-'),
+  );
+  tearDown(() async => root.delete(recursive: true));
+
+  Future<({
+    RecordingTransport transport,
+    CommunicationRuntime runtime,
+    CommunicationSessions sessions,
+    OpenCommunicationSession session,
+    DebugSessionController controller,
+  })> openSession({ProtocolLibrary? protocolLibrary}) async {
+    final transport = RecordingTransport()..finish();
+    final runtime = CommunicationRuntime(
+      transportFactory: (_) async => transport,
+    );
+    final sessions = CommunicationSessions(
+      runtime: runtime,
+      defaults: DisplayConfig.new,
+      historyRoot: () async => root,
+      protocolLibrary: protocolLibrary,
+    );
+    addTearDown(() async {
+      await runtime.dispose();
+      sessions.dispose();
+    });
+    await sessions.ready;
+    add(runtime, 'a');
+    await sessions.connect('a', sessions.layout.groups.first);
+    final session = sessions['a']!;
+    final controller = DebugSessionController.of(session);
+    return (
+      transport: transport,
+      runtime: runtime,
+      sessions: sessions,
+      session: session,
+      controller: controller,
+    );
+  }
+
+  test('实时刷新、暂停积压与恢复跟随均通过控制器接口完成', () async {
+    final env = await openSession();
+    final ctrl = env.controller;
+    ctrl.resetWindow(follow: true);
+
+    env.transport.input.add(TransportInput(Uint8List.fromList([0x01, 0x02])));
+    await eventually(() => env.session.latestSequence != null);
+    expect(ctrl.refreshLiveWindow(hexAsciiStride: 16, hasSelection: false), isTrue);
+    expect(ctrl.windowRecords.length, 1);
+
+    ctrl.pause();
+    env.transport.input.add(TransportInput(Uint8List.fromList([0x03, 0x04])));
+    env.transport.input.add(TransportInput(Uint8List.fromList([0x05, 0x06])));
+    await eventually(() => env.session.latestSequence! >= 3);
+    expect(ctrl.pausedBacklog, 2);
+    expect(ctrl.refreshLiveWindow(hexAsciiStride: 16, hasSelection: false), isFalse);
+
+    ctrl.enterLiveFollow();
+    expect(ctrl.paused, isFalse);
+    expect(ctrl.following, isTrue);
+    expect(ctrl.windowRecords.last.sequence, env.session.latestSequence);
+  });
+
+  test('跨磁盘历史翻页、检索与代际重置守卫在控制器接口上工作正常', () async {
+    final env = await openSession();
+    final ctrl = env.controller;
+
+    for (var i = 0; i < 900; i++) {
+      env.transport.input.add(
+        TransportInput(Uint8List.fromList([i & 0xFF, (i >> 8) & 0xFF])),
+      );
+    }
+    await eventually(
+      () =>
+          env.session.latestSequence != null &&
+          env.session.latestSequence! >= 900 &&
+          env.session.history.publishedSequence >= 900,
+    );
+
+    // 通过磁盘检索定位到较早序号（超出内存最新缓冲，真实命中磁盘页）
+    ctrl.requestSeek(400);
+    HistorySeekLanding? landed;
+    await ctrl.runSeekLoop(
+      tryJumpInMemory: (_, _) => false,
+      onSeekPageLoaded: (landing) => landed = landing,
+      onSeekStepFinished: (_, _) {},
+      onSeekError: (error, _) => fail('unexpected seek error: $error'),
+    );
+    expect(landed, isNotNull);
+    expect(landed!.fromDisk, isTrue);
+    expect(landed!.sequence, 400);
+    expect(ctrl.containsSequence(400), isTrue);
+
+    // 向更旧方向补页并最终触达历史起点
+    final olderOutcome = await ctrl.loadAdjacentPage(
+      older: true,
+      visibleAnchorSequence: () => ctrl.windowRecords.first.sequence,
+      stillBrowsing: () => true,
+    );
+    expect(olderOutcome, isNotNull);
+    expect(olderOutcome!.advanced, isTrue);
+
+    HistoryAdjacentOutcome? atStart;
+    for (var step = 0; step < 5; step++) {
+      final next = await ctrl.loadAdjacentPage(
+        older: true,
+        visibleAnchorSequence: () => ctrl.windowRecords.first.sequence,
+        stillBrowsing: () => true,
+      );
+      if (next?.atOldest == true) {
+        atStart = next;
+        break;
+      }
+    }
+    expect(atStart?.atOldest, isTrue);
+
+    // 恢复锚点且代际重置后旧恢复不会覆盖窗口
+    final restored = await ctrl.restoreHistoryAnchor(150);
+    expect(restored?.anchorFound, isTrue);
+    expect(ctrl.containsSequence(150), isTrue);
+  });
+
+  test('绑定协议库后解析协议选择与目录更新自动通知控制器监听方', () async {
+    final library = ProtocolLibrary();
+    await library.initialize(
+      file: File('${root.path}/protocols/library-v7.json'),
+      scriptsDirectory: Directory('${root.path}/scripts'),
+    );
+    addTearDown(library.dispose);
+
+    final draft = library.createProtocol('DemoFrame');
+    draft.addField(
+      ProtocolField(name: '头', size: 1, role: FieldRole.header, fixed: [0xAA]),
+    );
+    draft.addField(
+      ProtocolField(
+        name: '尾',
+        size: 1,
+        role: FieldRole.tail,
+        fromEnd: true,
+        fixed: [0x55],
+      ),
+    );
+    await library.saveProtocol(draft.id);
+    final saved = library.savedProtocol(draft.id)!;
+
+    final env = await openSession(protocolLibrary: library);
+    final ctrl = env.controller;
+    var notifications = 0;
+    ctrl.addListener(() => notifications++);
+
+    ctrl.selectFrameProtocol(saved);
+    expect(ctrl.activeFrameProtocol?.id, saved.id);
+    expect(notifications, greaterThanOrEqualTo(1));
+
+    final beforeDelete = notifications;
+    await library.deleteProtocol(saved.id);
+    expect(ctrl.activeFrameProtocol, isNull);
+    expect(notifications, greaterThan(beforeDelete));
+  });
+
+  test('视口状态机统一处理实时/浏览/跳转/恢复与会话事件裁决', () async {
+    final env = await openSession();
+    final ctrl = env.controller;
+
+    expect(ctrl.viewportMode, DebugViewportMode.liveTail);
+
+    // 暂停态下发起按序号跳转自动恢复并进入 seeking 状态
+    ctrl.pause();
+    expect(
+      ctrl.onSessionEvent(isLoading: false, hasSelection: false),
+      DebugSessionEventAction.none,
+    );
+    expect(ctrl.beginSeekToSequence(5), isTrue);
+    expect(ctrl.paused, isFalse);
+    expect(ctrl.viewportMode, DebugViewportMode.seeking);
+
+    // 比例跳转：重复目标去重，fraction >= 1 指示返回末尾
+    final dup = ctrl.beginSeekToFraction(0.5, first: 0, last: 10);
+    expect(dup.started, isFalse);
+    final tail = ctrl.beginSeekToFraction(1.0, first: 0, last: 10);
+    expect(tail.returnToLatest, isTrue);
+
+    ctrl.returnToLatest();
+    expect(ctrl.viewportMode, DebugViewportMode.liveTail);
+
+    // 存在历史锚点时 prepareOpenView 切换到 restoring 状态
+    env.session.historyAnchor = (sequence: 1, byteOffset: 0, offset: 0);
+    final plan = ctrl.prepareOpenView();
+    expect(plan.shouldRestore, isTrue);
+    expect(ctrl.viewportMode, DebugViewportMode.restoring);
+  });
+
+  test('DebugLiveFramePacer 在非密集态直刷、密集态按每帧单视图错峰刷新', () {
+    final frames = <void Function()>[];
+    final postFrames = <void Function()>[];
+    final pacer = DebugLiveFramePacer(
+      scheduleFrame: frames.add,
+      schedulePostFrame: postFrames.add,
+    );
+
+    final log = <String>[];
+    final v1 = Object();
+    final v2 = Object();
+    pacer.register(v1, isActiveSplitFollower: () => true, onFlush: () => log.add('v1'));
+    pacer.register(v2, isActiveSplitFollower: () => true, onFlush: () => log.add('v2'));
+
+    expect(pacer.hasOtherActiveSplitFollower(v1), isTrue);
+
+    // 非密集刷新立即执行
+    pacer.requestRefresh(v1, dense: false);
+    expect(log, ['v1']);
+    expect(frames, isEmpty);
+
+    // 密集刷新入队，每帧仅刷一个视图
+    pacer.requestRefresh(v1, dense: true);
+    pacer.requestRefresh(v2, dense: true);
+    expect(frames, hasLength(1));
+
+    frames.removeAt(0)();
+    expect(log, ['v1', 'v1']);
+    expect(postFrames, hasLength(1));
+
+    postFrames.removeAt(0)();
+    expect(frames, hasLength(1));
+    frames.removeAt(0)();
+    expect(log, ['v1', 'v1', 'v2']);
+    expect(postFrames, isEmpty);
+
+    // 取消挂起刷新返回 true
+    pacer.requestRefresh(v2, dense: true);
+    expect(pacer.cancelPending(v2), isTrue);
+    expect(pacer.cancelPending(v2), isFalse);
+  });
+}

@@ -2,12 +2,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:clovecom/features/communication/application/communication_runtime.dart';
-import 'package:clovecom/features/communication/application/communication_transport.dart';
-import 'package:clovecom/shared/transport/lua_source.dart';
-import 'package:clovecom/shared/transport/connections.dart';
-import 'package:clovecom/features/communication/domain/interface_params.dart';
-import 'package:clovecom/features/communication/application/network/interface_scan.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/application/communication_transport.dart';
+import 'package:clovecom_core/shared/transport/lua_source.dart';
+import 'package:clovecom_core/shared/transport/connections.dart';
+import 'package:clovecom_core/features/communication/domain/interface_params.dart';
+import 'package:clovecom_core/features/communication/application/network/interface_scan.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/communication_store.dart';

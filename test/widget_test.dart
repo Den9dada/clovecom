@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -152,6 +153,74 @@ void main() {
     await tester.pump();
     expect(tester.getTopLeft(content).dx, 0);
     expect(tester.element(content), same(contentElement));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('左侧导航栏支持拉伸调整宽度，达到最小宽度后再拉小则自动折叠', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const MyApp());
+    await tester.pump(const Duration(seconds: 1));
+
+    final content = find.byKey(const ValueKey('home-content'));
+    final handle = find.byKey(const ValueKey('navigation-resize'));
+
+    Future<void> dragHandle(double dx) async {
+      final gesture = await tester.startGesture(
+        tester.getCenter(handle),
+        kind: PointerDeviceKind.mouse,
+      );
+      await gesture.moveBy(Offset(dx.sign * 2, 0));
+      await gesture.moveBy(Offset(dx, 0));
+      await gesture.up();
+      await tester.pump();
+    }
+
+    expect(AppWindowMetrics.navWidth, AppWindowMetrics.navMinWidth);
+    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth);
+
+    // 1. 向右拉伸增大宽度
+    await dragHandle(80);
+    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth + 80);
+
+    // 2. 继续向右拉超上限，钳制在最大宽度
+    await dragHandle(300);
+    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navMaxWidth);
+
+    // 3. 向左拉到最小宽度，此时仍保持展开
+    await dragHandle(
+      AppWindowMetrics.navMinWidth - AppWindowMetrics.navMaxWidth,
+    );
+    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navMinWidth);
+    expect(find.byKey(const ValueKey('home-navigation')), findsOneWidget);
+
+    // 4. 达到最小宽度后轻微向左拉动未超过折叠阈值，不触发折叠
+    await dragHandle(-(AppWindowMetrics.navCollapseOvershoot - 20));
+    expect(find.byKey(const ValueKey('home-navigation')), findsOneWidget);
+    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navMinWidth);
+
+    // 5. 继续向左拉动超过折叠阈值，触发自动折叠
+    await dragHandle(-(AppWindowMetrics.navCollapseOvershoot + 8));
+    expect(find.byKey(const ValueKey('home-navigation')), findsNothing);
+    expect(tester.getTopLeft(content).dx, 0);
+
+    // 6. 重新展开并拉宽后，双击分隔条复位为默认宽度（最小宽度）
+    await tester.tap(findMaterialTooltip('展开导航'));
+    await tester.pump();
+    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth);
+
+    await dragHandle(60);
+    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth + 60);
+
+    final handleCenter = tester.getCenter(handle);
+    await tester.tapAt(handleCenter);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tapAt(handleCenter);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth);
     expect(tester.takeException(), isNull);
   });
 }

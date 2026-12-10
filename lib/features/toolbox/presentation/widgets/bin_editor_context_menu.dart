@@ -2,9 +2,9 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../../../shared/design_system/theme/traework_theme.dart';
-import '../../domain/bin_fill_pattern.dart';
-import '../../domain/hex_text_parser.dart';
+import '../../../../shared/design_system/theme/app_design_tokens.dart';
+import 'package:clovecom_core/shared/binary/bin_fill_pattern.dart';
+import 'package:clovecom_core/shared/binary/hex_text_parser.dart';
 import 'hex_ascii_viewer.dart';
 
 /// 将字节列表格式化为空格分隔的大写十六进制文本（如 `0A FF 10`）。

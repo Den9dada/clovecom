@@ -1,12 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:clovecom/features/communication/domain/serial_port_model.dart';
-import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import 'package:clovecom/features/communication/application/communication_sessions.dart';
-import 'package:clovecom/features/communication/application/communication_transport.dart';
+import 'package:clovecom_core/features/communication/application/communication_transport.dart';
 import 'package:clovecom/features/communication/application/session_history_search.dart';
-import 'package:clovecom/features/communication/domain/interface_params.dart';
+import 'package:clovecom_core/features/communication/domain/interface_params.dart';
+import 'package:clovecom/shared/platform/core_listenable_bridge.dart';
 import 'package:clovecom/shared/design_system/desktop_theme.dart';
 import 'package:clovecom/shared/design_system/theme/app_theme_controller.dart';
 import 'package:clovecom/features/communication/presentation/serial_port_view.dart';
@@ -38,7 +39,7 @@ Future<void> _mount(WidgetTester tester, CommunicationRuntime runtime) async {
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(() => tester.runAsync(runtime.dispose));
   await tester.pumpWidget(
-    ChangeNotifierProvider<CommunicationRuntime>.value(
+    CoreChangeNotifierProvider<CommunicationRuntime>.value(
       value: runtime,
       child: const MaterialApp(home: Scaffold(body: SerialPortView())),
     ),
@@ -1724,7 +1725,7 @@ void main() {
           builder: (context, _) => MaterialApp(
             theme: buildDesktopTheme(wincTheme: themeController.activeTheme),
             themeAnimationDuration: Duration.zero,
-            home: ChangeNotifierProvider<CommunicationRuntime>.value(
+            home: CoreChangeNotifierProvider<CommunicationRuntime>.value(
               value: runtime,
               child: Scaffold(
                 body: Column(

@@ -1,11 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:clovecom_core/features/communication/application/communication_configuration_store.dart';
+import 'package:clovecom_core/shared/platform/configuration_file.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../protocol_editor/protocol_editor.dart';
 import 'communication_sessions.dart'
     show CommunicationNoticeKind, QuickCommandKind, SessionSendChecksum;
-import 'quick_commands_store.dart';
 import 'session_send_codec.dart';
 
 /// 快捷指令排序方式。
@@ -156,7 +158,7 @@ class QuickCommandCatalog extends ChangeNotifier {
     ready = _restore();
   }
 
-  final QuickCommandsStore? store;
+  final CommunicationConfigurationStore? store;
   void Function(String message, {required CommunicationNoticeKind kind})?
   _onNotice;
 
@@ -240,14 +242,13 @@ class QuickCommandCatalog extends ChangeNotifier {
     final s = store;
     if (s == null) return;
     try {
-      final stored = await s.load();
-      if (_disposed) return;
-      if (stored != null) {
-        _commands
-          ..clear()
-          ..addAll(stored);
-        notifyListeners();
-      }
+      final raw = await s.read();
+      if (_disposed || raw == null) return;
+      final stored = decodeQuickCommandsJson(raw);
+      _commands
+        ..clear()
+        ..addAll(stored);
+      notifyListeners();
     } catch (error) {
       if (!_disposed) {
         outputError = '快捷指令配置读取失败：$error';
@@ -354,7 +355,13 @@ class QuickCommandCatalog extends ChangeNotifier {
     final s = store;
     if (s == null) return Future<void>.value();
     final snapshot = List<SessionQuickCommand>.unmodifiable(_commands);
-    final write = _write.then((_) => s.save(snapshot));
+    final write = _write.then((_) async {
+      final existing = await s.read();
+      if (existing != null) {
+        decodeQuickCommandsJson(existing);
+      }
+      await s.write(encodeQuickCommandsJson(snapshot));
+    });
     _write = write.catchError((Object error) {
       if (_disposed) return;
       outputError = '快捷指令配置保存失败：$error';
@@ -370,4 +377,31 @@ class QuickCommandCatalog extends ChangeNotifier {
     unawaited(flush());
     super.dispose();
   }
+}
+
+/// 编码快捷指令列表为标准可导出的 JSON 文本。
+String encodeQuickCommandsJson(List<SessionQuickCommand> commands) {
+  return const JsonEncoder.withIndent('  ').convert({
+    'version': 1,
+    'commands': [for (final cmd in commands) cmd.toJson()],
+  });
+}
+
+/// 解析当前版本的快捷指令配置文件。
+List<SessionQuickCommand> decodeQuickCommandsJson(String raw) {
+  final root = readConfigurationObject(
+    jsonDecode(raw.replaceFirst(RegExp(r'^\uFEFF'), '')),
+    name: '快捷指令配置',
+    currentVersion: 1,
+  );
+  final rawList = root['commands'];
+  if (rawList is! List) {
+    throw const FormatException('快捷指令配置文件缺少 commands 列表');
+  }
+
+  return [
+    for (final item in rawList)
+      SessionQuickCommand.fromJson(item) ??
+          (throw const FormatException('包含无效的快捷指令')),
+  ];
 }

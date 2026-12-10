@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'communication_sessions.dart';
 import 'session_history.dart';
 import '../../protocol_editor/protocol_editor.dart';
-import '../../../shared/transport/recording.dart';
+import 'package:clovecom_core/shared/transport/recording.dart';
 
 /// 非破坏性视图层分包器：仅对当前窗口记录做显示投影，绝不修改底层 `RawPacket` 原始事实。
 List<SessionRecord> projectSessionRecords(

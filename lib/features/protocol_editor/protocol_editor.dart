@@ -17,5 +17,5 @@ export '../lua/lua.dart'
         newInteractionSource,
         rawBinaryProtocolName,
         rawBinaryReceiveProtocolName;
-export 'application/protocol_library.dart';
-export 'domain/protocol.dart';
+export 'package:clovecom_core/features/protocol_editor/application/protocol_library.dart';
+export 'package:clovecom_core/features/protocol_editor/domain/protocol.dart';

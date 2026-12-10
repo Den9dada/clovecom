@@ -6,7 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import '../../application/communication_sessions.dart';
 import 'ghostty_mouse_mapper.dart';
 import '../../application/terminal/terminal_engine.dart';

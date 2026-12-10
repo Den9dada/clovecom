@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$ReleaseDirectory,
-    [Parameter(Mandatory = $true)][string]$DestinationDirectory
+    [Parameter(Mandatory = $true)][string]$DestinationDirectory,
+    [string]$CliBundleDirectory
 )
 $ErrorActionPreference = 'Stop'
 [void][IO.Directory]::CreateDirectory($DestinationDirectory)
@@ -20,4 +21,21 @@ $payloadLua = Join-Path $DestinationDirectory 'lua'
 [void][IO.Directory]::CreateDirectory($payloadLua)
 foreach ($resource in @('clovecom_lua_runner.exe', 'host_sdk.lua', 'README', 'LICENSE')) {
     Copy-Item -LiteralPath (Join-Path $ReleaseDirectory "lua\$resource") -Destination $payloadLua
+}
+# 无头 CLI 采用 bin/clovecom.exe 目录隔离布局，随附 lib/ 原生共享资产（如 clovecom_serial_loop.dll）。
+$cliSourceRoot = if ($CliBundleDirectory) { $CliBundleDirectory } else { $ReleaseDirectory }
+$cliExe = Join-Path $cliSourceRoot 'bin\clovecom.exe'
+if (Test-Path -LiteralPath $cliExe) {
+    $payloadBin = Join-Path $DestinationDirectory 'bin'
+    [void][IO.Directory]::CreateDirectory($payloadBin)
+    Copy-Item -LiteralPath $cliExe -Destination (Join-Path $payloadBin 'clovecom.exe')
+    $cliLibDir = Join-Path $cliSourceRoot 'lib'
+    if (Test-Path -LiteralPath $cliLibDir) {
+        $payloadLib = Join-Path $DestinationDirectory 'lib'
+        [void][IO.Directory]::CreateDirectory($payloadLib)
+        Get-ChildItem -LiteralPath $cliLibDir -Filter '*.dll' -File |
+            Copy-Item -Destination $payloadLib
+    }
+} elseif ($CliBundleDirectory) {
+    throw "CLI 构建产物缺失：$cliExe"
 }

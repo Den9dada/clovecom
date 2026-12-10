@@ -1,9 +1,9 @@
-import 'package:clovecom/features/communication/application/communication_transport.dart';
+import 'package:clovecom_core/features/communication/application/communication_transport.dart';
 
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/communication_transports.dart'

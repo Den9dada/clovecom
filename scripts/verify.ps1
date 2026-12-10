@@ -1,0 +1,40 @@
+﻿<#
+.SYNOPSIS
+  CloveCOM 全工作区统一验收脚本（静态分析 + Flutter 测试 + core/cli 纯 Dart 测试）。
+#>
+[CmdletBinding()]
+param(
+  [switch]$SkipAnalyze,
+  [switch]$SkipFlutterTest
+)
+
+$ErrorActionPreference = 'Stop'
+$repoRoot = Split-Path -Parent $PSScriptRoot
+Push-Location $repoRoot
+try {
+  if (-not $SkipAnalyze) {
+    Write-Host '==> [1/4] dart analyze (lib, packages, test, tool)' -ForegroundColor Cyan
+    flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
+    if ($LASTEXITCODE -ne 0) { throw 'Flutter 静态分析失败' }
+    dart analyze packages/clovecom_core packages/clovecom_cli --no-fatal-infos --no-fatal-warnings
+    if ($LASTEXITCODE -ne 0) { throw 'Workspace 子包静态分析失败' }
+  }
+
+  if (-not $SkipFlutterTest) {
+    Write-Host '==> [2/4] flutter test (root)' -ForegroundColor Cyan
+    flutter test
+    if ($LASTEXITCODE -ne 0) { throw 'Flutter 测试失败' }
+  }
+
+  Write-Host '==> [3/4] dart test (packages/clovecom_core)' -ForegroundColor Cyan
+  dart test packages/clovecom_core/test
+  if ($LASTEXITCODE -ne 0) { throw 'clovecom_core 测试失败' }
+
+  Write-Host '==> [4/4] dart test (packages/clovecom_cli)' -ForegroundColor Cyan
+  dart test packages/clovecom_cli/test
+  if ($LASTEXITCODE -ne 0) { throw 'clovecom_cli 测试失败' }
+
+  Write-Host '==> 全工作区验收通过' -ForegroundColor Green
+} finally {
+  Pop-Location
+}

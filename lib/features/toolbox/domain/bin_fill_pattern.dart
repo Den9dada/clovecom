@@ -1,1 +1,0 @@
-export '../../../shared/binary/bin_fill_pattern.dart';

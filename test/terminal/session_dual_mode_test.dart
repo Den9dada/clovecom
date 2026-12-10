@@ -1,4 +1,4 @@
-import 'package:clovecom/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
 import 'package:clovecom/features/communication/application/communication_sessions.dart';
 import 'package:clovecom/features/communication/presentation/session/session_mode_switcher.dart';
 import 'package:flutter_test/flutter_test.dart';

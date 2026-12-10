@@ -10,7 +10,6 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_design_tokens.dart';
-import '../theme/traework_theme.dart';
 
 /// 顶部二级导航项定义。
 class DsSubTabItem {

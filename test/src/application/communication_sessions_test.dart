@@ -3,14 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:clovecom/features/communication/domain/serial_port_model.dart';
-import 'package:clovecom/features/communication/application/communication_configuration_store.dart';
-import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom_core/features/communication/application/communication_configuration_store.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import 'package:clovecom/features/communication/application/communication_sessions.dart';
-import 'package:clovecom/features/communication/application/communication_transport.dart';
+import 'package:clovecom_core/features/communication/application/communication_transport.dart';
 import 'package:clovecom/features/communication/application/session_history.dart';
 import 'package:clovecom/features/communication/application/session_layout.dart';
-import 'package:clovecom/shared/transport/recording.dart';
+import 'package:clovecom_core/shared/transport/recording.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'communication_runtime_test.dart' show eventually;

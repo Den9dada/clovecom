@@ -10,7 +10,6 @@ add_executable(${BINARY_NAME} WIN32
   "app_update.cpp"
   "flutter_window.cpp"
   "serial_ports.cpp"
-  "native_serial_loop.cpp"
   "main.cpp"
   "utils.cpp"
   "win32_window.cpp"

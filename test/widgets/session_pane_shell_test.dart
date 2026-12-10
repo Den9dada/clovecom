@@ -1,7 +1,7 @@
-import 'package:clovecom/features/communication/domain/serial_port_model.dart';
-import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import 'package:clovecom/features/communication/application/communication_sessions.dart';
-import 'package:clovecom/features/communication/application/communication_transport.dart';
+import 'package:clovecom_core/features/communication/application/communication_transport.dart';
 import 'package:clovecom/features/communication/presentation/session/session_context_menu.dart';
 import 'package:clovecom/features/communication/presentation/session/session_pane_shell.dart';
 import 'package:clovecom/features/communication/presentation/session/session_search_bar.dart';

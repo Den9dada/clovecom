@@ -1,14 +1,14 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import 'package:clovecom/features/communication/application/communication_sessions.dart';
-import 'package:clovecom/features/communication/application/communication_transport.dart';
+import 'package:clovecom_core/features/communication/application/communication_transport.dart';
 import 'package:clovecom/features/communication/application/debug_session_controller.dart';
-import 'package:clovecom/features/communication/application/network/interface_scan.dart';
+import 'package:clovecom_core/features/communication/application/network/interface_scan.dart';
 import 'package:clovecom/features/communication/application/session_send_controller.dart';
-import 'package:clovecom/features/communication/domain/interface_params.dart';
-import 'package:clovecom/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom_core/features/communication/domain/interface_params.dart';
+import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeTransport implements CommunicationTransport {

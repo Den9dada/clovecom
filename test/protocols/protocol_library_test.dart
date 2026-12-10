@@ -2,14 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:clovecom/features/protocol_editor/application/drafts.dart';
+import 'package:clovecom_core/features/protocol_editor/application/drafts.dart';
 import 'package:clovecom/features/lua/lua.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
-import 'package:clovecom/features/protocol_editor/application/lua_runtime.dart';
-import 'package:clovecom/features/protocol_editor/application/raw_binary_lua_source.dart';
-import 'package:clovecom/features/protocol_editor/application/raw_binary_receive_lua_source.dart';
-import 'package:clovecom/features/protocol_editor/application/ymodem_lua_source.dart';
-import 'package:clovecom/features/protocol_editor/application/ymodem_receive_lua_source.dart';
+import 'package:clovecom_core/features/lua/lua.dart';
 
 class CountingRuntime extends LuaRuntime {
   int validateCalls = 0;
@@ -41,11 +37,7 @@ void main() {
         rawBinaryReceiveLuaSource,
       ]),
     );
-    final workspace = LuaWorkspaceService(
-      scriptStore: app.scriptStore,
-      runtime: app.runtime,
-      activeInteractionLeaseHolders: app.activeLeaseHolders,
-    )..syncFromStore();
+    final workspace = app.createLuaWorkspace();
     for (final item in app.savedInteractions.toList()) {
       await workspace.deleteInteraction(item.id);
     }
@@ -136,11 +128,7 @@ void main() {
     final runtime2 = CountingRuntime();
     final app2 = ProtocolLibrary(runtime: runtime2);
     await app2.initialize(file: file);
-    final workspace2 = LuaWorkspaceService(
-      scriptStore: app2.scriptStore,
-      runtime: runtime2,
-      activeInteractionLeaseHolders: app2.activeLeaseHolders,
-    )..syncFromStore();
+    final workspace2 = app2.createLuaWorkspace();
     expect(app2.isInteractionValidated(id), isTrue);
     expect(workspace2.interaction(id).runnable, isTrue);
     final lease3 = await app2.acquireInteractionLease(
@@ -169,11 +157,7 @@ void main() {
     final runtime = CountingRuntime();
     final app = ProtocolLibrary(runtime: runtime);
     await app.initialize();
-    final workspace = LuaWorkspaceService(
-      scriptStore: app.scriptStore,
-      runtime: runtime,
-      activeInteractionLeaseHolders: app.activeLeaseHolders,
-    )..syncFromStore();
+    final workspace = app.createLuaWorkspace();
     final id = app.savedInteractions.first.id;
     final deletedEvents = <ProtocolDeletedEvent>[];
     final sub = app.onProtocolDeleted.listen(deletedEvents.add);

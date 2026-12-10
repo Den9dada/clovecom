@@ -721,3 +721,90 @@ extension AppDesignTokensContext on BuildContext {
       Theme.of(this).extension<AppDesignTokens>() ??
       AppDesignTokens.fallbackLight;
 }
+
+/// 间距刻度常量（统一归入设计令牌模块）。
+abstract final class TraeWorkSpacers {
+  static const double s2 = 2;
+  static const double s4 = 4;
+  static const double s6 = 6;
+  static const double s8 = 8;
+  static const double s10 = 10;
+  static const double s12 = 12;
+  static const double s16 = 16;
+  static const double s20 = 20;
+  static const double s24 = 24;
+  static const double s32 = 32;
+}
+
+/// 圆角刻度常量（统一归入设计令牌模块）。
+abstract final class TraeWorkRadius {
+  static const double r2 = 2;
+  static const double r4 = 4;
+  static const double r6 = 6;
+  static const double r8 = 8;
+  static const double r12 = 12;
+  static const double r16 = 16;
+  static const double r24 = 24;
+  static const double r32 = 32;
+  static const double full = 999;
+}
+
+/// 字号设计令牌（px 值）。
+abstract final class TraeWorkFontSizes {
+  static const double dataAnnotation = 9;
+  static const double badgeCompact = 9.5;
+  static const double bodyXs = 10;
+  static const double sectionLabel = 10.5;
+  static const double bodySm = 11;
+  static const double monoCompact = 11.5;
+  static const double bodyMd = 12;
+  static const double helpBody = 12.5;
+  static const double bodyCompact = 13;
+  static const double bodyBase = 14;
+  static const double bodyLg = 18;
+  static const double heading3xs = 11;
+  static const double heading2xs = 12;
+  static const double headingXs = 13;
+  static const double headingCompact = 15;
+  static const double headingSm = 16;
+  static const double headingMd = 20;
+  static const double headingLg = 22;
+  static const double headingXl = 24;
+}
+
+const _kDefaultFontFamily = 'MiSans';
+const _kMonoFontFamily = 'Consolas';
+const _kFontFallback = ['Microsoft YaHei', 'Segoe UI'];
+
+/// 等宽字体 TextStyle（坐标、十六进制等）。
+TextStyle traeworkMono({
+  double size = TraeWorkFontSizes.bodyMd,
+  Color? color,
+  FontWeight weight = FontWeight.w400,
+}) => TextStyle(
+  fontFamily: _kMonoFontFamily,
+  fontSize: size,
+  color: color,
+  fontWeight: weight,
+  fontFamilyFallback: const [
+    'Menlo',
+    'Consolas',
+    'Courier New',
+    'Microsoft YaHei',
+  ],
+);
+
+/// 常规界面文字 TextStyle。
+TextStyle traeworkText({
+  double size = TraeWorkFontSizes.bodyMd,
+  Color? color,
+  FontWeight weight = FontWeight.w400,
+  double letterSpacing = 0,
+}) => TextStyle(
+  fontFamily: _kDefaultFontFamily,
+  fontSize: size,
+  color: color,
+  fontWeight: weight,
+  letterSpacing: letterSpacing,
+  fontFamilyFallback: _kFontFallback,
+);

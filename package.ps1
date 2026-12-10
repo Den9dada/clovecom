@@ -47,7 +47,8 @@ function Build-WindowsRelease([string]$Mode) {
         Write-Host '联网验证并获取锁定依赖……'
         Invoke-Checked 'flutter' @('pub', 'get', '--enforce-lockfile')
     }
-    # 依赖已验证，构建阶段不再重复运行 pub get。
+    # 依赖已验证，构建阶段不再重复运行 pub get；
+    # Release CMake install 会同步构建并安装 bin\clovecom.exe 与 lib\clovecom_serial_loop.dll。
     Invoke-Checked 'flutter' @('build', 'windows', '--release', '--no-pub')
 }
 
@@ -197,12 +198,20 @@ try {
     & (Join-Path $projectRoot 'scripts\packaging\assert-exe-icon.ps1') `
         -ExePath (Join-Path $release 'clovecom.exe') `
         -IconPath (Join-Path $projectRoot 'windows\runner\resources\app_icon.ico')
+    $cliExePath = Join-Path $release 'bin\clovecom.exe'
+    if (-not (Test-Path -LiteralPath $cliExePath)) { throw "CLI Release 产物缺失：$cliExePath" }
+    $cliBytes = [IO.File]::ReadAllBytes($cliExePath)
+    $cliPeOffset = [BitConverter]::ToInt32($cliBytes, 0x3c)
+    if ([BitConverter]::ToUInt16($cliBytes, $cliPeOffset + 4) -ne 0x8664) { throw 'CLI 产物必须为 Windows x64。' }
+    if ([BitConverter]::ToUInt16($cliBytes, $cliPeOffset + 24 + 68) -ne 3) { throw 'CLI 产物必须为 Windows CUI 控制台子系统。' }
     $payload = Join-Path $work 'payload'
     $artifacts = Join-Path $work 'artifacts'
     [void][IO.Directory]::CreateDirectory($payload)
     [void][IO.Directory]::CreateDirectory($artifacts)
-    & (Join-Path $projectRoot 'scripts\packaging\copy-clean-payload.ps1') -ReleaseDirectory $release -DestinationDirectory $payload
-    foreach ($required in @('clovecom.exe', 'flutter_windows.dll', 'data\app.so', 'data\icudtl.dat', 'data\flutter_assets')) {
+    & (Join-Path $projectRoot 'scripts\packaging\copy-clean-payload.ps1') `
+        -ReleaseDirectory $release `
+        -DestinationDirectory $payload
+    foreach ($required in @('clovecom.exe', 'flutter_windows.dll', 'data\app.so', 'data\icudtl.dat', 'data\flutter_assets', 'bin\clovecom.exe', 'lib\clovecom_serial_loop.dll')) {
         if (-not (Test-Path -LiteralPath (Join-Path $payload $required))) { throw "分发资源复制不完整：$required" }
     }
     Get-ChildItem -LiteralPath $crt -Filter '*.dll' | Copy-Item -Destination $payload

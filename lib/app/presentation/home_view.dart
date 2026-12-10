@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../shared/design_system/desktop_theme.dart';
-import '../../shared/design_system/theme/traework_theme.dart';
+import '../../shared/design_system/theme/app_design_tokens.dart';
 import '../../shared/design_system/widgets/ds_widgets.dart';
 import '../../shared/workbench/status_bar_service.dart';
 import '../application/app_update.dart';
@@ -30,6 +30,8 @@ class HomeView extends StatefulWidget {
 class _HomeViewState extends State<HomeView> {
   PageModuleId _activeModule = PageModuleId.communication;
   bool _navigationExpanded = true;
+  double _navigationWidth = AppWindowMetrics.navWidth;
+  double? _navigationDragWidth;
   static const _modules = AppModuleRegistry.modules;
 
   @override
@@ -62,6 +64,40 @@ class _HomeViewState extends State<HomeView> {
     if (_activeModule != id) setState(() => _activeModule = id);
   }
 
+  void _resizeNavigation(double delta) {
+    final nextRaw = ((_navigationDragWidth ?? _navigationWidth) + delta).clamp(
+      double.negativeInfinity,
+      AppWindowMetrics.navMaxWidth,
+    );
+    if (nextRaw <=
+        AppWindowMetrics.navMinWidth - AppWindowMetrics.navCollapseOvershoot) {
+      setState(() {
+        _navigationExpanded = false;
+        _navigationDragWidth = null;
+      });
+      return;
+    }
+    _navigationDragWidth = nextRaw;
+    final clamped = nextRaw.clamp(
+      AppWindowMetrics.navMinWidth,
+      AppWindowMetrics.navMaxWidth,
+    );
+    if (clamped != _navigationWidth) {
+      setState(() => _navigationWidth = clamped);
+    }
+  }
+
+  void _endNavigationResize() {
+    _navigationDragWidth = null;
+  }
+
+  void _resetNavigationWidth() {
+    setState(() {
+      _navigationDragWidth = null;
+      _navigationWidth = AppWindowMetrics.navWidth;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -79,8 +115,13 @@ class _HomeViewState extends State<HomeView> {
               children: [
                 if (_navigationExpanded)
                   _ModuleNavigation(
+                    key: const ValueKey('home-navigation'),
+                    width: _navigationWidth,
                     activeModule: _activeModule,
                     onSelected: _selectModule,
+                    onResize: _resizeNavigation,
+                    onResizeEnd: _endNavigationResize,
+                    onResetWidth: _resetNavigationWidth,
                   ),
                 Expanded(
                   key: const ValueKey('home-content'),
@@ -113,12 +154,21 @@ class _HomeViewState extends State<HomeView> {
 
 class _ModuleNavigation extends StatelessWidget {
   const _ModuleNavigation({
+    super.key,
+    required this.width,
     required this.activeModule,
     required this.onSelected,
+    required this.onResize,
+    required this.onResizeEnd,
+    required this.onResetWidth,
   });
 
+  final double width;
   final PageModuleId activeModule;
   final ValueChanged<PageModuleId> onSelected;
+  final ValueChanged<double> onResize;
+  final VoidCallback onResizeEnd;
+  final VoidCallback onResetWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -165,12 +215,16 @@ class _ModuleNavigation extends StatelessWidget {
                 color: selected ? tokens.accentPrimary : tokens.textSecondary,
               ),
               const SizedBox(width: 10),
-              Text(
-                module.title,
-                style: TextStyle(
-                  fontSize: TraeWorkFontSizes.bodyMd,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                  color: selected ? tokens.accentPrimary : tokens.textPrimary,
+              Expanded(
+                child: Text(
+                  module.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: TraeWorkFontSizes.bodyMd,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    color: selected ? tokens.accentPrimary : tokens.textPrimary,
+                  ),
                 ),
               ),
             ],
@@ -179,13 +233,42 @@ class _ModuleNavigation extends StatelessWidget {
       );
     }
 
-    return Container(
-      width: AppWindowMetrics.navWidth,
-      decoration: BoxDecoration(
-        color: tokens.bgSidebar,
-        border: Border(right: BorderSide(color: tokens.borderSubtle)),
+    return SizedBox(
+      width: width,
+      child: Stack(
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              color: tokens.bgSidebar,
+              border: Border(right: BorderSide(color: tokens.borderSubtle)),
+            ),
+            child: ListView(padding: EdgeInsets.zero, children: children),
+          ),
+          Positioned(
+            top: 0,
+            bottom: 0,
+            right: 0,
+            width: 6,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.resizeLeftRight,
+              child: Semantics(
+                container: true,
+                label: '调整导航栏宽度，双击复位',
+                onTap: onResetWidth,
+                child: GestureDetector(
+                  key: const ValueKey('navigation-resize'),
+                  behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
+                  onDoubleTap: onResetWidth,
+                  onHorizontalDragUpdate: (event) => onResize(event.delta.dx),
+                  onHorizontalDragEnd: (_) => onResizeEnd(),
+                  onHorizontalDragCancel: onResizeEnd,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
-      child: ListView(padding: EdgeInsets.zero, children: children),
     );
   }
 }

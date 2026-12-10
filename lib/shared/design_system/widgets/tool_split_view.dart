@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme/traework_theme.dart';
+import '../theme/app_design_tokens.dart';
 
 class ToolSplitView extends StatelessWidget {
   const ToolSplitView({

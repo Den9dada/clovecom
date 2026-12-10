@@ -2,8 +2,8 @@ import 'package:clovecom/shared/design_system/widgets/app_dropdown.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../shared/design_system/theme/traework_theme.dart';
-import '../../../../shared/checksum/crc_params.dart';
+import '../../../../shared/design_system/theme/app_design_tokens.dart';
+import 'package:clovecom_core/shared/checksum/crc_params.dart';
 import '../../../../shared/workbench/status_bar_service.dart';
 import '../toolbox_tool_registry.dart';
 import '../../application/crc_viewmodel.dart';

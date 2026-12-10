@@ -49,8 +49,7 @@ void main() {
     final runtime = LuaRuntime();
     final library = ProtocolLibrary(runtime: runtime, scriptStore: store);
     await tester.runAsync(() => library.initialize());
-    final workspace = LuaWorkspaceService(scriptStore: store, runtime: runtime);
-    workspace.syncFromStore();
+    final workspace = library.createLuaWorkspace();
     final draft = (await tester.runAsync(
       () async => workspace.createInteraction('控制脚本', InteractionPurpose.control),
     ))!;
@@ -67,7 +66,6 @@ void main() {
             DsToastHost(key: DsToastHostState.rootKey, child: child!),
         home: Scaffold(
           body: LuaPage(
-            protocolLibrary: library,
             workspaceService: workspace,
           ),
         ),
@@ -155,11 +153,7 @@ void main() {
       final runtime = LuaRuntime();
       final library = ProtocolLibrary(runtime: runtime, scriptStore: store);
       await tester.runAsync(() => library.initialize());
-      final workspace = LuaWorkspaceService(
-        scriptStore: store,
-        runtime: runtime,
-      );
-      workspace.syncFromStore();
+      final workspace = library.createLuaWorkspace();
       addTearDown(() {
         workspace.dispose();
         library.dispose();
@@ -172,7 +166,6 @@ void main() {
               DsToastHost(key: DsToastHostState.rootKey, child: child!),
           home: Scaffold(
             body: LuaPage(
-              protocolLibrary: library,
               workspaceService: workspace,
             ),
           ),

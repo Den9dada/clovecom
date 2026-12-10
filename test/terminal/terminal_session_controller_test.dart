@@ -1,14 +1,15 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:clovecom/features/communication/domain/serial_port_model.dart';
-import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import 'package:clovecom/features/communication/application/communication_sessions.dart';
-import 'package:clovecom/features/communication/application/communication_transport.dart';
+import 'package:clovecom_core/features/communication/application/communication_transport.dart';
 import 'package:clovecom/features/communication/application/terminal/ghostty_key_mapper.dart';
 import 'package:clovecom/features/communication/application/terminal/terminal_engine.dart';
 import 'package:clovecom/features/communication/presentation/terminal/terminal_session_controller.dart';
 import 'package:clovecom/shared/design_system/theme/terminal_color_schemes.dart';
+import 'package:clovecom/shared/design_system/theme/winc_themes.dart';
 import 'package:clovecom/features/communication/presentation/terminal/render_terminal.dart';
 import 'package:clovecom/features/communication/presentation/terminal/terminal_session_view.dart';
 import 'package:flutter/services.dart';
@@ -488,8 +489,8 @@ void main() {
       }) => fake = FakeTerminalEngine(cols: cols, rows: rows),
     );
 
-    final light = terminalColorSchemes.first;
-    final dark = terminalColorSchemes.last;
+    final light = defaultWincTheme(dark: false).toTerminalColorScheme();
+    final dark = defaultWincTheme(dark: true).toTerminalColorScheme();
     controller.syncColorScheme(light);
     controller.syncColorScheme(light);
     expect(fake.colorSyncCount, 1);

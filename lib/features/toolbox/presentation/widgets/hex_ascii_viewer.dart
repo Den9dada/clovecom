@@ -6,8 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../domain/hex_ascii_line_formatter.dart';
-import '../../domain/hex_lookup_tables.dart';
-import '../../../../shared/design_system/theme/traework_theme.dart';
+import 'package:clovecom_core/shared/binary/hex_lookup_tables.dart';
+import '../../../../shared/design_system/theme/app_design_tokens.dart';
 
 /// 闭区间字节选区 `[start, end]`（`start <= end`）。
 typedef HexByteRange = ({int start, int end});

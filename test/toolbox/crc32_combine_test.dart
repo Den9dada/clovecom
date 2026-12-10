@@ -1,10 +1,10 @@
 import 'dart:math';
 
-import 'package:clovecom/features/toolbox/domain/bin_link_segment.dart';
-import 'package:clovecom/shared/checksum/crc_params.dart';
-import 'package:clovecom/features/toolbox/domain/bin_link_service.dart';
-import 'package:clovecom/shared/checksum/crc32_combine.dart';
-import 'package:clovecom/shared/checksum/crc_calculator.dart';
+import 'package:clovecom_core/shared/binary/bin_link_segment.dart';
+import 'package:clovecom_core/shared/checksum/crc_params.dart';
+import 'package:clovecom_core/shared/binary/bin_link_service.dart';
+import 'package:clovecom_core/shared/checksum/crc32_combine.dart';
+import 'package:clovecom_core/shared/checksum/crc_calculator.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// C6 crc32_combine/填充闭式合成的 oracle 对拍：

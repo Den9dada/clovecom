@@ -15,8 +15,17 @@ abstract final class AppWindowMetrics {
   /// 启动时的默认窗口尺寸。
   static const Size preferredSize = Size(1440, 900);
 
-  /// 展开导航宽度。
-  static const double navWidth = 200;
+  /// 展开导航最小宽度。
+  static const double navMinWidth = 148;
+
+  /// 展开导航默认宽度（默认与最小宽度一致）。
+  static const double navWidth = navMinWidth;
+
+  /// 展开导航最大宽度。
+  static const double navMaxWidth = 360;
+
+  /// 达到最小宽度后继续向左拖动的折叠阈值（等于最小宽度，拉出窗口左边缘时折叠）。
+  static const double navCollapseOvershoot = navMinWidth;
 }
 
 /// 布局密度档位。

@@ -15,7 +15,8 @@ import 'package:cross_file/cross_file.dart';
 import 'package:provider/provider.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../application/drafts.dart';
+import '../../../shared/platform/core_listenable_bridge.dart';
+import 'package:clovecom_core/features/protocol_editor/application/drafts.dart';
 import '../protocol_editor.dart';
 import '../../../shared/workbench/status_bar_service.dart';
 import '../../../shared/workbench/page_module_id.dart';
@@ -176,7 +177,7 @@ class _ProtocolEditorPageState extends State<ProtocolEditorPage> {
   Widget build(BuildContext context) {
     final library = _library;
     return ListenableBuilder(
-      listenable: Listenable.merge([library, _action]),
+      listenable: mergeListenables([library, _action]),
       builder: (context, _) {
         context.read<StatusBarService?>()?.update(
           PageModuleId.protocolEditor,

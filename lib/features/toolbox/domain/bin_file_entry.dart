@@ -1,5 +1,4 @@
 import 'bin_edit_operation.dart';
-import 'bin_editor_service.dart';
 
 /// 十六进制编辑文档（支持 HEX / BIN），统一维护内容、基址、编辑历史和保存基线。
 class BinFileEntry {
@@ -30,42 +29,44 @@ class BinFileEntry {
        _savedBytes = List.unmodifiable(bytes);
 
   void insert(int address, List<int> bytes) {
-    final updated = BinEditorService.insertBytes(_currentBytes, address, bytes);
+    final normalized = _normalizeBytes(bytes);
+    final updated = _spliceBytes(_currentBytes, address, 0, normalized);
     _commit(
       updated,
       BinEditOperation(
         type: BinEditOperationType.insert,
         address: address,
-        length: bytes.length,
-        deltaBytes: List.unmodifiable(bytes),
+        length: normalized.length,
+        deltaBytes: normalized,
       ),
     );
   }
 
   void replace(int address, List<int> bytes) {
-    final updated = BinEditorService.replaceBytes(
+    final normalized = _normalizeBytes(bytes);
+    final updated = _spliceBytes(
       _currentBytes,
       address,
-      bytes,
+      normalized.length,
+      normalized,
     );
-    final previous = _currentBytes.sublist(address, address + bytes.length);
+    final previous = _currentBytes.sublist(address, address + normalized.length);
     _commit(
       updated,
       BinEditOperation(
         type: BinEditOperationType.replace,
         address: address,
-        length: bytes.length,
+        length: normalized.length,
         deltaBytes: List.unmodifiable(previous),
       ),
     );
   }
 
   void delete(int address, int length) {
-    final updated = BinEditorService.deleteBytes(
-      _currentBytes,
-      address,
-      length,
-    );
+    if (length <= 0) {
+      throw RangeError.value(length, 'length', '删除长度必须大于 0');
+    }
+    final updated = _spliceBytes(_currentBytes, address, length, const []);
     final previous = _currentBytes.sublist(address, address + length);
     _commit(
       updated,
@@ -80,29 +81,20 @@ class BinFileEntry {
 
   /// 原子替换 `[address, address + deleteLength)` 为 `insertBytes`，记为单条可撤销记录。
   void splice(int address, int deleteLength, List<int> insertBytes) {
-    if (address < 0 || address > _currentBytes.length) {
-      throw RangeError.range(address, 0, _currentBytes.length, 'address');
-    }
-    if (deleteLength < 0 || address + deleteLength > _currentBytes.length) {
-      throw RangeError.range(
-        deleteLength,
-        0,
-        _currentBytes.length - address,
-        'deleteLength',
-      );
-    }
+    final normalized = _normalizeBytes(insertBytes);
+    final updated = _spliceBytes(
+      _currentBytes,
+      address,
+      deleteLength,
+      normalized,
+    );
     final previous = _currentBytes.sublist(address, address + deleteLength);
-    final updated = <int>[
-      ..._currentBytes.sublist(0, address),
-      for (final b in insertBytes) b & 0xFF,
-      ..._currentBytes.sublist(address + deleteLength),
-    ];
     _commit(
       updated,
       BinEditOperation(
         type: BinEditOperationType.splice,
         address: address,
-        length: insertBytes.length,
+        length: normalized.length,
         deltaBytes: List.unmodifiable(previous),
       ),
     );
@@ -112,26 +104,30 @@ class BinFileEntry {
     if (_history.isEmpty) return;
     final operation = _history.last;
     final updated = switch (operation.type) {
-      BinEditOperationType.insert => BinEditorService.deleteBytes(
+      BinEditOperationType.insert => _spliceBytes(
         _currentBytes,
         operation.address,
         operation.length,
+        const [],
       ),
-      BinEditOperationType.replace => BinEditorService.replaceBytes(
+      BinEditOperationType.replace => _spliceBytes(
         _currentBytes,
         operation.address,
+        operation.deltaBytes.length,
         operation.deltaBytes,
       ),
-      BinEditOperationType.delete => BinEditorService.insertBytes(
+      BinEditOperationType.delete => _spliceBytes(
         _currentBytes,
         operation.address,
+        0,
         operation.deltaBytes,
       ),
-      BinEditOperationType.splice => <int>[
-        ..._currentBytes.sublist(0, operation.address),
-        ...operation.deltaBytes,
-        ..._currentBytes.sublist(operation.address + operation.length),
-      ],
+      BinEditOperationType.splice => _spliceBytes(
+        _currentBytes,
+        operation.address,
+        operation.length,
+        operation.deltaBytes,
+      ),
     };
     _history.removeLast();
     _currentBytes = List.unmodifiable(updated);
@@ -151,6 +147,33 @@ class BinFileEntry {
     _history.add(operation);
     _revision++;
     _dirty = !_sameBytes(_currentBytes, _savedBytes);
+  }
+
+  static List<int> _normalizeBytes(List<int> bytes) =>
+      List<int>.unmodifiable(<int>[for (final b in bytes) b & 0xFF]);
+
+  static List<int> _spliceBytes(
+    List<int> source,
+    int address,
+    int deleteLength,
+    List<int> insertBytes,
+  ) {
+    if (address < 0 || address > source.length) {
+      throw RangeError.range(address, 0, source.length, 'address');
+    }
+    if (deleteLength < 0 || address + deleteLength > source.length) {
+      throw RangeError.range(
+        deleteLength,
+        0,
+        source.length - address,
+        'deleteLength',
+      );
+    }
+    return <int>[
+      ...source.sublist(0, address),
+      ...insertBytes,
+      ...source.sublist(address + deleteLength),
+    ];
   }
 
   static bool _sameBytes(List<int> a, List<int> b) {

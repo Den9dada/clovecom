@@ -5,8 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../shared/design_system/desktop_theme.dart';
-import '../../../shared/design_system/theme/traework_theme.dart';
+import '../../../shared/design_system/theme/app_design_tokens.dart';
+import '../../../shared/design_system/widgets/app_dropdown.dart';
 import '../../../shared/design_system/widgets/ds_toast.dart';
+import '../../../shared/design_system/widgets/ds_widgets.dart';
 import '../../../shared/platform/file_dialogs.dart';
 import '../../protocol_editor/protocol_editor.dart';
 import '../application/communication_sessions.dart';
@@ -36,6 +38,10 @@ class QuickCommandEditor extends StatefulWidget {
 
 class _QuickCommandEditorState extends State<QuickCommandEditor> {
   static const _fieldHeight = 26.0;
+  static const _selectHeight = 24.0;
+  static const _compactFieldHeight = 24.0;
+  static const _actionButtonWidth = 48.0;
+  static const _actionButtonHeight = 36.0;
   static const _fontSize = TraeWorkFontSizes.monoCompact;
 
   late final TextEditingController _nameCtrl;
@@ -225,57 +231,23 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
     ),
   );
 
-  Widget _buildTypeChip(QuickCommandKind kind, String label) {
-    final colors = Theme.of(context).colorScheme;
-    final selected = _kind == kind;
-    return InkWell(
-      borderRadius: BorderRadius.circular(4),
-      onTap: () => setState(() {
-        _kind = kind;
-        if (_kind == QuickCommandKind.file && _protocolId == null) {
-          _protocolId = _library?.resolveInteractionId(
-            purposes: const {InteractionPurpose.fileSend},
-            fallbackName: rawBinaryProtocolName,
-          );
-        }
-      }),
-      child: Container(
-        height: 22,
-        padding: const EdgeInsets.symmetric(horizontal: 6),
-        decoration: BoxDecoration(
-          color: selected
-              ? colors.secondaryContainer
-              : colors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(
-            color: selected
-                ? colors.primary.withValues(alpha: 0.6)
-                : colors.outlineVariant.withValues(alpha: 0.6),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              selected ? Icons.radio_button_checked : Icons.radio_button_off,
-              size: 12,
-              color: selected ? colors.primary : colors.onSurfaceVariant,
-            ),
-            const SizedBox(width: 3),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: _fontSize,
-                color: selected
-                    ? colors.onSecondaryContainer
-                    : colors.onSurfaceVariant,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+  static String _kindLabel(QuickCommandKind kind) => switch (kind) {
+    QuickCommandKind.text => '文本(T)',
+    QuickCommandKind.hex => 'HEX(H)',
+    QuickCommandKind.file => '文件(F)',
+  };
+
+  void _selectKind(QuickCommandKind kind) {
+    if (_kind == kind) return;
+    setState(() {
+      _kind = kind;
+      if (_kind == QuickCommandKind.file && _protocolId == null) {
+        _protocolId = _library?.resolveInteractionId(
+          purposes: const {InteractionPurpose.fileSend},
+          fallbackName: rawBinaryProtocolName,
+        );
+      }
+    });
   }
 
   @override
@@ -309,38 +281,49 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // 标题 + 类型切换
+          // 标题 + 类型下拉选择
           SizedBox(
-            height: 22,
+            height: _selectHeight,
             child: Row(
               children: [
                 Text(
                   isEdit ? '编辑 · ${widget.sequenceHint}' : '添加数据项',
                   style: labelStyle.copyWith(fontWeight: FontWeight.w600),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 4),
                 Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _buildTypeChip(QuickCommandKind.text, 'T 文本'),
-                        const SizedBox(width: 3),
-                        _buildTypeChip(QuickCommandKind.hex, 'H HEX'),
-                        const SizedBox(width: 3),
-                        _buildTypeChip(QuickCommandKind.file, 'F 文件'),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: DsSelect<QuickCommandKind>(
+                      key: const ValueKey('quick-command-kind-select'),
+                      value: _kind,
+                      height: _selectHeight,
+                      fontSize: _fontSize,
+                      items: [
+                        for (final kind in QuickCommandKind.values)
+                          DropdownMenuItem(
+                            value: kind,
+                            child: Text(_kindLabel(kind)),
+                          ),
                       ],
+                      onChanged: (value) {
+                        if (value != null) _selectKind(value);
+                      },
                     ),
                   ),
                 ),
+                const SizedBox(width: 4),
                 InkWell(
+                  key: const ValueKey('quick-command-close'),
                   onTap: widget.onCancel,
                   borderRadius: BorderRadius.circular(3),
-                  child: Icon(
-                    Icons.close,
-                    size: 14,
-                    color: colors.onSurfaceVariant,
+                  child: Padding(
+                    padding: const EdgeInsets.all(2),
+                    child: Icon(
+                      Icons.close,
+                      size: 14,
+                      color: colors.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ],
@@ -412,47 +395,82 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
                         ],
                       ),
                       const SizedBox(height: 6),
-                      Container(
-                        height: _fieldHeight,
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: borderColor),
-                        ),
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton<String>(
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final selectedProto = protocols
+                              .where((p) => p.id == selectedProtocolId)
+                              .firstOrNull;
+                          return AppPopupMenuButton<String>(
                             key: const ValueKey(
                               'quick-command-protocol-dropdown',
                             ),
-                            value: selectedProtocolId,
-                            hint: Text(
-                              protocols.isEmpty
-                                  ? '协议库中暂无可用文件发送协议'
-                                  : '原协议已删除，请重新选择',
-                              overflow: TextOverflow.ellipsis,
-                              style: labelStyle.copyWith(color: colors.error),
-                            ),
-                            isExpanded: true,
-                            isDense: true,
-                            dropdownColor: context.tokens.bgElevated,
-                            borderRadius: AppRadius.lgBorder,
-                            style: labelStyle,
-                            items: [
+                            enabled: protocols.isNotEmpty,
+                            initialValue: selectedProtocolId,
+                            menuWidth: constraints.hasBoundedWidth
+                                ? constraints.maxWidth
+                                : null,
+                            onSelected: (v) => setState(() => _protocolId = v),
+                            itemBuilder: (_) => [
                               for (final proto in protocols)
-                                DropdownMenuItem(
+                                PopupMenuItem<String>(
                                   value: proto.id,
+                                  height: 30,
                                   child: Text(
                                     proto.name,
                                     overflow: TextOverflow.ellipsis,
+                                    style: labelStyle,
                                   ),
                                 ),
                             ],
-                            onChanged: (v) {
-                              if (v != null) setState(() => _protocolId = v);
-                            },
-                          ),
-                        ),
+                            anchorBuilder: (context, toggle, focusNode) =>
+                                SizedBox(
+                                  height: _fieldHeight,
+                                  child: InkWell(
+                                    focusNode: focusNode,
+                                    canRequestFocus: protocols.isNotEmpty,
+                                    borderRadius: BorderRadius.circular(4),
+                                    onTap: protocols.isNotEmpty ? toggle : null,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: colors.surfaceContainerLow,
+                                        borderRadius: BorderRadius.circular(4),
+                                        border: Border.all(color: borderColor),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              selectedProto?.name ??
+                                                  (protocols.isEmpty
+                                                      ? '协议库中暂无可用文件发送协议'
+                                                      : '原协议已删除，请重新选择'),
+                                              overflow: TextOverflow.ellipsis,
+                                              style: selectedProto != null
+                                                  ? labelStyle
+                                                  : labelStyle.copyWith(
+                                                      color: colors.error,
+                                                    ),
+                                            ),
+                                          ),
+                                          Icon(
+                                            Icons.arrow_drop_down,
+                                            size: 16,
+                                            color: protocols.isNotEmpty
+                                                ? colors.onSurfaceVariant
+                                                : Theme.of(
+                                                    context,
+                                                  ).disabledColor,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                          );
+                        },
                       ),
                     ],
                   )
@@ -499,7 +517,7 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
                       ),
                       const SizedBox(height: 6),
                       SizedBox(
-                        height: _fieldHeight,
+                        height: _selectHeight,
                         child: Row(
                           children: [
                             QuickCommandCheckbox(
@@ -519,41 +537,29 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
                             Text('LF', style: labelStyle),
                             const SizedBox(width: 10),
                             Expanded(
-                              child: Container(
-                                height: _fieldHeight,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
+                              child: DsSelect<SessionSendChecksum>(
+                                key: const ValueKey(
+                                  'quick-command-checksum-select',
                                 ),
-                                decoration: BoxDecoration(
-                                  color: colors.surfaceContainerLow,
-                                  borderRadius: BorderRadius.circular(4),
-                                  border: Border.all(color: borderColor),
-                                ),
-                                child: DropdownButtonHideUnderline(
-                                  child: DropdownButton<SessionSendChecksum>(
-                                    value: _checksum,
-                                    isExpanded: true,
-                                    isDense: true,
-                                    style: labelStyle,
-                                    iconSize: 15,
-                                    items: [
-                                      for (final c
-                                          in SessionSendChecksum.values)
-                                        DropdownMenuItem(
-                                          value: c,
-                                          child: Text(
-                                            c.label,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                    ],
-                                    onChanged: (v) {
-                                      if (v != null) {
-                                        setState(() => _checksum = v);
-                                      }
-                                    },
-                                  ),
-                                ),
+                                value: _checksum,
+                                expand: true,
+                                height: _selectHeight,
+                                fontSize: _fontSize,
+                                items: [
+                                  for (final c in SessionSendChecksum.values)
+                                    DropdownMenuItem(
+                                      value: c,
+                                      child: Text(
+                                        c.label,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                ],
+                                onChanged: (v) {
+                                  if (v != null) {
+                                    setState(() => _checksum = v);
+                                  }
+                                },
                               ),
                             ),
                           ],
@@ -564,104 +570,106 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
           ),
           const SizedBox(height: 6),
 
-          // 底行：延时 + 重复 + 取消/保存 同行对齐（统一 26px 高度与 11.5 字号）
-          SizedBox(
-            height: _fieldHeight,
-            child: Row(
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('延时', style: labelStyle),
-                        const SizedBox(width: 2),
-                        SizedBox(
-                          width: 40,
-                          height: _fieldHeight,
-                          child: TextField(
-                            key: const ValueKey('quick-command-delay-input'),
-                            controller: _delayCtrl,
-                            textAlign: TextAlign.center,
-                            textAlignVertical: TextAlignVertical.center,
-                            keyboardType: TextInputType.number,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly,
-                            ],
-                            style: monoStyle,
-                            decoration: _singleLineDecoration(
-                              colors: colors,
-                              borderColor: borderColor,
+          // 底行：左侧延时/重复纵向排列 + 右侧保存按键
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      height: _compactFieldHeight,
+                      child: Row(
+                        children: [
+                          Tooltip(
+                            message: '单位：ms',
+                            child: Text('延时', style: labelStyle),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: SizedBox(
+                              height: _compactFieldHeight,
+                              child: TextField(
+                                key: const ValueKey(
+                                  'quick-command-delay-input',
+                                ),
+                                controller: _delayCtrl,
+                                textAlign: TextAlign.center,
+                                textAlignVertical: TextAlignVertical.center,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.digitsOnly,
+                                ],
+                                style: monoStyle,
+                                decoration: _singleLineDecoration(
+                                  colors: colors,
+                                  borderColor: borderColor,
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 2),
-                        Text('ms', style: labelStyle),
-                        const SizedBox(width: 5),
-                        Text('重复', style: labelStyle),
-                        const SizedBox(width: 2),
-                        SizedBox(
-                          width: 28,
-                          height: _fieldHeight,
-                          child: TextField(
-                            key: const ValueKey('quick-command-repeat-input'),
-                            controller: _repeatCtrl,
-                            textAlign: TextAlign.center,
-                            textAlignVertical: TextAlignVertical.center,
-                            keyboardType: TextInputType.number,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly,
-                            ],
-                            style: monoStyle,
-                            decoration: _singleLineDecoration(
-                              colors: colors,
-                              borderColor: borderColor,
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    SizedBox(
+                      height: _compactFieldHeight,
+                      child: Row(
+                        children: [
+                          Text('重复', style: labelStyle),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: SizedBox(
+                              height: _compactFieldHeight,
+                              child: TextField(
+                                key: const ValueKey(
+                                  'quick-command-repeat-input',
+                                ),
+                                controller: _repeatCtrl,
+                                textAlign: TextAlign.center,
+                                textAlignVertical: TextAlignVertical.center,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.digitsOnly,
+                                ],
+                                style: monoStyle,
+                                decoration: _singleLineDecoration(
+                                  colors: colors,
+                                  borderColor: borderColor,
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: _actionButtonWidth,
+                height: _actionButtonHeight,
+                child: FilledButton(
+                  key: const ValueKey('quick-command-save'),
+                  style: FilledButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: AppRadius.mdBorder,
                     ),
                   ),
-                ),
-                const SizedBox(width: 4),
-                SizedBox(
-                  height: _fieldHeight,
-                  child: OutlinedButton(
-                    key: const ValueKey('quick-command-cancel'),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 7),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    onPressed: widget.onCancel,
-                    child: const Text(
-                      '取消',
-                      style: TextStyle(fontSize: _fontSize),
-                    ),
+                  onPressed: _submit,
+                  child: const Text(
+                    '保存',
+                    style: TextStyle(fontSize: _fontSize),
                   ),
                 ),
-                const SizedBox(width: 4),
-                SizedBox(
-                  height: _fieldHeight,
-                  child: FilledButton(
-                    key: const ValueKey('quick-command-save'),
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    onPressed: _submit,
-                    child: const Text(
-                      '保存',
-                      style: TextStyle(fontSize: _fontSize),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ],
       ),

@@ -3,11 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:clovecom/features/communication/application/communication_transport.dart';
+import 'package:clovecom_core/features/communication/application/communication_transport.dart';
 import 'package:clovecom/features/communication/application/session_history.dart';
-import 'package:clovecom/features/communication/domain/interface_params.dart';
-import 'package:clovecom/shared/transport/recording.dart';
-import 'package:clovecom/features/communication/application/network/windows_udp_transport.dart';
+import 'package:clovecom_core/features/communication/domain/interface_params.dart';
+import 'package:clovecom_core/shared/transport/recording.dart';
+import 'package:clovecom_core/features/communication/application/network/windows_udp_transport.dart';
 import 'package:clovecom/features/communication/application/communication_session_rows.dart';
 
 // 使用 dart compile exe 生成独立程序，避免 JIT 预热影响结果。

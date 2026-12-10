@@ -4,12 +4,12 @@ import 'dart:typed_data';
 
 import 'package:clovecom/features/lua/lua.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
-import 'package:clovecom/features/communication/application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import 'package:clovecom/features/communication/application/communication_sessions.dart';
-import 'package:clovecom/features/communication/application/communication_transport.dart';
+import 'package:clovecom_core/features/communication/application/communication_transport.dart';
 import 'package:clovecom/features/communication/application/session_history.dart';
-import 'package:clovecom/features/communication/domain/interface_params.dart';
-import 'package:clovecom/shared/transport/recording.dart';
+import 'package:clovecom_core/features/communication/domain/interface_params.dart';
+import 'package:clovecom_core/shared/transport/recording.dart';
 import 'package:clovecom/features/communication/application/communication_session_framing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -51,10 +51,7 @@ void main() {
     await runtime.openConnection('tcp-1');
     await runtime.openConnection('udp-1');
 
-    final workspace = LuaWorkspaceService(
-      scriptStore: library.scriptStore,
-      runtime: library.runtime,
-    )..syncFromStore();
+    final workspace = library.createLuaWorkspace();
     addTearDown(workspace.dispose);
 
     final draft = workspace.createInteraction(
@@ -200,10 +197,10 @@ return {run = run}
     await runtime.openConnection('rx-1');
 
     final sendProto = library.savedInteractions.firstWhere(
-      (p) => p.name == '原始二进制发送',
+      (p) => p.name == rawBinaryProtocolName,
     );
     final recvProto = library.savedInteractions.firstWhere(
-      (p) => p.name == '原始二进制接收',
+      (p) => p.name == rawBinaryReceiveProtocolName,
     );
 
     final payload = Uint8List.fromList(

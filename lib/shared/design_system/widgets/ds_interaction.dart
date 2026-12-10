@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_design_tokens.dart';
-import '../theme/traework_theme.dart';
 
 /// 同类动作共用状态优先级：禁用 > 按下 > 悬停；焦点与选中独立保留。
 enum DsInteractionVariant { ghost, secondary, brand, text, danger }

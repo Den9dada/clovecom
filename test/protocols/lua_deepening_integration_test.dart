@@ -2,14 +2,13 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:clovecom/features/communication/application/serial/serial_byte_transport.dart';
-import 'package:clovecom/features/communication/application/serial/serial_native_driver.dart';
-import 'package:clovecom/shared/transport/connection_definition.dart';
-import 'package:clovecom/features/protocol_editor/application/ymodem_lua_source.dart';
-import 'package:clovecom/features/protocol_editor/application/ymodem_receive_lua_source.dart';
+import 'package:clovecom_core/features/communication/application/serial/serial_byte_transport.dart';
+import 'package:clovecom_core/features/communication/application/serial/serial_native_driver.dart';
+import 'package:clovecom_core/shared/transport/connection_definition.dart';
+import 'package:clovecom_core/features/lua/lua.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
-import 'package:clovecom/shared/transport/connections.dart';
-import 'package:clovecom/shared/transport/recording.dart';
+import 'package:clovecom_core/shared/transport/connections.dart';
+import 'package:clovecom_core/shared/transport/recording.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 String _script(

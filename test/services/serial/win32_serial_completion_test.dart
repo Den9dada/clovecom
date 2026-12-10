@@ -1,4 +1,4 @@
-import 'package:clovecom/features/communication/application/serial/win32_serial_driver.dart';
+import 'package:clovecom_core/features/communication/application/serial/win32_serial_driver.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:win32/win32.dart';
 

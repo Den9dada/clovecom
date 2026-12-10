@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../domain/i2c_register_map.dart';
 import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/theme/traework_theme.dart';
+import '../../../../shared/design_system/theme/app_design_tokens.dart';
 import '../../../../shared/design_system/widgets/ds_widgets.dart';
 
 class I2cRegisterList extends StatefulWidget {

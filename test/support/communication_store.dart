@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:clovecom/features/communication/application/communication_configuration_store.dart';
-import 'package:clovecom/features/communication/application/communication_transport.dart';
-import 'package:clovecom/shared/transport/connections.dart';
+import 'package:clovecom_core/features/communication/application/communication_configuration_store.dart';
+import 'package:clovecom_core/features/communication/application/communication_transport.dart';
+import 'package:clovecom_core/shared/transport/connections.dart';
 
 ConnectionDefinition serialDefinition(String id, {String port = 'COM7'}) =>
     ConnectionDefinition.serial(

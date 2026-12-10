@@ -5,13 +5,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/theme/traework_theme.dart';
+import '../../../../shared/design_system/theme/app_design_tokens.dart';
 import '../../../../shared/design_system/widgets/app_dropdown.dart';
 import '../../../../shared/design_system/widgets/ds_components.dart';
 import '../../../../shared/design_system/widgets/ds_toast.dart';
 import '../../../../shared/platform/file_dialogs.dart';
 import '../../../protocol_editor/protocol_editor.dart';
-import '../../application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import '../../application/communication_sessions.dart';
 import '../../application/session_send_controller.dart';
 import 'session_context_menu.dart';
@@ -45,8 +45,8 @@ class SessionSendBar extends StatefulWidget {
   /// - 数据发送模式保证多行输入舒适空间；
   /// - 文件传输模式按最高子视图（协议交互）固定高度，切换子类型不跳动且完整显示无需滚动。
   static double minHeightFor(SessionSendMode sendMode) => switch (sendMode) {
-    SessionSendMode.data => 104.0,
-    SessionSendMode.fileTransfer => 216.0,
+    SessionSendMode.data => 88.0,
+    SessionSendMode.fileTransfer => 204.0,
   };
 
   static double _transferBodyHeightFor(ProtocolTaskKind transferKind) =>
@@ -1008,8 +1008,8 @@ class SessionSendBarState extends State<SessionSendBar> {
         borderRadius: AppRadius.mdBorder,
         onTap: _toggleLoop,
         child: Container(
-          height: 22,
-          padding: const EdgeInsets.symmetric(horizontal: 7),
+          height: 20,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
           decoration: BoxDecoration(
             color: tokens.statusErrorBg,
             borderRadius: AppRadius.mdBorder,
@@ -1037,7 +1037,7 @@ class SessionSendBarState extends State<SessionSendBar> {
           border: Border(top: BorderSide(color: tokens.borderSubtle)),
         ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
           child: Row(
             children: [
               Text(
@@ -1069,11 +1069,11 @@ class SessionSendBarState extends State<SessionSendBar> {
                 tooltip: '展开发送区',
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints.tightFor(
-                  width: 24,
-                  height: 24,
+                  width: 22,
+                  height: 22,
                 ),
                 onPressed: widget.onToggleCollapse,
-                icon: const Icon(Icons.keyboard_arrow_up, size: 16),
+                icon: const Icon(Icons.keyboard_arrow_up, size: 15),
               ),
             ],
           ),
@@ -1115,13 +1115,10 @@ class SessionSendBarState extends State<SessionSendBar> {
         ? (kind == ProtocolTaskKind.fileReceive ? '请先选择接收路径' : '请先选择待发送文件')
         : '开始$transferActionLabel';
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tokens.bgSidebar,
-        border: Border(top: BorderSide(color: tokens.borderSubtle)),
-      ),
+    return ColoredBox(
+      color: tokens.bgSidebar,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+        padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1141,7 +1138,7 @@ class SessionSendBarState extends State<SessionSendBar> {
                                   child: IconButton(
                                     tooltip: '打开发送输入框',
                                     onPressed: _openComposer,
-                                    icon: const Icon(Icons.edit, size: 17),
+                                    icon: const Icon(Icons.edit, size: 16),
                                   ),
                                 )
                               : _input(),
@@ -1149,7 +1146,7 @@ class SessionSendBarState extends State<SessionSendBar> {
                         if (!widget.compact)
                           Positioned(
                             right: 8,
-                            bottom: 5,
+                            bottom: 4,
                             child: IgnorePointer(
                               child: Text(
                                 preview.error ?? '${preview.bytes ?? 0} B',
@@ -1166,9 +1163,9 @@ class SessionSendBarState extends State<SessionSendBar> {
                       ],
                     ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 4),
             SizedBox(
-              height: AppControlHeight.md,
+              height: AppControlHeight.sm,
               child: Row(
                 children: [
                   MenuAnchor(
@@ -1178,8 +1175,8 @@ class SessionSendBarState extends State<SessionSendBar> {
                         ExcludeSemantics(child: item),
                     ],
                     child: SizedBox(
-                      width: AppControlHeight.md,
-                      height: AppControlHeight.md,
+                      width: AppControlHeight.sm,
+                      height: AppControlHeight.sm,
                       child: IconButton(
                         key: ValueKey('session-send-menu-${session.id}'),
                         tooltip: _toolbarMenuTooltip(),
@@ -1192,16 +1189,17 @@ class SessionSendBarState extends State<SessionSendBar> {
                         },
                         style: desktopActionStyle(
                           DesktopActionKind.icon,
+                          inline: true,
                           tokens: tokens,
                         ).copyWith(
                           padding: const WidgetStatePropertyAll(EdgeInsets.zero),
                           minimumSize: const WidgetStatePropertyAll(
-                            Size(AppControlHeight.md, AppControlHeight.md),
+                            Size(AppControlHeight.sm, AppControlHeight.sm),
                           ),
                         ),
                         icon: Icon(
                           Icons.widgets_outlined,
-                          size: 16,
+                          size: 14,
                           color: _loop
                               ? tokens.statusError
                               : tokens.textSecondary,
@@ -1219,7 +1217,7 @@ class SessionSendBarState extends State<SessionSendBar> {
                       Tooltip(
                         message: transferActionTooltip,
                         child: SizedBox(
-                          height: AppControlHeight.md,
+                          height: AppControlHeight.sm,
                           child: taskActive
                               ? FilledButton.icon(
                                   key: ValueKey(
@@ -1232,11 +1230,12 @@ class SessionSendBarState extends State<SessionSendBar> {
                                   ),
                                   style: desktopActionStyle(
                                     DesktopActionKind.danger,
+                                    inline: true,
                                     tokens: tokens,
                                   ),
                                   icon: const Icon(
                                     Icons.stop_rounded,
-                                    size: 14,
+                                    size: 13,
                                   ),
                                   label: const Text('停止传输'),
                                 )
@@ -1249,9 +1248,10 @@ class SessionSendBarState extends State<SessionSendBar> {
                                       : null,
                                   style: desktopActionStyle(
                                     DesktopActionKind.primary,
+                                    inline: true,
                                     tokens: tokens,
                                   ),
-                                  icon: Icon(transferActionIcon, size: 14),
+                                  icon: Icon(transferActionIcon, size: 13),
                                   label: Text(transferActionLabel),
                                 ),
                         ),
@@ -1260,15 +1260,16 @@ class SessionSendBarState extends State<SessionSendBar> {
                       Tooltip(
                         message: _canSend ? '发送' : '请先连接接口',
                         child: SizedBox(
-                          height: AppControlHeight.md,
+                          height: AppControlHeight.sm,
                           child: FilledButton.icon(
                             key: ValueKey('session-send-${session.id}'),
                             onPressed: _canSend && !_sending ? sendNow : null,
                             style: desktopActionStyle(
                               DesktopActionKind.primary,
+                              inline: true,
                               tokens: tokens,
                             ),
-                            icon: const Icon(Icons.send_rounded, size: 14),
+                            icon: const Icon(Icons.send_rounded, size: 13),
                             label: const Text('发送'),
                           ),
                         ),
@@ -1280,11 +1281,11 @@ class SessionSendBarState extends State<SessionSendBar> {
                     tooltip: '折叠发送区',
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints.tightFor(
-                      width: 24,
-                      height: 24,
+                      width: 22,
+                      height: 22,
                     ),
                     onPressed: widget.onToggleCollapse,
-                    icon: const Icon(Icons.keyboard_arrow_down, size: 16),
+                    icon: const Icon(Icons.keyboard_arrow_down, size: 15),
                   ),
                 ],
               ),
@@ -1365,8 +1366,8 @@ class _ProtocolFrameBuilderDialogState
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              DropdownButtonFormField<String>(
-                initialValue: _form.protocolId,
+              AppDropdownFormField<String>(
+                value: _form.protocolId,
                 decoration: const InputDecoration(
                   labelText: '解析协议',
                   isDense: true,
@@ -1386,8 +1387,8 @@ class _ProtocolFrameBuilderDialogState
               ),
               if (_form.messageTypes.length > 1) ...[
                 const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: _form.messageTypeId,
+                AppDropdownFormField<String>(
+                  value: _form.messageTypeId,
                   decoration: const InputDecoration(
                     labelText: '消息类型',
                     isDense: true,

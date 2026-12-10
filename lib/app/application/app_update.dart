@@ -164,6 +164,8 @@ class AppUpdateService {
   final AppUpdateHost host;
   final Future<String?> Function() loadFeed;
 
+  Future<InstalledApp> installedApp() => host.installedApp();
+
   Future<AppUpdateCheck> check() async {
     final installed = await host.installedApp();
     final xml = await loadFeed();
@@ -226,6 +228,8 @@ class AppUpdateController extends ChangeNotifier {
   bool savingInterval = false;
   bool _started = false;
   AppUpdatePhase phase = AppUpdatePhase.idle;
+  InstalledApp? _installed;
+  Future<void>? _loadingInstalled;
   AppUpdateCheck? result;
   AppUpdateProgress? progress;
   Object? error;
@@ -233,6 +237,8 @@ class AppUpdateController extends ChangeNotifier {
   Timer? _initialTimer;
   Timer? _periodicTimer;
   bool _disposed = false;
+  InstalledApp? get installed => result?.installed ?? _installed;
+  AppVersion? get currentVersion => installed?.version;
   bool get visible => result?.available == true;
   bool get busy => const {
     AppUpdatePhase.checking,
@@ -240,12 +246,29 @@ class AppUpdateController extends ChangeNotifier {
     AppUpdatePhase.restarting,
   }.contains(phase);
 
+  Future<void> loadInstalledApp() {
+    if (_disposed || installed != null) return Future<void>.value();
+    return _loadingInstalled ??= () async {
+      try {
+        final info = await service.installedApp();
+        if (_disposed) return;
+        _installed = info;
+        notifyListeners();
+      } catch (_) {
+        // 仅用于菜单展示当前版本，读取失败不干扰更新状态。
+      } finally {
+        _loadingInstalled = null;
+      }
+    }();
+  }
+
   void start({
     Duration initialDelay = const Duration(seconds: 10),
     Duration? interval,
   }) {
     if (_disposed || _started) return;
     _started = true;
+    unawaited(loadInstalledApp());
     if (checkInterval == AppUpdateInterval.disabled) return;
     _initialTimer = Timer(initialDelay, () => unawaited(check()));
     _periodicTimer = Timer.periodic(
@@ -289,6 +312,7 @@ class AppUpdateController extends ChangeNotifier {
     try {
       final next = await service.check();
       if (_disposed) return;
+      _installed = next.installed;
       result = next;
     } catch (failure) {
       if (_disposed) return;

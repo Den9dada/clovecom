@@ -1,9 +1,10 @@
 import 'dart:typed_data';
 
 import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
-import 'package:clovecom/features/communication/application/communication_runtime.dart';
-import 'package:clovecom/features/protocol_editor/application/ymodem_lua_source.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
+import 'package:clovecom_core/features/lua/lua.dart';
 import 'package:clovecom/features/communication/presentation/serial_port_view.dart';
+import 'package:clovecom/shared/platform/core_listenable_bridge.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -48,9 +49,9 @@ void main() {
     );
     await tester.runAsync(() => library.ensureInteractionValidated(ymodemSend));
     await tester.pumpWidget(
-      ChangeNotifierProvider<ProtocolLibrary>.value(
+      CoreChangeNotifierProvider<ProtocolLibrary>.value(
         value: library,
-        child: ChangeNotifierProvider<CommunicationRuntime>.value(
+        child: CoreChangeNotifierProvider<CommunicationRuntime>.value(
           value: runtime,
           child: const MaterialApp(home: Scaffold(body: SerialPortView())),
         ),
@@ -162,9 +163,9 @@ void main() {
     });
 
     await tester.pumpWidget(
-      ChangeNotifierProvider<ProtocolLibrary>.value(
+      CoreChangeNotifierProvider<ProtocolLibrary>.value(
         value: library,
-        child: ChangeNotifierProvider<CommunicationRuntime>.value(
+        child: CoreChangeNotifierProvider<CommunicationRuntime>.value(
           value: runtime,
           child: const MaterialApp(home: Scaffold(body: SerialPortView())),
         ),
@@ -173,9 +174,9 @@ void main() {
     await tester.pumpAndSettle();
     await openSessionFromList(tester, 'a');
 
-    // 0. 数据发送模式最小高度不小于 104
+    // 0. 数据发送模式最小高度不小于 88
     final sendPanelFinder = find.byKey(const ValueKey('session-send-panel'));
-    expect(tester.getSize(sendPanelFinder).height, greaterThanOrEqualTo(104.0));
+    expect(tester.getSize(sendPanelFinder).height, greaterThanOrEqualTo(88.0));
 
     // 打开发送区菜单 -> 发送模式 -> 文件传输
     await tester.tap(find.byKey(const ValueKey('session-send-menu-a')));
@@ -200,7 +201,7 @@ void main() {
       final panelHeight = tester.getSize(sendPanelFinder).height;
       fixedTransferHeight ??= panelHeight;
       expect(panelHeight, fixedTransferHeight);
-      expect(panelHeight, greaterThanOrEqualTo(216.0));
+      expect(panelHeight, greaterThanOrEqualTo(204.0));
       final scroll = tester.widget<SingleChildScrollView>(scrollFinder);
       expect(scroll.controller!.position.maxScrollExtent, 0.0);
       expect(scroll.padding, EdgeInsets.zero);
