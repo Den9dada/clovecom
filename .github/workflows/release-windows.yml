@@ -67,7 +67,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Lua 工作进程构建失败。' }
           flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
           if ($LASTEXITCODE -ne 0) { throw 'Flutter 静态分析失败。' }
-          dart analyze packages/clovecom_core packages/clovecom_cli --no-fatal-infos --no-fatal-warnings
+          dart analyze packages/clovecom_core packages/clovecom_cli --no-fatal-warnings
           if ($LASTEXITCODE -ne 0) { throw 'Workspace 子包静态分析失败。' }
           flutter test
           if ($LASTEXITCODE -ne 0) { throw 'Flutter 测试失败。' }

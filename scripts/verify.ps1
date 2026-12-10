@@ -16,7 +16,7 @@ try {
     Write-Host '==> [1/4] dart analyze (lib, packages, test, tool)' -ForegroundColor Cyan
     flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings
     if ($LASTEXITCODE -ne 0) { throw 'Flutter 静态分析失败' }
-    dart analyze packages/clovecom_core packages/clovecom_cli --no-fatal-infos --no-fatal-warnings
+    dart analyze packages/clovecom_core packages/clovecom_cli --no-fatal-warnings
     if ($LASTEXITCODE -ne 0) { throw 'Workspace 子包静态分析失败' }
   }
 
