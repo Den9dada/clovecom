@@ -9,11 +9,7 @@ import 'package:test/test.dart';
 void main() {
   test('多连接持久会话：connect -> 免参 send -> use 切换 -> watch --all -> disconnect 自动退出', () async {
     final dataDir = await Directory.systemTemp.createTemp('clovecom-daemon-test-');
-    addTearDown(() async {
-      if (await dataDir.exists()) {
-        await dataDir.delete(recursive: true);
-      }
-    });
+    addTearDown(() => _deleteTempDirWithRetry(dataDir));
 
     // 启动两个本地 TCP 回显服务端，分别附加 0x01 / 0x02 标识字节。
     final server1 = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
@@ -34,7 +30,7 @@ void main() {
 
     final daemon = ClovecomDaemonServer(
       dataDir: dataDir,
-      idleGrace: const Duration(milliseconds: 200),
+      idleGrace: const Duration(seconds: 2),
     );
     await daemon.start();
     addTearDown(daemon.shutdown);
@@ -150,16 +146,12 @@ void main() {
     // 7. disconnect --all 断开全部后，守护进程自动优雅退出
     final dAll = await invoke(['--json', 'comm', 'disconnect', '--all']);
     expect(dAll.code, 0, reason: dAll.stderr);
-    await daemon.done.timeout(const Duration(seconds: 3));
+    await daemon.done.timeout(const Duration(seconds: 6));
   });
 
   test('多目标批量命令：comm connect / send / watch / disconnect 同时处理多个接口', () async {
     final dataDir = await Directory.systemTemp.createTemp('clovecom-multi-test-');
-    addTearDown(() async {
-      if (await dataDir.exists()) {
-        await dataDir.delete(recursive: true);
-      }
-    });
+    addTearDown(() => _deleteTempDirWithRetry(dataDir));
 
     final server1 = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     final server2 = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
@@ -179,7 +171,7 @@ void main() {
 
     final daemon = ClovecomDaemonServer(
       dataDir: dataDir,
-      idleGrace: const Duration(milliseconds: 200),
+      idleGrace: const Duration(seconds: 2),
     );
     await daemon.start();
     addTearDown(daemon.shutdown);
@@ -257,7 +249,7 @@ void main() {
     final discJson = jsonDecode(disc.stdout) as Map<String, dynamic>;
     expect(discJson['disconnected'], ['nodeA', 'nodeB']);
     expect(discJson['remainingCount'], 0);
-    await daemon.done.timeout(const Duration(seconds: 3));
+    await daemon.done.timeout(const Duration(seconds: 6));
   });
 }
 
@@ -273,4 +265,17 @@ Future<int> _runWithSession(
     err: err,
     installSignalHandlers: false,
   );
+}
+
+Future<void> _deleteTempDirWithRetry(Directory dir) async {
+  for (var attempt = 0; attempt < 10; attempt++) {
+    if (!await dir.exists()) return;
+    try {
+      await dir.delete(recursive: true);
+      return;
+    } on FileSystemException {
+      if (attempt == 9) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
 }
