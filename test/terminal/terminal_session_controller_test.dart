@@ -12,6 +12,7 @@ import 'package:clovecom/shared/design_system/theme/terminal_color_schemes.dart'
 import 'package:clovecom/shared/design_system/theme/winc_themes.dart';
 import 'package:clovecom/features/communication/presentation/terminal/render_terminal.dart';
 import 'package:clovecom/features/communication/presentation/terminal/terminal_session_view.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -158,14 +159,24 @@ class FakeTerminalEngine implements TerminalEngine {
     );
   }
 
+  final List<int> scrollDeltas = [];
+  final List<int> scrollToRowOffsets = [];
+
   @override
-  void scrollDelta(int lines) {}
+  void scrollDelta(int lines) => scrollDeltas.add(lines);
   @override
   void scrollToTop() {}
   @override
   void scrollToBottom() {}
   @override
-  void scrollToRow(int rowOffset) {}
+  void scrollToRow(int rowOffset) {
+    scrollToRowOffsets.add(rowOffset);
+    scrollbar = TerminalScrollbarSnapshot(
+      total: scrollbar.total,
+      offset: rowOffset.clamp(0, scrollbar.maxOffset),
+      len: scrollbar.len,
+    );
+  }
   @override
   void clearScreen() {}
   @override
@@ -529,5 +540,77 @@ void main() {
           .bytes,
       orderedEquals([0x0D, 0x0A]),
     );
+  });
+
+  testWidgets('TerminalSessionView 单格小步长滚轮（如 Win10 1行/格 20px）应立即响应滚动', (
+    tester,
+  ) async {
+    final transport = RecordingTransport()..finish();
+    final runtime = CommunicationRuntime(
+      transportFactory: (_) async => transport,
+    );
+    add(runtime, 't4');
+    final sessions = CommunicationSessions(
+      runtime: runtime,
+      defaults: DisplayConfig.new,
+    );
+    await sessions.ready;
+    await sessions.connect('t4', sessions.layout.groups.first);
+    final session = sessions['t4']!;
+    addTearDown(() async {
+      sessions.dispose();
+      await runtime.dispose();
+    });
+
+    late FakeTerminalEngine fake;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 800,
+            height: 400,
+            child: TerminalSessionView(
+              session: session,
+              connection: runtime.connection('t4'),
+              saveDisplay: () {},
+              layoutMenu: const [],
+              engineFactory: ({
+                required int cols,
+                required int rows,
+                void Function(bool held)? onRenderHoldChanged,
+                void Function()? onBell,
+                void Function(String title)? onTitleChanged,
+              }) {
+                fake = FakeTerminalEngine(cols: cols, rows: rows)
+                  ..scrollbar = const TerminalScrollbarSnapshot(
+                    total: 200,
+                    offset: 176,
+                    len: 24,
+                  );
+                return fake;
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final center = tester.getCenter(find.byType(TerminalSessionView));
+    tester.binding.handlePointerEvent(
+      PointerScrollEvent(
+        position: center,
+        scrollDelta: const Offset(0, -20),
+        kind: PointerDeviceKind.mouse,
+      ),
+    );
+    await tester.pump();
+
+    expect(
+      fake.scrollDeltas,
+      isNotEmpty,
+      reason: '单格 20px 小步长滚轮未触发终端滚动，导致 Win10/1行步长设置下首次滚轮无反应',
+    );
+    expect(fake.scrollDeltas.first, -1);
   });
 }

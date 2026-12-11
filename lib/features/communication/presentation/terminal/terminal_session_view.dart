@@ -465,30 +465,43 @@ class _TerminalSessionViewState extends State<TerminalSessionView> {
       // Ctrl+滚轮缩放交由 SessionPaneShell 统一处理。
       return;
     }
-    if (_isMouseReportingActive) {
-      final btn = GhosttyMouseMapper.wheelButton(signal.scrollDelta.dy);
-      if (btn != null) {
-        _sendMouseEncoded(
-          action: TerminalMouseAction.press,
-          button: btn,
-          localPosition: signal.localPosition,
-          anyButtonPressed: signal.buttons != 0,
-        );
+    GestureBinding.instance.pointerSignalResolver.register(signal, (resolved) {
+      if (!mounted) return;
+      final scroll = resolved as PointerScrollEvent;
+      if (_isMouseReportingActive) {
+        final btn = GhosttyMouseMapper.wheelButton(scroll.scrollDelta.dy);
+        if (btn != null) {
+          _sendMouseEncoded(
+            action: TerminalMouseAction.press,
+            button: btn,
+            localPosition: scroll.localPosition,
+            anyButtonPressed: scroll.buttons != 0,
+          );
+        }
+        return;
       }
-      return;
-    }
-    const pixelsPerLine = 36.0;
-    final dy = signal.scrollDelta.dy;
-    if (dy == 0) return;
-    if (_wheelRemainder != 0 && _wheelRemainder.sign != dy.sign) {
-      _wheelRemainder = 0;
-    }
-    _wheelRemainder += dy;
-    final lines = _wheelRemainder ~/ pixelsPerLine;
-    if (lines != 0) {
-      _wheelRemainder -= lines * pixelsPerLine;
-      _controller.scrollDelta(lines);
-    }
+      const pixelsPerLine = 32.0;
+      const discreteNotchMinPx = 18.0;
+      final dy = scroll.scrollDelta.dy;
+      if (dy == 0) return;
+      if (_wheelRemainder != 0 && _wheelRemainder.sign != dy.sign) {
+        _wheelRemainder = 0;
+      }
+      final wasEmpty = _wheelRemainder == 0;
+      _wheelRemainder += dy;
+      var lines = _wheelRemainder ~/ pixelsPerLine;
+      if (lines == 0 && wasEmpty && dy.abs() >= discreteNotchMinPx) {
+        // 兼容 Win10 1行/格滚轮或远程桌面小步长（~20px）：单格物理滚轮立即响应 1 行，
+        // 同时保留高精度触控板小幅滑动（<18px）的小数累加平滑度。
+        lines = dy.sign.toInt();
+        _wheelRemainder = 0;
+      } else if (lines != 0) {
+        _wheelRemainder -= lines * pixelsPerLine;
+      }
+      if (lines != 0) {
+        _controller.scrollDelta(lines);
+      }
+    });
   }
 
   void _handlePointerDown(PointerDownEvent event) {
@@ -1186,8 +1199,7 @@ class _TerminalScrollbar extends StatefulWidget {
 class _TerminalScrollbarState extends State<_TerminalScrollbar> {
   bool _hovering = false;
   bool _dragging = false;
-  double _dragStartY = 0;
-  int _dragStartOffset = 0;
+  double _dragOffset = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -1205,12 +1217,9 @@ class _TerminalScrollbarState extends State<_TerminalScrollbar> {
         final ratio = (sb.offset / sb.maxOffset).clamp(0.0, 1.0);
         final thumbTop = travel * ratio;
 
-        void jumpToLocalY(double localY) {
+        void seekToLocalY(double localY, double offset) {
           if (travel <= 0) return;
-          final targetRatio = ((localY - thumbHeight / 2) / travel).clamp(
-            0.0,
-            1.0,
-          );
+          final targetRatio = ((localY - offset) / travel).clamp(0.0, 1.0);
           widget.onScrollToRow((targetRatio * sb.maxOffset).round());
         }
 
@@ -1220,32 +1229,19 @@ class _TerminalScrollbarState extends State<_TerminalScrollbar> {
           onExit: (_) => setState(() => _hovering = false),
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTapDown: (d) => jumpToLocalY(d.localPosition.dy),
+            dragStartBehavior: DragStartBehavior.down,
+            onTapUp: (d) => seekToLocalY(d.localPosition.dy, thumbHeight / 2),
             onVerticalDragStart: (d) {
               setState(() => _dragging = true);
-              if (d.localPosition.dy < thumbTop ||
-                  d.localPosition.dy > thumbTop + thumbHeight) {
-                jumpToLocalY(d.localPosition.dy);
-                _dragStartOffset =
-                    (((d.localPosition.dy - thumbHeight / 2) /
-                                (travel > 0 ? travel : 1))
-                            .clamp(0.0, 1.0) *
-                        sb.maxOffset)
-                        .round();
-              } else {
-                _dragStartOffset = sb.offset;
+              final y = d.localPosition.dy;
+              final onThumb = y >= thumbTop && y <= thumbTop + thumbHeight;
+              _dragOffset = onThumb ? y - thumbTop : thumbHeight / 2;
+              if (!onThumb) {
+                seekToLocalY(y, _dragOffset);
               }
-              _dragStartY = d.localPosition.dy;
             },
-            onVerticalDragUpdate: (d) {
-              if (travel <= 0) return;
-              final deltaRows =
-                  ((d.localPosition.dy - _dragStartY) / travel * sb.maxOffset)
-                      .round();
-              widget.onScrollToRow(
-                (_dragStartOffset + deltaRows).clamp(0, sb.maxOffset),
-              );
-            },
+            onVerticalDragUpdate: (d) =>
+                seekToLocalY(d.localPosition.dy, _dragOffset),
             onVerticalDragEnd: (_) => setState(() => _dragging = false),
             onVerticalDragCancel: () => setState(() => _dragging = false),
             child: DecoratedBox(

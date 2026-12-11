@@ -744,8 +744,21 @@ class _DataViewState extends State<CommunicationSessionDataView> {
         if (_scroll.nextLayoutOffset != null || position.outOfRange) {
           _scroll.nextLayoutOffset = null;
           _jump(-anchor.offset);
-          // 回退到像素跳转时仍需等待新的行布局。
-          _scheduleAnchorUpdate();
+          // 回退到像素跳转后在下一帧复检底部空缺与空白兜底，避免窗口缩放/收缩后空白。
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || generation != _generation || !_scroll.hasClients) {
+              return;
+            }
+            if (_fillBottomGapIfNeeded()) {
+              _scheduleAnchorUpdate();
+            } else if (_visibleAnchor() == null && _rows.length > 0) {
+              _jump(0);
+              _scheduleAnchorUpdate();
+            } else {
+              _rememberAnchor();
+            }
+          });
+          WidgetsBinding.instance.ensureVisualUpdate();
         } else if (_fillBottomGapIfNeeded()) {
           _scheduleAnchorUpdate();
         } else if (_visibleAnchor() == null && _rows.length > 0) {
@@ -800,7 +813,8 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     };
     if (delta != null && delta != 0) _scrollDirection(delta);
     if (event is ScrollEndNotification) {
-      if (_scrollbarPreview.value == null &&
+      if (!_draggingScrollbar &&
+          _scrollbarPreview.value == null &&
           !_following &&
           display.follow &&
           _towardsOlder == false &&
@@ -817,7 +831,8 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   }
 
   void _tryScheduleReturnToLatest({required double extentAfter}) {
-    if (_scrollbarPreview.value != null ||
+    if (_draggingScrollbar ||
+        _scrollbarPreview.value != null ||
         _following ||
         !display.follow ||
         _towardsOlder != false ||
@@ -830,6 +845,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted &&
           generation == _generation &&
+          !_draggingScrollbar &&
           !_following &&
           display.follow &&
           _towardsOlder == false &&
@@ -874,6 +890,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   void _scrollAtEdge(PointerSignalEvent event) {
     if (event is! PointerScrollEvent ||
         HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isShiftPressed ||
         _scrollbarPreview.value != null ||
         !_scroll.hasClients ||
         !_scroll.position.hasContentDimensions) {
@@ -1060,6 +1077,18 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     _requestHistorySeek();
     if (_scrollbarPreview.value == 1 || !_debug.isSeeking) {
       _scrollbarPreview.value = null;
+      if (_scroll.hasClients && _scroll.position.hasContentDimensions) {
+        final extentAfter = _scroll.position.extentAfter;
+        if (extentAfter < 1 &&
+            !_following &&
+            display.follow &&
+            !_selection.hasText &&
+            _window.lastOrNull?.sequence == session.latestSequence) {
+          _towardsOlder = false;
+          _tryScheduleReturnToLatest(extentAfter: extentAfter);
+          return;
+        }
+      }
       _checkEdges();
     }
   }
@@ -1222,9 +1251,11 @@ class _DataViewState extends State<CommunicationSessionDataView> {
                 onVerticalDragStart: (event) {
                   _draggingScrollbar = true;
                   final y = event.localPosition.dy;
-                  _dragOffset = y >= top && y <= top + thumb
-                      ? y - top
-                      : thumb / 2;
+                  final onThumb = y >= top && y <= top + thumb;
+                  _dragOffset = onThumb ? y - top : thumb / 2;
+                  if (!onThumb) {
+                    seek(y);
+                  }
                 },
                 onVerticalDragUpdate: (event) => seek(event.localPosition.dy),
                 onVerticalDragEnd: (_) => _endHistoryDrag(),

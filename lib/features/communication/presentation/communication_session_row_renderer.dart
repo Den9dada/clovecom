@@ -179,7 +179,14 @@ class _SessionRowRenderer {
               child: Listener(
                 behavior: HitTestBehavior.translucent,
                 onPointerSignal: onHorizontalRowPointerSignal,
-                child: horizontalContent,
+                child: style.noWrapWidth != null
+                    ? ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minWidth: style.noWrapWidth!,
+                        ),
+                        child: horizontalContent,
+                      )
+                    : horizontalContent,
               ),
             )
           : text,

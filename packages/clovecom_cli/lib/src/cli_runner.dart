@@ -15,7 +15,7 @@ import 'exit_codes.dart';
 import 'output.dart';
 import 'signal_guard.dart';
 
-const String clovecomCliVersion = '1.0.0+6';
+const String clovecomCliVersion = '1.0.0+7';
 
 /// CloveCOM 无头 CLI 顶层命令路由。
 class ClovecomCommandRunner extends CommandRunner<int> {

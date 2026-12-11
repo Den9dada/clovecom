@@ -8,6 +8,7 @@ import 'package:clovecom_core/features/communication/domain/serial_port_model.da
     show DisplayConfig;
 import 'package:clovecom/features/communication/presentation/communication_session_data_view.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -392,6 +393,153 @@ void main() {
       _countVisibleDataRowsInViewport(tester, viewportRect),
       greaterThan(0),
       reason: '从 HEX+ASCII 长包续行切回文本模式后视口变成整屏空白',
+    );
+  });
+
+  testWidgets('场景E：点击滚动条轨道带微小抖动时应立即跳转，且拖拽到底部松手前不应中途重置回跟底', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final transport = RecordingTransport()..finish();
+    final fixture = await _createSession(
+      tester,
+      id: 's5',
+      transport: transport,
+    );
+    final openSession = fixture.openSession;
+
+    for (var i = 0; i < 120; i++) {
+      transport.input.add(TransportInput(utf8.encode('row-$i')));
+    }
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox.expand(
+            child: CommunicationSessionDataView(
+              session: openSession,
+              layoutMenu: const [],
+              saveDisplay: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final viewFinder = find.byType(CommunicationSessionDataView);
+    final scrollable = tester.state<ScrollableState>(
+      find.descendant(of: viewFinder, matching: find.byType(Scrollable)).first,
+    );
+    final scrollbar = find.byKey(const ValueKey('session-history-scrollbar-s5'));
+    final sbRect = tester.getRect(scrollbar);
+
+    // 1. 在轨道顶部（滑块外部）按下并带 2px 抖动抬起（模拟 Win10 鼠标点击抖动）：必须跳转到顶部附近。
+    final beforeClick = scrollable.position.pixels;
+    final gesture = await tester.startGesture(
+      Offset(sbRect.center.dx, sbRect.top + 12),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    await gesture.moveBy(const Offset(0, 2));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(
+      scrollable.position.pixels,
+      lessThan(beforeClick - 100),
+      reason: '点击滚动条轨道带微小抖动时被 dragStart 吞掉，未发生跳转',
+    );
+
+    // 2. 连续拖拽滑块到底部（不松手）：拖拽中途不应提前触发 _returnToLatest 切回跟底态。
+    final drag = await tester.startGesture(
+      Offset(sbRect.center.dx, sbRect.top + 20),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    await drag.moveTo(Offset(sbRect.center.dx, sbRect.bottom - 2));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('回到最新'),
+      findsOneWidget,
+      reason: '拖拽滚动条到底部但尚未松手时不应提前切回实时跟底并重置视口',
+    );
+    // 不松手，再往上拖回中部
+    await drag.moveTo(Offset(sbRect.center.dx, sbRect.top + sbRect.height * 0.4));
+    await tester.pumpAndSettle();
+    final midPixels = scrollable.position.pixels;
+    await drag.up();
+    await tester.pumpAndSettle();
+
+    expect(
+      midPixels,
+      lessThan(scrollable.position.maxScrollExtent - 50),
+      reason: '拖拽滚动条到底部未松手时即被跟底重置，往回拖失效',
+    );
+    expect(
+      _countVisibleDataRowsInViewport(tester, tester.getRect(viewFinder)),
+      greaterThan(0),
+    );
+  });
+
+  testWidgets('场景F：不换行模式下 Shift+滚轮横向滚动不应误触发纵向退出跟底', (tester) async {
+    tester.view.physicalSize = const Size(900, 400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final transport = RecordingTransport()..finish();
+    final fixture = await _createSession(
+      tester,
+      id: 's6',
+      transport: transport,
+    );
+    final openSession = fixture.openSession;
+    openSession.display.wrap = false;
+
+    for (var i = 0; i < 80; i++) {
+      transport.input.add(
+        TransportInput(utf8.encode('line-$i ${'X' * 200}')),
+      );
+    }
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox.expand(
+            child: CommunicationSessionDataView(
+              session: openSession,
+              layoutMenu: const [],
+              saveDisplay: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final viewFinder = find.byType(CommunicationSessionDataView);
+    final viewportRect = tester.getRect(viewFinder);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    try {
+      await _sendWheel(
+        tester,
+        viewportRect.center,
+        const Offset(0, -120),
+      );
+      await tester.pumpAndSettle();
+    } finally {
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    }
+
+    expect(
+      find.text('回到最新'),
+      findsNothing,
+      reason: '按住 Shift+滚轮做横向滚动时，_scrollAtEdge 误判为纵向触边并退出了跟底态',
     );
   });
 }

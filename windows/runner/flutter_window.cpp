@@ -14,7 +14,7 @@
 namespace {
 
 constexpr UINT_PTR kWin10ChildSubclassId = 1;
-constexpr int kWin10ResizeBorderDp = 4;
+constexpr int kWin10ResizeBorderDp = 3;
 
 bool IsWindows10Desktop() {
   using RtlGetVersionFn = LONG(WINAPI*)(OSVERSIONINFOW*);
@@ -84,7 +84,7 @@ LRESULT ResizeHitTest(HWND hwnd, LPARAM lparam) {
   RECT rc{};
   if (!GetWindowRect(hwnd, &rc)) return HTNOWHERE;
   const UINT dpi = GetWindowDpiSafe(hwnd);
-  const int border = std::max(4, MulDiv(kWin10ResizeBorderDp, dpi, 96));
+  const int border = std::clamp(MulDiv(kWin10ResizeBorderDp, dpi, 96), 3, 5);
   const int x = GET_X_LPARAM(lparam);
   const int y = GET_Y_LPARAM(lparam);
   const bool left = x >= rc.left && x < rc.left + border;
