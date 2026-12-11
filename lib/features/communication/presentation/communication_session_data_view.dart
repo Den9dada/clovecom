@@ -180,6 +180,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   bool _historySeekLayout = false;
   (int, int)? _center;
   bool _loading = false, _correcting = false;
+  int _correctingToken = 0;
   bool get _following => _debug.following;
   bool _active = true, _refreshPending = false;
   bool _tailLayout = false, _tailSyncScheduled = false;
@@ -730,10 +731,14 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     _center = (anchor.sequence, anchor.byteOffset);
     _scroll.nextLayoutOffset = -anchor.offset;
     final generation = _generation;
+    final token = ++_correctingToken;
     _correcting = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || generation != _generation) return;
-      _correcting = false;
+      if (!mounted) return;
+      if (token == _correctingToken) {
+        _correcting = false;
+      }
+      if (generation != _generation) return;
       if (_scroll.hasClients) {
         final position = _scroll.position;
         if (_scroll.nextLayoutOffset != null || position.outOfRange) {
@@ -742,6 +747,10 @@ class _DataViewState extends State<CommunicationSessionDataView> {
           // 回退到像素跳转时仍需等待新的行布局。
           _scheduleAnchorUpdate();
         } else if (_fillBottomGapIfNeeded()) {
+          _scheduleAnchorUpdate();
+        } else if (_visibleAnchor() == null && _rows.length > 0) {
+          // 视口内无任何可见行时自动兜底回拉，避免空白。
+          _jump(0);
           _scheduleAnchorUpdate();
         } else {
           // 本帧已应用中心与偏移，直接记录已布局后的可见锚点。
@@ -1049,7 +1058,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   void _endHistoryDrag() {
     _draggingScrollbar = false;
     _requestHistorySeek();
-    if (_scrollbarPreview.value == 1 || (!_debug.isSeeking && !_correcting)) {
+    if (_scrollbarPreview.value == 1 || !_debug.isSeeking) {
       _scrollbarPreview.value = null;
       _checkEdges();
     }
@@ -1939,14 +1948,9 @@ class _DataViewState extends State<CommunicationSessionDataView> {
       _rowRenderer.configure(style);
     }
     final widgets = _rowWidgets;
-    final isolateRowPaint = !_following;
     Widget buildRow(int index) {
       final row = rows[index];
-      return widgets[row] ??= _dataRow(
-        row,
-        style,
-        isolatePaint: isolateRowPaint,
-      );
+      return widgets[row] ??= _dataRow(row, style);
     }
 
     final center = _center;
@@ -2101,9 +2105,8 @@ class _DataViewState extends State<CommunicationSessionDataView> {
 
   Widget _dataRow(
     SessionDisplayRow row,
-    _SessionRowStyle style, {
-    required bool isolatePaint,
-  }) {
+    _SessionRowStyle style,
+  ) {
     final cells = _gutterCells(row, style);
     final data = _projection.textFor(
       row,
@@ -2162,9 +2165,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
       id: row.id,
       mountedRows: _mountedRows,
       selection: _rowSelection,
-      child: isolatePaint
-          ? RepaintBoundary(child: highlightedContent)
-          : highlightedContent,
+      child: highlightedContent,
     );
   }
 

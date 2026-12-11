@@ -589,18 +589,7 @@ class RenderTerminalBox extends RenderBox {
         );
       }
 
-      for (final seg in cached.textSegments) {
-        canvas.drawParagraph(
-          seg.paragraph,
-          Offset(originX + seg.col * _cellWidth, rowTop),
-        );
-      }
-
-      for (final deco in cached.decorations) {
-        _paintDecoration(canvas, originX, rowTop, deco);
-      }
-
-      // 原生跟踪选区（支持跨回滚锚定与矩形块选区）
+      // 选区背景须绘制在文字之前，避免 Winc 等不透明选区色遮盖选中文字。
       if (row.hasSelection) {
         final c0 = row.selectionStartCol!.clamp(0, _engine.cols - 1);
         final c1 = row.selectionEndCol!.clamp(0, _engine.cols - 1);
@@ -615,6 +604,17 @@ class RenderTerminalBox extends RenderBox {
             selPaint,
           );
         }
+      }
+
+      for (final seg in cached.textSegments) {
+        canvas.drawParagraph(
+          seg.paragraph,
+          Offset(originX + seg.col * _cellWidth, rowTop),
+        );
+      }
+
+      for (final deco in cached.decorations) {
+        _paintDecoration(canvas, originX, rowTop, deco);
       }
     }
 

@@ -1,6 +1,6 @@
 name: clovecom_cli
 description: CloveCOM 无头命令行工具（Windows CUI 子系统）
-version: 1.0.0+5
+version: 1.0.0+6
 publish_to: none
 resolution: workspace
 
