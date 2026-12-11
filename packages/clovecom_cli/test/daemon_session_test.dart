@@ -30,7 +30,7 @@ void main() {
 
     final daemon = ClovecomDaemonServer(
       dataDir: dataDir,
-      idleGrace: const Duration(seconds: 2),
+      idleGrace: const Duration(seconds: 5),
     );
     await daemon.start();
     addTearDown(daemon.shutdown);
@@ -146,7 +146,7 @@ void main() {
     // 7. disconnect --all 断开全部后，守护进程自动优雅退出
     final dAll = await invoke(['--json', 'comm', 'disconnect', '--all']);
     expect(dAll.code, 0, reason: dAll.stderr);
-    await daemon.done.timeout(const Duration(seconds: 6));
+    await daemon.done.timeout(const Duration(seconds: 15));
   });
 
   test('多目标批量命令：comm connect / send / watch / disconnect 同时处理多个接口', () async {
@@ -171,7 +171,7 @@ void main() {
 
     final daemon = ClovecomDaemonServer(
       dataDir: dataDir,
-      idleGrace: const Duration(seconds: 2),
+      idleGrace: const Duration(seconds: 5),
     );
     await daemon.start();
     addTearDown(daemon.shutdown);
@@ -202,7 +202,7 @@ void main() {
       '--as',
       'nodeB',
     ]);
-    expect(conn.code, 0, reason: conn.stderr);
+    expect(conn.code, 0, reason: 'stderr=${conn.stderr}\nstdout=${conn.stdout}');
     final connJson = jsonDecode(conn.stdout) as Map<String, dynamic>;
     expect(connJson['ok'], isTrue);
     expect((connJson['results'] as List).length, 2);
@@ -249,7 +249,7 @@ void main() {
     final discJson = jsonDecode(disc.stdout) as Map<String, dynamic>;
     expect(discJson['disconnected'], ['nodeA', 'nodeB']);
     expect(discJson['remainingCount'], 0);
-    await daemon.done.timeout(const Duration(seconds: 6));
+    await daemon.done.timeout(const Duration(seconds: 15));
   });
 }
 

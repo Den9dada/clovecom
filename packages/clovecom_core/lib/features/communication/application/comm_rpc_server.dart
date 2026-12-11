@@ -242,6 +242,10 @@ class CommRpcServer {
   }
 
   Future<void> _handleRequest(HttpRequest request) async {
+    if (_byAlias.isEmpty && _activeWatchers == 0) {
+      // 收到任意客户端请求（含 /ping 探活）时刷新空闲计时，避免高负载下探活成功但下一条 /connect 抵达前提前退出。
+      _scheduleIdleCheck();
+    }
     try {
       final auth = request.headers.value(HttpHeaders.authorizationHeader);
       if (auth != 'Bearer $_token') {
