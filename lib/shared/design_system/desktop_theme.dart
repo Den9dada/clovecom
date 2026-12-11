@@ -25,7 +25,11 @@ abstract final class DesktopTokens {
   static const warning = Color(0xFF9A6700);
   static const error = Color(0xFFCF222E);
   static const monoFamily = 'MapleMonoCN';
-  static const monoFallback = <String>[];
+  static const monoFallback = <String>[
+    'Consolas',
+    'Microsoft YaHei UI',
+    'Segoe UI Symbol',
+  ];
 }
 
 enum DesktopActionKind { primary, secondary, icon, text, danger }

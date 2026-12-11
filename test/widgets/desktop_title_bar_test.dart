@@ -249,23 +249,24 @@ void main() {
     expect(updateController.phase, AppUpdatePhase.available);
     expect(find.byIcon(Icons.download_rounded), findsOneWidget);
 
-    // 4. 点击更新按键开始下载，中心显示进度且外框为圆形进度条
+    // 4. 点击更新按键开始下载，显示紧凑圆形进度条（中间不显示百分比，悬停提示含百分比）
     await tester.tap(find.byKey(const ValueKey('app-update-check-button')));
     await tester.pump();
     expect(updateController.phase, AppUpdatePhase.downloading);
-    expect(
-      find.byKey(const ValueKey('app-update-progress-ring')),
-      findsOneWidget,
-    );
-    expect(find.text('…'), findsOneWidget);
+    final ringFinder = find.byKey(const ValueKey('app-update-progress-ring'));
+    expect(ringFinder, findsOneWidget);
+    expect(find.byKey(const ValueKey('app-update-progress-text')), findsNothing);
+    expect(tester.getSize(ringFinder), const Size(16, 16));
 
     reportProgress?.call(const AppUpdateProgress(42, 100));
     await tester.pump();
-    expect(find.text('42%'), findsOneWidget);
-    final ring = tester.widget<CircularProgressIndicator>(
-      find.byKey(const ValueKey('app-update-progress-ring')),
-    );
+    expect(find.text('42%'), findsNothing);
+    final ring = tester.widget<CircularProgressIndicator>(ringFinder);
     expect(ring.value, closeTo(0.42, 0.001));
+    final tooltip = tester.widget<Tooltip>(
+      find.ancestor(of: ringFinder, matching: find.byType(Tooltip)),
+    );
+    expect(tooltip.message, contains('42%'));
 
     // 5. 下载完成后切换为重启按键
     downloadCompleter.complete(

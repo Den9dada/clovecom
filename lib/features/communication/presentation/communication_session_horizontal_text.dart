@@ -177,15 +177,33 @@ class _RenderHorizontalTextPaint extends RenderProxyBox {
     return super.computeDryLayout(constraints);
   }
 
+  bool _forceChildLayout = false;
+
+  void _requestFullChildLayoutNextFrame() {
+    if (_forceChildLayout) return;
+    _forceChildLayout = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (attached && _forceChildLayout) {
+        markNeedsLayout();
+      }
+    });
+    SchedulerBinding.instance.ensureVisualUpdate();
+  }
+
   @override
   void performLayout() {
     _lastConstraints = constraints;
-    if (_approximateSize() case final approx?) {
-      size = constraints.constrain(approx.size);
-      _deferredChildLayout = true;
-      _deferredText = approx.text;
-      return;
+    if (!_forceChildLayout &&
+        position.hasViewportDimension &&
+        position.hasPixels) {
+      if (_approximateSize() case final approx?) {
+        size = constraints.constrain(approx.size);
+        _deferredChildLayout = true;
+        _deferredText = approx.text;
+        return;
+      }
     }
+    _forceChildLayout = false;
     _deferredChildLayout = false;
     _deferredText = null;
     _lastChildConstraints = constraints;
@@ -220,13 +238,19 @@ class _RenderHorizontalTextPaint extends RenderProxyBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     if (!position.hasViewportDimension || !position.hasPixels) {
-      if (_deferredChildLayout) ensureChildLaidOut();
+      if (_deferredChildLayout) {
+        _requestFullChildLayoutNextFrame();
+        return;
+      }
       super.paint(context, offset);
       return;
     }
     final node = _eligibleParagraph();
     if (node == null) {
-      if (_deferredChildLayout) ensureChildLaidOut();
+      if (_deferredChildLayout) {
+        _requestFullChildLayoutNextFrame();
+        return;
+      }
       super.paint(context, offset);
       return;
     }
@@ -238,7 +262,10 @@ class _RenderHorizontalTextPaint extends RenderProxyBox {
       // 会话可同时绘制多条长报文。只有自身选中的段落需要绘制选区和手柄。
       final Object? registrar = node.registrar;
       if (registrar is! SelectionHandler || registrar.value.hasSelection) {
-        ensureChildLaidOut();
+        if (_deferredChildLayout) {
+          _requestFullChildLayoutNextFrame();
+          return;
+        }
         super.paint(context, offset);
         return;
       }
@@ -263,7 +290,10 @@ class _RenderHorizontalTextPaint extends RenderProxyBox {
         data,
       );
       if (clip == null) {
-        if (_deferredChildLayout) ensureChildLaidOut();
+        if (_deferredChildLayout) {
+          _requestFullChildLayoutNextFrame();
+          return;
+        }
         super.paint(context, offset);
         return;
       }

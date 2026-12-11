@@ -79,9 +79,17 @@ struct Loop {
   const Handle changed{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
   const Handle rounds_ready{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
   const Handle completion{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
-  const Handle timer{CreateWaitableTimerExW(
-      nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
-      TIMER_MODIFY_STATE | SYNCHRONIZE)};
+  static HANDLE CreateLoopTimer() {
+    HANDLE h = CreateWaitableTimerExW(
+        nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+        TIMER_MODIFY_STATE | SYNCHRONIZE);
+    if (h) return h;
+    // Windows 10 < 1803（如 LTSC 2016）不支持 HIGH_RESOLUTION，回退标准等待定时器。
+    return CreateWaitableTimerExW(nullptr, nullptr, 0,
+                                  TIMER_MODIFY_STATE | SYNCHRONIZE);
+  }
+
+  const Handle timer{CreateLoopTimer()};
   HANDLE thread = nullptr;
 
   SRWLOCK lock = SRWLOCK_INIT;

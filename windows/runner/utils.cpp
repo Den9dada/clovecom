@@ -54,19 +54,31 @@ void LogStartupEvent(const wchar_t* message) {
 }
 
 void SetCurrentDirectoryToExecutablePath() {
-  wchar_t executable_path[MAX_PATH];
-  DWORD length = ::GetModuleFileNameW(nullptr, executable_path, MAX_PATH);
-  if (length == 0 || length == MAX_PATH) {
+  std::wstring executable_path(MAX_PATH, L'\0');
+  for (;;) {
+    DWORD length = ::GetModuleFileNameW(
+        nullptr, executable_path.data(),
+        static_cast<DWORD>(executable_path.size()));
+    if (length == 0) {
+      return;
+    }
+    if (length < executable_path.size()) {
+      executable_path.resize(length);
+      break;
+    }
+    if (executable_path.size() >= 32768) {
+      return;
+    }
+    executable_path.resize(executable_path.size() * 2);
+  }
+
+  size_t last_separator = executable_path.find_last_of(L'\\');
+  if (last_separator == std::wstring::npos) {
     return;
   }
 
-  wchar_t* last_separator = wcsrchr(executable_path, L'\\');
-  if (last_separator == nullptr) {
-    return;
-  }
-
-  *last_separator = L'\0';
-  ::SetCurrentDirectoryW(executable_path);
+  executable_path.resize(last_separator);
+  ::SetCurrentDirectoryW(executable_path.c_str());
 }
 
 bool ValidateFlutterRuntimeFiles() {

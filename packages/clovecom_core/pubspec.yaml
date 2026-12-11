@@ -1,6 +1,6 @@
 name: clovecom_core
 description: CloveCOM 纯 Dart 核心领域与通信/协议/脚本运行时（零 Flutter SDK 依赖）
-version: 1.0.0+4
+version: 1.0.0+5
 publish_to: none
 resolution: workspace
 

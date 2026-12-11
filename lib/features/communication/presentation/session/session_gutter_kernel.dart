@@ -2,6 +2,9 @@ import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/painting.dart' show TextScaler;
+
+import '../../../../shared/design_system/desktop_theme.dart';
 import '../../application/communication_sessions.dart';
 
 /// 通信会话左边距栏（Gutter）共享配置快照。
@@ -117,17 +120,19 @@ class SessionGutterMetrics {
     required SessionGutterConfig config,
     required double fontSize,
     required int maxSequence,
+    TextScaler textScaler = TextScaler.noScaling,
   }) {
+    final scaledFont = textScaler.scale(fontSize);
     final pad = paddingWidth(
       gutterPadding: config.padding,
       wideGutterPadding: config.widePadding,
     );
     final digits = computeLineNumberDigits(maxSequence);
     final tsW = config.timestamps
-        ? fontSize * (config.timestampMillis ? 7.8 : 5.6)
+        ? scaledFont * (config.timestampMillis ? 7.8 : 5.6)
         : 0.0;
-    final numW = config.lineNumbers ? fontSize * (digits * 0.56) : 0.0;
-    final dirW = config.directionMarks ? fontSize * 1.35 : 0.0;
+    final numW = config.lineNumbers ? scaledFont * (digits * 0.56) : 0.0;
+    final dirW = config.directionMarks ? scaledFont * 1.35 : 0.0;
     final columns =
         (config.timestamps ? tsW + pad : 0.0) +
         (config.lineNumbers ? numW + pad : 0.0) +
@@ -191,7 +196,7 @@ class SessionGutterParagraphCache {
       ..pushStyle(
         ui.TextStyle(
           fontFamily: fontFamily,
-          fontFamilyFallback: const [],
+          fontFamilyFallback: DesktopTokens.monoFallback,
           fontSize: fontSize,
           color: color,
         ),

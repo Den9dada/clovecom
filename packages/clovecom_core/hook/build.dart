@@ -46,7 +46,7 @@ Future<void> main(List<String> arguments) async {
     await batFile.writeAsString(
       '@echo off\r\n'
       'call "$vcvars" >nul || exit /b 1\r\n'
-      'cl.exe /nologo /LD /O2 /MD /std:c++17 /utf-8 '
+      'cl.exe /nologo /LD /O2 /MT /std:c++17 /utf-8 '
       '/EHsc /DUNICODE /D_UNICODE /DNOMINMAX /D_HAS_EXCEPTIONS=0 '
       '/I"${File.fromUri(headerUri).parent.path}" '
       '"${File.fromUri(sourceUri).path}" '

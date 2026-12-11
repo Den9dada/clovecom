@@ -64,6 +64,7 @@ class DesktopHScrollState extends State<DesktopHScroll> {
 
   void _onPointerSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent) return;
+    if (!_controller.hasClients) return;
     final mods = HardwareKeyboard.instance;
     // Ctrl+滚轮保留给字号缩放，不触发横向滚动。
     if (mods.isControlPressed) return;
@@ -72,14 +73,17 @@ class DesktopHScrollState extends State<DesktopHScroll> {
     final shift = mods.isShiftPressed;
     if (widget.wheelRequiresModifier && !shift) return;
     if (!widget.wheelRequiresModifier && shift) return;
-    final position =
-        (_controller.hasClients ? _controller.position.pixels : 0.0) + delta;
-    _controller.jumpTo(
-      position.clamp(
-        _controller.position.minScrollExtent,
-        _controller.position.maxScrollExtent,
-      ),
-    );
+    GestureBinding.instance.pointerSignalResolver.register(event, (resolved) {
+      if (!mounted || !_controller.hasClients) return;
+      final scroll = resolved as PointerScrollEvent;
+      final position = _controller.position;
+      if (!position.hasContentDimensions) return;
+      final target = (position.pixels + scroll.scrollDelta.dy).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      _controller.jumpTo(target);
+    });
   }
 
   @override

@@ -11,7 +11,7 @@ import 'app_update_dialog.dart';
 /// 标题栏更新控件：
 /// - 未检测到更新时为下拉列表按键（当前版本、检测更新间隔子列表、检测更新）；
 /// - 检测到更新后切换为更新按键，点击后开始下载；
-/// - 下载中按键中心显示下载进度，外框为圆形进度条；
+/// - 下载中显示紧凑圆形进度条（悬停提示中展示百分比进度）；
 /// - 下载完成后切换为重启安装按键。
 class AppUpdateMenuButton extends StatefulWidget {
   const AppUpdateMenuButton({
@@ -228,38 +228,20 @@ class _AppUpdateMenuButtonState extends State<AppUpdateMenuButton> {
               : '正在下载新版本 $version（$percent%）',
           child: SizedBox(
             key: const ValueKey('app-update-check-button'),
-            width: 32,
-            height: 32,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Positioned.fill(
-                  child: CircularProgressIndicator(
-                    key: const ValueKey('app-update-progress-ring'),
-                    value: fraction,
-                    strokeWidth: 2.2,
-                    color: tokens.accentPrimary,
-                    backgroundColor: tokens.accentSubtle,
-                  ),
+            width: 28,
+            height: 28,
+            child: Center(
+              child: SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  key: const ValueKey('app-update-progress-ring'),
+                  value: fraction,
+                  strokeWidth: 2.0,
+                  color: tokens.accentPrimary,
+                  backgroundColor: tokens.accentSubtle,
                 ),
-                Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      percent == null ? '…' : '$percent%',
-                      key: const ValueKey('app-update-progress-text'),
-                      style: TextStyle(
-                        fontSize: TraeWorkFontSizes.badgeCompact,
-                        fontWeight: FontWeight.w600,
-                        height: 1.0,
-                        color: tokens.accentPrimary,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -273,21 +255,19 @@ class _AppUpdateMenuButtonState extends State<AppUpdateMenuButton> {
           message: '正在重启并安装新版本 $version…',
           child: SizedBox(
             key: const ValueKey('app-update-check-button'),
-            width: 32,
-            height: 32,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Positioned.fill(
-                  child: CircularProgressIndicator(
-                    key: const ValueKey('app-update-progress-ring'),
-                    strokeWidth: 2.2,
-                    color: tokens.statusSuccess,
-                    backgroundColor: tokens.borderSubtle,
-                  ),
+            width: 28,
+            height: 28,
+            child: Center(
+              child: SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  key: const ValueKey('app-update-progress-ring'),
+                  strokeWidth: 2.0,
+                  color: tokens.statusSuccess,
+                  backgroundColor: tokens.borderSubtle,
                 ),
-                Icon(Icons.restart_alt, size: 15, color: tokens.statusSuccess),
-              ],
+              ),
             ),
           ),
         ),

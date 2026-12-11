@@ -1,7 +1,11 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:window_manager/window_manager.dart';
 
 import '../../shared/design_system/desktop_theme.dart';
 import '../../shared/design_system/theme/app_design_tokens.dart';
@@ -27,23 +31,82 @@ class HomeView extends StatefulWidget {
   State<HomeView> createState() => _HomeViewState();
 }
 
-class _HomeViewState extends State<HomeView> {
+class _HomeViewState extends State<HomeView> with WindowListener {
   PageModuleId _activeModule = PageModuleId.communication;
   bool _navigationExpanded = true;
   double _navigationWidth = AppWindowMetrics.navWidth;
   double? _navigationDragWidth;
+  final ValueNotifier<({bool maximized, bool focused})> _win10WindowState =
+      ValueNotifier((maximized: false, focused: true));
   static const _modules = AppModuleRegistry.modules;
+
+  static bool get _isWindows10Desktop {
+    if (kIsWeb || !Platform.isWindows) return false;
+    final match = RegExp(
+      r'Build\s+(\d+)',
+    ).firstMatch(Platform.operatingSystemVersion);
+    final build = int.tryParse(match?.group(1) ?? '');
+    return build != null && build < 22000;
+  }
 
   @override
   void initState() {
     super.initState();
     FocusManager.instance.addEarlyKeyEventHandler(_handleModuleShortcut);
+    if (_isWindows10Desktop) {
+      windowManager.addListener(this);
+      _syncWin10MaximizedState();
+    }
+  }
+
+  Future<void> _syncWin10MaximizedState() async {
+    try {
+      final maximized = await windowManager.isMaximized();
+      if (!mounted) return;
+      final current = _win10WindowState.value;
+      if (current.maximized != maximized) {
+        _win10WindowState.value = (
+          maximized: maximized,
+          focused: current.focused,
+        );
+      }
+    } catch (_) {
+      // Widget 测试环境无原生 window_manager 通道时忽略。
+    }
   }
 
   @override
   void dispose() {
+    if (_isWindows10Desktop) {
+      windowManager.removeListener(this);
+    }
+    _win10WindowState.dispose();
     FocusManager.instance.removeEarlyKeyEventHandler(_handleModuleShortcut);
     super.dispose();
+  }
+
+  @override
+  void onWindowMaximize() {
+    final current = _win10WindowState.value;
+    _win10WindowState.value = (maximized: true, focused: current.focused);
+  }
+
+  @override
+  void onWindowUnmaximize() {
+    final current = _win10WindowState.value;
+    _win10WindowState.value = (maximized: false, focused: current.focused);
+  }
+
+  @override
+  void onWindowFocus() {
+    final current = _win10WindowState.value;
+    _win10WindowState.value = (maximized: current.maximized, focused: true);
+  }
+
+  @override
+  void onWindowBlur() {
+    final current = _win10WindowState.value;
+    _win10WindowState.value = (maximized: current.maximized, focused: false);
   }
 
   KeyEventResult _handleModuleShortcut(KeyEvent event) {
@@ -100,7 +163,7 @@ class _HomeViewState extends State<HomeView> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    final content = Scaffold(
       body: Column(
         children: [
           DesktopTitleBar(
@@ -148,6 +211,28 @@ class _HomeViewState extends State<HomeView> {
           _StatusBarWidget(moduleId: _activeModule),
         ],
       ),
+    );
+    if (!_isWindows10Desktop) return content;
+    return ValueListenableBuilder<({bool maximized, bool focused})>(
+      valueListenable: _win10WindowState,
+      child: content,
+      builder: (context, winState, child) {
+        final tokens = context.tokens;
+        return DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: winState.maximized
+              ? const BoxDecoration()
+              : BoxDecoration(
+                  border: Border.all(
+                    color: winState.focused
+                        ? tokens.borderDefault
+                        : tokens.borderSubtle,
+                    width: 1,
+                  ),
+                ),
+          child: child,
+        );
+      },
     );
   }
 }

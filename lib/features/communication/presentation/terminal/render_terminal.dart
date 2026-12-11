@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -352,6 +353,24 @@ class RenderTerminalBox extends RenderBox {
     return TerminalCellPos(col, row);
   }
 
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    PaintingBinding.instance.systemFonts.addListener(_onSystemFontsChanged);
+  }
+
+  @override
+  void detach() {
+    PaintingBinding.instance.systemFonts.removeListener(_onSystemFontsChanged);
+    super.detach();
+  }
+
+  void _onSystemFontsChanged() {
+    _measureCellMetrics();
+    _clearCache();
+    markNeedsLayout();
+  }
+
   void _measureCellMetrics() {
     final builder = ui.ParagraphBuilder(
       ui.ParagraphStyle(
@@ -362,7 +381,7 @@ class RenderTerminalBox extends RenderBox {
     )..pushStyle(
         ui.TextStyle(
           fontFamily: kTerminalFontFamily,
-          fontFamilyFallback: const [],
+          fontFamilyFallback: DesktopTokens.monoFallback,
           fontSize: _fontSize,
           height: 1.25,
         ),

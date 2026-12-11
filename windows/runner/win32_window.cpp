@@ -282,7 +282,13 @@ void Win32Window::UpdateTheme(HWND const window) {
 
   if (result == ERROR_SUCCESS) {
     BOOL enable_dark_mode = light_mode == 0;
-    DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
-                          &enable_dark_mode, sizeof(enable_dark_mode));
+    // Win10 2004+ / Win11 使用属性 20，Win10 1809–1909 回退属性 19。
+    if (FAILED(DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
+                                     &enable_dark_mode,
+                                     sizeof(enable_dark_mode)))) {
+      constexpr DWORD kDwmwaUseImmersiveDarkModeBefore20H1 = 19;
+      DwmSetWindowAttribute(window, kDwmwaUseImmersiveDarkModeBefore20H1,
+                            &enable_dark_mode, sizeof(enable_dark_mode));
+    }
   }
 }

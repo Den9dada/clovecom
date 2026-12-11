@@ -166,6 +166,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   final _gutterText = _GutterTextCache();
   double _monoCharWidth = 0;
   double _monoCharFontSize = -1;
+  TextScaler? _monoCharScaler;
   int _hexAsciiStride = 16;
   final _selection = DebugSessionSelection();
   final FocusNode _hexSelectionFocus = FocusNode(
@@ -197,6 +198,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     _visibleTextLayouts.invalidate();
     _monoCharWidth = 0;
     _monoCharFontSize = -1;
+    _monoCharScaler = null;
     _rowStyle = null;
     if (mounted) _viewportChanges.value++;
   }
@@ -794,18 +796,40 @@ class _DataViewState extends State<CommunicationSessionDataView> {
           display.follow &&
           _towardsOlder == false &&
           !_selection.hasText &&
-          event.metrics.extentAfter < 1 &&
-          _window.lastOrNull?.sequence == session.latestSequence) {
-        final generation = _generation;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && generation == _generation && _towardsOlder == false) {
-            _returnToLatest();
-          }
-        });
-        WidgetsBinding.instance.ensureVisualUpdate();
+          event.metrics.extentAfter < 1) {
+        if (_window.lastOrNull?.sequence == session.latestSequence) {
+          _tryScheduleReturnToLatest(extentAfter: event.metrics.extentAfter);
+        } else {
+          _checkEdges();
+        }
       }
     }
     return false;
+  }
+
+  void _tryScheduleReturnToLatest({required double extentAfter}) {
+    if (_scrollbarPreview.value != null ||
+        _following ||
+        !display.follow ||
+        _towardsOlder != false ||
+        _selection.hasText ||
+        extentAfter >= 1 ||
+        _window.lastOrNull?.sequence != session.latestSequence) {
+      return;
+    }
+    final generation = _generation;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          generation == _generation &&
+          !_following &&
+          display.follow &&
+          _towardsOlder == false &&
+          !_selection.hasText &&
+          _window.lastOrNull?.sequence == session.latestSequence) {
+        _returnToLatest();
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   bool get _canScrollOlder {
@@ -1322,8 +1346,21 @@ class _DataViewState extends State<CommunicationSessionDataView> {
           _continueWheelScroll();
           _scheduleAnchorUpdate();
           _checkEdges();
+          if (!older &&
+              _scroll.hasClients &&
+              _scroll.position.hasContentDimensions) {
+            _tryScheduleReturnToLatest(
+              extentAfter: _scroll.position.extentAfter,
+            );
+          }
         }
       });
+    } else if (!older &&
+        mounted &&
+        generation == _generation &&
+        _scroll.hasClients &&
+        _scroll.position.hasContentDimensions) {
+      _tryScheduleReturnToLatest(extentAfter: _scroll.position.extentAfter);
     }
   }
 
@@ -1608,6 +1645,9 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     ),
     fontSize: display.fontSize,
     maxSequence: _window.isEmpty ? 1 : _window.last.sequence,
+    textScaler: mounted
+        ? MediaQuery.textScalerOf(context)
+        : TextScaler.noScaling,
   );
 
   double get _timestampWidth => _gutterMetrics.timestampWidth;
@@ -1820,8 +1860,10 @@ class _DataViewState extends State<CommunicationSessionDataView> {
       scaler: MediaQuery.textScalerOf(context),
       locale: Localizations.maybeLocaleOf(context),
     );
-    // 按当前字号与真实已加载的 MapleMonoCN 精确测算单字符宽
-    if (_monoCharWidth <= 0 || _monoCharFontSize != display.fontSize) {
+    // 按当前字号、系统文本缩放与真实已加载的 MapleMonoCN 精确测算单字符宽
+    if (_monoCharWidth <= 0 ||
+        _monoCharFontSize != display.fontSize ||
+        _monoCharScaler != gutterStyle.scaler) {
       final probe = TextPainter(
         text: TextSpan(
           text: '0123456789ABCDEF',
@@ -1836,6 +1878,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
       )..layout();
       _monoCharWidth = probe.width / 16.0;
       _monoCharFontSize = display.fontSize;
+      _monoCharScaler = gutterStyle.scaler;
       probe.dispose();
     }
     // 严格按像素预算从大到小选出可 100% 完整容纳的最大每行字节数（16 / 12 / 8 / 4 / 2 / 1）

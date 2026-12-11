@@ -1,5 +1,9 @@
-cmake_minimum_required(VERSION 3.14)
+cmake_minimum_required(VERSION 3.15)
 project(clovecom_lua LANGUAGES C)
+if(MSVC)
+  # 静态链接 VC++ 运行库（/MT），避免干净 Win10 / LTSC 机器在 lua\ 子目录缺少 VCRUNTIME140.dll。
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
 set(LUA_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/lua")
 file(GLOB LUA_SOURCES CONFIGURE_DEPENDS "${LUA_ROOT}/src/*.c")
 list(REMOVE_ITEM LUA_SOURCES "${LUA_ROOT}/src/lua.c" "${LUA_ROOT}/src/luac.c")

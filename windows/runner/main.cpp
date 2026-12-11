@@ -42,8 +42,14 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   if (!window.Create(L"clovecom", origin, size)) {
     LogStartupEvent(L"Flutter window creation failed");
     window.Destroy();
-    ::MessageBoxW(nullptr, L"CloveCom failed to create the Flutter window.",
-                  L"CloveCom startup error", MB_OK | MB_ICONERROR);
+    ::MessageBoxW(
+        nullptr,
+        L"CloveCom failed to create the Flutter window (Impeller GPU "
+        L"backend).\r\n\r\n"
+        L"Please ensure Direct3D 11 hardware acceleration is available and "
+        L"your graphics driver is up to date (especially on Windows 10, "
+        L"virtual machines, or Remote Desktop).",
+        L"CloveCom startup error", MB_OK | MB_ICONERROR);
     if (SUCCEEDED(com_initialization)) ::CoUninitialize();
     return EXIT_FAILURE;
   }

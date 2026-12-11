@@ -457,6 +457,8 @@ class _TerminalSessionViewState extends State<TerminalSessionView> {
     }
   }
 
+  double _wheelRemainder = 0;
+
   void _handlePointerSignal(PointerSignalEvent signal) {
     if (signal is! PointerScrollEvent) return;
     if (HardwareKeyboard.instance.isControlPressed) {
@@ -475,8 +477,18 @@ class _TerminalSessionViewState extends State<TerminalSessionView> {
       }
       return;
     }
-    final lines = (signal.scrollDelta.dy / 36).round();
-    if (lines != 0) _controller.scrollDelta(lines);
+    const pixelsPerLine = 36.0;
+    final dy = signal.scrollDelta.dy;
+    if (dy == 0) return;
+    if (_wheelRemainder != 0 && _wheelRemainder.sign != dy.sign) {
+      _wheelRemainder = 0;
+    }
+    _wheelRemainder += dy;
+    final lines = _wheelRemainder ~/ pixelsPerLine;
+    if (lines != 0) {
+      _wheelRemainder -= lines * pixelsPerLine;
+      _controller.scrollDelta(lines);
+    }
   }
 
   void _handlePointerDown(PointerDownEvent event) {

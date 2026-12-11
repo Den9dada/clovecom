@@ -112,13 +112,17 @@ class WindowsHighResolutionTimer {
   factory WindowsHighResolutionTimer(void Function() signal) {
     const highResolution = 0x2;
     const synchronizeAndModify = 0x00100002;
-    final timer = _createTimer(
+    var timer = _createTimer(
       nullptr,
       nullptr,
       highResolution,
       synchronizeAndModify,
     );
-    if (timer == nullptr) throw StateError('创建 Windows 高分辨率定时器失败');
+    if (timer == nullptr) {
+      // Windows 10 < 1803 不支持 CREATE_WAITABLE_TIMER_HIGH_RESOLUTION，回退标准定时器。
+      timer = _createTimer(nullptr, nullptr, 0, synchronizeAndModify);
+    }
+    if (timer == nullptr) throw StateError('创建 Windows 定时器失败');
     try {
       return WindowsHighResolutionTimer._(timer, WindowsEventWait(signal));
     } catch (_) {
