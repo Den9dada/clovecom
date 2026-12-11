@@ -1077,7 +1077,13 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     _requestHistorySeek();
     if (_scrollbarPreview.value == 1 || !_debug.isSeeking) {
       _scrollbarPreview.value = null;
-      if (_scroll.hasClients && _scroll.position.hasContentDimensions) {
+      final range = _historyRange;
+      if (range != null &&
+          _coversHistory(range) &&
+          !_correcting &&
+          _scroll.nextLayoutOffset == null &&
+          _scroll.hasClients &&
+          _scroll.position.hasContentDimensions) {
         final extentAfter = _scroll.position.extentAfter;
         if (extentAfter < 1 &&
             !_following &&
