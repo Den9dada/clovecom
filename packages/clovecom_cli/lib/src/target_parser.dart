@@ -2,6 +2,8 @@ import 'package:clovecom_core/clovecom_core.dart';
 
 import 'exit_codes.dart';
 
+int _ephemeralSeq = 0;
+
 /// 解析后的 CLI 通信目标，直接持有规范 [ConnectionDefinition]。
 class ResolvedTarget {
   const ResolvedTarget({
@@ -38,7 +40,8 @@ ResolvedTarget resolveCommunicationTarget(
   if (target.isEmpty) {
     throw CliException('缺少通信目标', exitCode: CliExitCodes.usage, code: 'usage');
   }
-  final ephemeralId = 'cli-${DateTime.now().microsecondsSinceEpoch}';
+  final ephemeralId =
+      'cli-${DateTime.now().microsecondsSinceEpoch}-${++_ephemeralSeq}';
 
   // 1. 串口目标：支持裸 COMx 或行内参数 COMx@baud[,8N1[,flow]]
   final serialMatch = RegExp(

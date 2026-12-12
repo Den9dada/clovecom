@@ -238,5 +238,10 @@ void main() {
     expect(srv.definition.protocol, InterfaceProtocol.tcpServer);
     expect(srv.definition.tcpServer.nicKey, '10.0.0.2');
     expect(srv.definition.tcpServer.localPort, 8080);
+
+    // 同一毫秒内连续解析多个临时目标不得产生重复的 definition.id（防止 Windows 低精度时钟碰撞）
+    final t1 = resolveCommunicationTarget('tcp://127.0.0.1:5001');
+    final t2 = resolveCommunicationTarget('tcp://127.0.0.1:5002');
+    expect(t1.definition.id, isNot(t2.definition.id));
   });
 }
