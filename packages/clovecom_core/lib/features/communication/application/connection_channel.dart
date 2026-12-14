@@ -101,9 +101,24 @@ class ConnectionChannel {
   final _WriteScheduler _sends;
   final loopChanges = CoreValueNotifier(0);
   final lifecycle = ConnectionLifecycleState();
+  StreamController<RawPacket>? _packets;
+  bool _disposed = false;
 
   ConnectionTaskScope? task;
   SerialWorkerLoop? workerLoop;
+
+  Stream<RawPacket> get packets {
+    if (_disposed) return const Stream.empty();
+    return (_packets ??= StreamController<RawPacket>.broadcast(sync: true))
+        .stream;
+  }
+
+  void deliverPacket(RawPacket packet) {
+    final controller = _packets;
+    if (controller != null && !controller.isClosed && controller.hasListener) {
+      controller.add(packet);
+    }
+  }
 
   ConnectionPhase _phase = ConnectionPhase.closed;
   int _epoch = 0;
@@ -133,6 +148,12 @@ class ConnectionChannel {
   void notifyLoopProgress() => loopChanges.value++;
 
   void dispose() {
+    _disposed = true;
+    final controller = _packets;
+    _packets = null;
+    if (controller != null && !controller.isClosed) {
+      unawaited(controller.close());
+    }
     loopChanges.dispose();
   }
 

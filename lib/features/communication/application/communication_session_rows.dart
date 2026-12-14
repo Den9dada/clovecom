@@ -58,6 +58,8 @@ class SessionDisplayRows {
   (int, int)? _cachedSequences;
   final IncrementalProtocolProjector protocolProjector =
       IncrementalProtocolProjector();
+  final IncrementalFramingProjector framingProjector =
+      IncrementalFramingProjector();
 
   int get _rowByteStride => _hexAscii ? _hexAsciiStride : _bytesPerRow;
 
@@ -220,8 +222,6 @@ class SessionDisplayRows {
     if (liveTail &&
         previousLiveTail &&
         !filterChanged &&
-        (framing == SessionFramingMode.raw ||
-            framing == SessionFramingMode.protocol) &&
         previous != null &&
         previous.isNotEmpty &&
         records.isNotEmpty) {
@@ -239,30 +239,69 @@ class SessionDisplayRows {
         sourceIncremental = true;
       }
     }
-    final filtered = hideReceive
-        ? _filterReceive(records, framing == SessionFramingMode.raw ? firstUnindexed : 0)
-        : records;
     late final List<SessionRecord> visible;
-    var protocolIncremental = false;
-    if (framing == SessionFramingMode.raw) {
+    var keepIncremental = false;
+    var replacedTailSequence = -1;
+    if (hideReceive) {
       protocolProjector.reset();
-      visible = filtered;
-    } else if (framing == SessionFramingMode.protocol && frameProtocol != null) {
+      framingProjector.reset();
+      final filteredStep = _filterReceiveIncremental(
+        records,
+        sourceIncremental ? firstUnindexed : 0,
+      );
+      visible = filteredStep.visible;
+      expired = filteredStep.expired;
+      firstUnindexed = filteredStep.firstUnindexed;
+      keepIncremental = filteredStep.incremental;
+    } else if (framing == SessionFramingMode.raw) {
+      protocolProjector.reset();
+      framingProjector.reset();
+      visible = records;
+      keepIncremental = true;
+    } else if (framing == SessionFramingMode.protocol &&
+        frameProtocol != null) {
+      framingProjector.reset();
       if (liveTail) {
         final step = protocolProjector.project(
-          filtered,
+          records,
           protocol: frameProtocol,
           firstUnindexedSource: firstUnindexed,
-          canIncremental: sourceIncremental && !hideReceive,
+          canIncremental: sourceIncremental,
         );
         visible = step.visible;
         firstUnindexed = step.firstUnindexed;
         expired = step.expired;
-        protocolIncremental = step.incremental;
+        keepIncremental = step.incremental;
       } else {
         // 历史分页回看使用独立单页快照解码，不污染实时尾部的流式解码器状态。
         visible = projectSessionRecords(
-          filtered,
+          records,
+          mode: framing,
+          frameProtocol: frameProtocol,
+          frameGapMs: frameGapMs,
+        );
+      }
+    } else if (framing == SessionFramingMode.timeout ||
+        framing == SessionFramingMode.newline) {
+      protocolProjector.reset();
+      if (liveTail) {
+        final step = framingProjector.project(
+          records,
+          mode: framing,
+          frameGapMs: frameGapMs,
+          firstUnindexedSource: firstUnindexed,
+          canIncremental: sourceIncremental,
+        );
+        visible = step.visible;
+        firstUnindexed = step.firstUnindexed;
+        expired = step.expired;
+        keepIncremental = step.incremental;
+        if (keepIncremental && firstUnindexed < visible.length) {
+          replacedTailSequence = visible[firstUnindexed].sequence;
+        }
+      } else {
+        visible = projectSessionRecords(
+          records,
           mode: framing,
           frameProtocol: frameProtocol,
           frameGapMs: frameGapMs,
@@ -270,8 +309,9 @@ class SessionDisplayRows {
       }
     } else {
       protocolProjector.reset();
+      framingProjector.reset();
       visible = projectSessionRecords(
-        filtered,
+        records,
         mode: framing,
         frameProtocol: frameProtocol,
         frameGapMs: frameGapMs,
@@ -291,11 +331,8 @@ class SessionDisplayRows {
       _lastSentHex = _lastSentText = null;
       _lastSentSplitText = null;
     }
-    final keepIncremental =
-        (!hideReceive && framing == SessionFramingMode.raw) ||
-        protocolIncremental;
+    if (!filterChanged && identical(_visible, visible)) return false;
     if (!keepIncremental) {
-      if (!filterChanged && identical(_visible, visible)) return false;
       firstUnindexed = 0;
       expired = 0;
     }
@@ -307,8 +344,15 @@ class SessionDisplayRows {
       _cachedSequences = null;
     } else if (_cachedSequences case (final firstCached, final lastCached)) {
       final first = visible.first.sequence, last = visible.last.sequence;
-      if (firstCached < first || lastCached > last) {
-        _cache.removeWhere((id, _) => id.$1 < first || id.$1 > last);
+      if (firstCached < first ||
+          lastCached > last ||
+          replacedTailSequence >= 0) {
+        _cache.removeWhere(
+          (id, _) =>
+              id.$1 < first ||
+              id.$1 > last ||
+              (replacedTailSequence >= 0 && id.$1 >= replacedTailSequence),
+        );
         // 淘汰前的边界可以更宽；清理后收紧，以免下一次追加时再次扫描。
         _cachedSequences = _cache.isEmpty
             ? null
@@ -318,13 +362,21 @@ class SessionDisplayRows {
     return true;
   }
 
-  List<SessionRecord> _filterReceive(List<SessionRecord> records, int overlap) {
-    if (overlap == 0) {
+  ProtocolProjectionStep _filterReceiveIncremental(
+    List<SessionRecord> records,
+    int overlap,
+  ) {
+    if (overlap == 0 || records.isEmpty) {
       List<SessionRecord>? visible;
       for (final record in records) {
         if (record.sent || record.packet == null) (visible ??= []).add(record);
       }
-      return visible ?? (_visible.isEmpty ? _visible : const []);
+      return ProtocolProjectionStep(
+        visible: visible ?? (_visible.isEmpty ? _visible : const []),
+        expired: 0,
+        firstUnindexed: 0,
+        incremental: false,
+      );
     }
 
     final first = records.first.sequence;
@@ -332,6 +384,7 @@ class SessionDisplayRows {
     while (expired < _visible.length && _visible[expired].sequence < first) {
       expired++;
     }
+    final keptCount = _visible.length - expired;
     List<SessionRecord>? updated;
     for (var index = overlap; index < records.length; index++) {
       final record = records[index];
@@ -339,7 +392,15 @@ class SessionDisplayRows {
         (updated ??= _visible.sublist(expired)).add(record);
       }
     }
-    return updated ?? (expired == 0 ? _visible : _visible.sublist(expired));
+    final visible =
+        updated ?? (expired == 0 ? _visible : _visible.sublist(expired));
+    final canReuse = keptCount > 0;
+    return ProtocolProjectionStep(
+      visible: visible,
+      expired: canReuse ? expired : 0,
+      firstUnindexed: canReuse ? keptCount : 0,
+      incremental: canReuse,
+    );
   }
 
   void _indexRows(
@@ -353,10 +414,14 @@ class SessionDisplayRows {
       _rowsBeforeWindow = 0;
     } else {
       // 用绝对行尾记录窗口移动，移除旧记录时无需重写重叠区。
-      for (var i = 0; i < expired; i++) {
+      for (var i = 0; i < expired && ends.isNotEmpty; i++) {
         _rowsBeforeWindow = ends.removeFirst();
       }
-      end = ends.last;
+      // 若末尾未封口记录被替换，仅裁剪超出已封口前缀的尾部项。
+      while (ends.length > firstUnindexed) {
+        ends.removeLast();
+      }
+      end = ends.isEmpty ? _rowsBeforeWindow : ends.last;
     }
     final stride = _rowByteStride;
     for (var index = firstUnindexed; index < records.length; index++) {
@@ -528,6 +593,16 @@ class SessionDisplayRow {
     return _decodedText!;
   }
 
+  ({
+    String offset,
+    String hexPart,
+    String asciiPart,
+    int byteCount,
+    int stride,
+    String? peer,
+  })?
+  _cachedHexAscii;
+
   /// 返回按 `stride`（16 或 8 字节/行）结构化分段，供 UI 按固定列宽像素级对齐及字节联动选区。
   ({
     String offset,
@@ -538,6 +613,10 @@ class SessionDisplayRow {
     String? peer,
   })
   hexAsciiParts({int stride = _hexAsciiBytesPerRow}) {
+    final cached = _cachedHexAscii;
+    if (cached != null && cached.stride == stride) {
+      return cached;
+    }
     final packet = record.packet;
     if (packet == null) {
       return (
@@ -579,7 +658,7 @@ class SessionDisplayRow {
       }
     }
     asciiSb.write('|');
-    return (
+    return _cachedHexAscii = (
       offset: offset,
       hexPart: hexSb.toString(),
       asciiPart: asciiSb.toString(),

@@ -15,6 +15,7 @@ abstract final class LuaFrameType {
   static const int bytesResp = 0x14;
   static const int outputWriteReq = 0x15;
   static const int errorResp = 0x16;
+  static const int recvStreamReq = 0x17;
   static const int validateReq = 0x20;
   static const int validateResp = 0x21;
 }
@@ -91,59 +92,119 @@ abstract final class LuaBinaryCodec {
   static int readUint32(Uint8List body, int offset) =>
       ByteData.sublistView(body, offset, offset + 4).getUint32(0, Endian.little);
 
-  /// 流式二进制帧解码器：按长度前缀直接切帧，零 UTF-8 重复扫描。
+  /// 流式二进制帧解码器：按长度前缀直接切帧，游标倍增缓冲避免分块 O(K²) 拷贝。
   static Stream<LuaIpcFrame> decodeStream(Stream<List<int>> source) async* {
     var buffer = Uint8List(0);
-    var offset = 0;
+    var head = 0;
+    var tail = 0;
 
     await for (final chunk in source) {
       if (chunk.isEmpty) continue;
-      final remaining = buffer.length - offset;
-      if (remaining == 0) {
-        buffer = chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
-        offset = 0;
-      } else {
-        final merged = Uint8List(remaining + chunk.length);
-        merged.setRange(0, remaining, buffer, offset);
-        merged.setRange(remaining, merged.length, chunk);
-        buffer = merged;
-        offset = 0;
+      final remaining = tail - head;
+      if (remaining == 0 &&
+          chunk is Uint8List &&
+          chunk.length >= 9 &&
+          buffer.isEmpty) {
+        // 单块完整到达的常见快路径：先直接扫描，仅在存在半帧尾部时才拷贝进复用缓冲。
+        var pos = 0;
+        while (chunk.length - pos >= 4) {
+          final payloadLen = ByteData.sublistView(
+            chunk,
+            pos,
+            pos + 4,
+          ).getUint32(0, Endian.little);
+          if (payloadLen < 5 || payloadLen > maxFramePayload) {
+            throw const LuaHostError('ResourceLimit', '工作进程输出帧长度无效或超限');
+          }
+          final totalLen = 4 + payloadLen;
+          if (chunk.length - pos < totalLen) break;
+          final type = chunk[pos + 4];
+          final id = ByteData.sublistView(
+            chunk,
+            pos + 5,
+            pos + 9,
+          ).getUint32(0, Endian.little);
+          final bodyLen = payloadLen - 5;
+          final body = Uint8List(bodyLen);
+          if (bodyLen > 0) {
+            body.setRange(0, bodyLen, chunk, pos + 9);
+          }
+          pos += totalLen;
+          yield LuaIpcFrame(type: type, id: id, body: body);
+        }
+        final leftover = chunk.length - pos;
+        if (leftover == 0) continue;
+        final cap = leftover < 4096 ? 4096 : leftover * 2;
+        buffer = Uint8List(cap);
+        buffer.setRange(0, leftover, chunk, pos);
+        head = 0;
+        tail = leftover;
+        continue;
       }
 
-      while (buffer.length - offset >= 4) {
+      final needed = remaining + chunk.length;
+      if (buffer.length - tail < chunk.length) {
+        if (buffer.length >= needed) {
+          // 现有容量足够：就地前移未消费字节。
+          if (remaining > 0 && head > 0) {
+            buffer.setRange(0, remaining, buffer, head);
+          }
+          head = 0;
+          tail = remaining;
+        } else {
+          // 倍增扩容，均摊 O(N)。
+          var nextCap = buffer.isEmpty ? 4096 : buffer.length * 2;
+          while (nextCap < needed) {
+            nextCap *= 2;
+          }
+          final grown = Uint8List(nextCap);
+          if (remaining > 0) {
+            grown.setRange(0, remaining, buffer, head);
+          }
+          buffer = grown;
+          head = 0;
+          tail = remaining;
+        }
+      }
+      buffer.setRange(tail, tail + chunk.length, chunk);
+      tail += chunk.length;
+
+      while (tail - head >= 4) {
         final payloadLen = ByteData.sublistView(
           buffer,
-          offset,
-          offset + 4,
+          head,
+          head + 4,
         ).getUint32(0, Endian.little);
         if (payloadLen < 5 || payloadLen > maxFramePayload) {
           throw const LuaHostError('ResourceLimit', '工作进程输出帧长度无效或超限');
         }
         final totalLen = 4 + payloadLen;
-        if (buffer.length - offset < totalLen) break;
-        final type = buffer[offset + 4];
+        if (tail - head < totalLen) break;
+        final type = buffer[head + 4];
         final id = ByteData.sublistView(
           buffer,
-          offset + 5,
-          offset + 9,
+          head + 5,
+          head + 9,
         ).getUint32(0, Endian.little);
-        final body = Uint8List.fromList(
-          Uint8List.sublistView(buffer, offset + 9, offset + totalLen),
-        );
-        offset += totalLen;
+        final bodyLen = payloadLen - 5;
+        final body = Uint8List(bodyLen);
+        if (bodyLen > 0) {
+          body.setRange(0, bodyLen, buffer, head + 9);
+        }
+        head += totalLen;
         yield LuaIpcFrame(type: type, id: id, body: body);
       }
 
-      if (offset == buffer.length) {
-        buffer = Uint8List(0);
-        offset = 0;
-      } else if (offset > 65536) {
-        buffer = Uint8List.fromList(Uint8List.sublistView(buffer, offset));
-        offset = 0;
+      if (head == tail) {
+        head = 0;
+        tail = 0;
+        if (buffer.length > 262144) {
+          buffer = Uint8List(0);
+        }
       }
     }
 
-    if (buffer.length - offset > 0) {
+    if (tail - head > 0) {
       throw const LuaHostError('ProtocolViolation', '工作进程输出帧被截断');
     }
   }

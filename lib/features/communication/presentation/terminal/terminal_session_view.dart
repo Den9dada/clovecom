@@ -87,6 +87,10 @@ class _TerminalSessionViewState extends State<TerminalSessionView> {
 
   // 右键菜单
   final MenuController _contextMenu = MenuController();
+  bool _contextMenuOpen = false;
+  TerminalScrollbarSnapshot? _lastScrollbar;
+  TerminalSearchSnapshot? _lastSearchSnap;
+  bool _lastMouseTracking = false;
   Offset _menuPosition = Offset.zero;
   int _lastSearchTrigger = 0;
   int _lastFontSizeTrigger = 0;
@@ -105,7 +109,6 @@ class _TerminalSessionViewState extends State<TerminalSessionView> {
   void initState() {
     super.initState();
     _attachController();
-    widget.session.addListener(_onSessionStatsChanged);
     _lastSearchTrigger = widget.commands?.searchTrigger ?? 0;
     _lastFontSizeTrigger = widget.commands?.fontSizeTrigger ?? 0;
     _lastClearTrigger = widget.commands?.clearTrigger ?? 0;
@@ -149,6 +152,9 @@ class _TerminalSessionViewState extends State<TerminalSessionView> {
       );
       _controllerOrNull = controller;
       _lastBellCount = controller.bellCount;
+      _lastScrollbar = controller.scrollbar;
+      _lastSearchSnap = controller.searchSnapshot;
+      _lastMouseTracking = controller.isMouseTracking;
       controller.addListener(_onTerminalChanged);
       controller.syncIfNeeded();
     } catch (error) {
@@ -169,9 +175,7 @@ class _TerminalSessionViewState extends State<TerminalSessionView> {
     if (!identical(oldWidget.session, widget.session) ||
         !identical(oldWidget.engineFactory, widget.engineFactory)) {
       _stopAutoscroll();
-      oldWidget.session.removeListener(_onSessionStatsChanged);
       _attachController();
-      widget.session.addListener(_onSessionStatsChanged);
       _selecting = false;
       _activeMouseButton = null;
       _syncCurrentColorScheme();
@@ -190,7 +194,6 @@ class _TerminalSessionViewState extends State<TerminalSessionView> {
     _closeIme();
     widget.commands?.removeListener(_onShellCommand);
     _controllerOrNull?.removeListener(_onTerminalChanged);
-    widget.session.removeListener(_onSessionStatsChanged);
     _focusNode.removeListener(_onFocusChanged);
     _focusNode.dispose();
     _searchController.dispose();
@@ -221,11 +224,35 @@ class _TerminalSessionViewState extends State<TerminalSessionView> {
 
   void _onTerminalChanged() {
     if (!mounted || !_active) return;
+    var needsShellRebuild = false;
     if (_controller.bellCount != _lastBellCount) {
       _lastBellCount = _controller.bellCount;
       _triggerBellFlash();
+      needsShellRebuild = true;
     }
-    setState(() {});
+    final nextBar = _controller.scrollbar;
+    final prevBar = _lastScrollbar;
+    if (prevBar == null ||
+        prevBar.total != nextBar.total ||
+        prevBar.len != nextBar.len ||
+        prevBar.offset != nextBar.offset) {
+      _lastScrollbar = nextBar;
+      needsShellRebuild = true;
+    }
+    final nextSearch = _controller.searchSnapshot;
+    if (!identical(_lastSearchSnap, nextSearch)) {
+      _lastSearchSnap = nextSearch;
+      needsShellRebuild = true;
+    }
+    final nextMouse = _controller.isMouseTracking;
+    if (_lastMouseTracking != nextMouse) {
+      _lastMouseTracking = nextMouse;
+      needsShellRebuild = true;
+    }
+    // 纯画布内容刷新已通过 repaintListenable 直达 RenderTerminalBox，无需整树 setState。
+    if (needsShellRebuild) {
+      setState(() {});
+    }
   }
 
   void _triggerBellFlash() {
@@ -235,10 +262,6 @@ class _TerminalSessionViewState extends State<TerminalSessionView> {
       if (!mounted) return;
       setState(() => _bellFlash = false);
     });
-  }
-
-  void _onSessionStatsChanged() {
-    if (mounted && _active) setState(() {});
   }
 
   void _onFocusChanged() {
@@ -525,7 +548,10 @@ class _TerminalSessionViewState extends State<TerminalSessionView> {
 
     if ((event.buttons & kSecondaryMouseButton) != 0) {
       _contextMenu.close();
-      setState(() => _menuPosition = event.localPosition);
+      setState(() {
+        _menuPosition = event.localPosition;
+        _contextMenuOpen = true;
+      });
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _contextMenu.open();
       });
@@ -839,13 +865,15 @@ class _TerminalSessionViewState extends State<TerminalSessionView> {
               child: MouseRegion(
                 cursor: cursor,
                 child: SizedBox.expand(
-                  child: RenderTerminal(
-                    key: _renderKey,
-                    engine: _controller.engine,
-                    scheme: scheme,
-                    fontSize: display.fontSize,
-                    repaintVersion: _controller.repaintVersion,
-                    hasFocus: _focusNode.hasFocus,
+                  child: RepaintBoundary(
+                    child: RenderTerminal(
+                      key: _renderKey,
+                      engine: _controller.engine,
+                      scheme: scheme,
+                      fontSize: display.fontSize,
+                      repaintVersion: _controller.repaintVersion,
+                      repaintListenable: _controller.repaintListenable,
+                      hasFocus: _focusNode.hasFocus,
                     fixedCols: display.terminalFixedCols,
                     semanticHighlight: display.terminalSemanticHighlight,
                     showLineNumbers: display.lineNumbers,
@@ -873,6 +901,7 @@ class _TerminalSessionViewState extends State<TerminalSessionView> {
                       _lastCaretLocalRect = rect;
                       _syncImeGeometry();
                     },
+                    ),
                   ),
                 ),
               ),
@@ -957,7 +986,14 @@ class _TerminalSessionViewState extends State<TerminalSessionView> {
             child: MenuAnchor(
               controller: _contextMenu,
               style: const MenuStyle(alignment: Alignment.topLeft),
-              menuChildren: _contextMenuItems(),
+              onClose: () {
+                if (mounted && _contextMenuOpen) {
+                  setState(() => _contextMenuOpen = false);
+                }
+              },
+              menuChildren: _contextMenuOpen
+                  ? _contextMenuItems()
+                  : const <Widget>[],
               child: const SizedBox.expand(),
             ),
           ),

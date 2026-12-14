@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import '../../../shared/binary/hex_lookup_tables.dart';
 import '../../../shared/checksum/crc_calculator.dart';
 
 part 'length_coverage.dart';
@@ -693,31 +694,365 @@ class DecodeBatch {
   final int errorCount;
 }
 
+class _CompiledCoverageField {
+  const _CompiledCoverageField({
+    required this.field,
+    required this.derivedRule,
+    required this.derivedLengthFieldIndex,
+    required this.derivedFixedSum,
+    required this.lengthRule,
+  });
+
+  final ProtocolField field;
+  final LengthCoverage? derivedRule;
+  final int derivedLengthFieldIndex;
+  final int derivedFixedSum;
+  final LengthCoverage? lengthRule;
+}
+
+class _CompiledFixedCoverageCheck {
+  const _CompiledFixedCoverageCheck({
+    required this.rule,
+    required this.lengthFieldIndex,
+    required this.startIndex,
+    required this.endIndex,
+  });
+
+  final LengthCoverage rule;
+  final int lengthFieldIndex;
+  final int startIndex;
+  final int endIndex;
+}
+
+/// 预编译解帧执行计划：在构造或刷新元数据时一次性计算字段偏移、识别字节与覆盖索引，
+/// 避免热路径上的 O(F²) 扫描、反复 HashMap 分配与正则/列表查找。
+class _CompiledProtocolPlan {
+  _CompiledProtocolPlan(this.protocol)
+    : header = protocol.header,
+      fixedLength = protocol.fixedLength,
+      usesTail = protocol.usesTail,
+      tail = protocol.usesTail ? protocol.fields.last.fixed! : null,
+      lengthCoverageMode = protocol.lengthCoverageMode,
+      minimumLength = protocol.minimumLength,
+      maxFrameLength = protocol.maxFrameLength,
+      lengthMultiplier = protocol.lengthMultiplier,
+      lengthAdjustment = protocol.lengthAdjustment,
+      recognitionEntries = [
+        for (final e in protocol.recognitionBytes.entries)
+          (offset: e.key, value: e.value),
+      ],
+      fieldBaseOffsets = _computeFieldOffsets(protocol),
+      lengthField = _findLengthField(protocol),
+      lengthFieldOffset = _computeLengthFieldOffset(protocol),
+      coverageFields = protocol.lengthCoverageMode
+          ? _compileCoverageFields(protocol)
+          : null,
+      fixedCoverageChecks = protocol.lengthCoverageMode
+          ? _compileFixedCoverageChecks(protocol)
+          : const [];
+
+  final ProtocolDefinition protocol;
+  final List<int> header;
+  final int? fixedLength;
+  final bool usesTail;
+  final List<int>? tail;
+  final bool lengthCoverageMode;
+  final int minimumLength;
+  final int maxFrameLength;
+  final int lengthMultiplier;
+  final int lengthAdjustment;
+  final List<({int offset, int value})> recognitionEntries;
+  final List<int> fieldBaseOffsets;
+  final ProtocolField? lengthField;
+  final int lengthFieldOffset;
+  final List<_CompiledCoverageField>? coverageFields;
+  final List<_CompiledFixedCoverageCheck> fixedCoverageChecks;
+
+  static List<int> _computeFieldOffsets(ProtocolDefinition protocol) {
+    final fields = protocol.fields;
+    final offsets = List<int>.filled(fields.length, 0, growable: false);
+    if (protocol.lengthCoverageMode) {
+      var sum = 0;
+      for (var i = 0; i < fields.length; i++) {
+        offsets[i] = sum;
+        if (!protocol.isDerived(fields[i].name)) {
+          sum += fields[i].size;
+        }
+      }
+      return offsets;
+    }
+    var prefix = 0;
+    for (var i = 0; i < fields.length; i++) {
+      if (!fields[i].fromEnd) {
+        offsets[i] = prefix;
+        prefix += fields[i].size;
+      }
+    }
+    var suffix = 0;
+    for (var i = fields.length - 1; i >= 0; i--) {
+      if (fields[i].fromEnd) {
+        suffix += fields[i].size;
+        offsets[i] = suffix;
+      }
+    }
+    return offsets;
+  }
+
+  static ProtocolField? _findLengthField(ProtocolDefinition protocol) {
+    if (protocol.lengthCoverageMode ||
+        protocol.fixedLength != null ||
+        protocol.usesTail ||
+        protocol.lengthField == null) {
+      return null;
+    }
+    for (final field in protocol.fields) {
+      if (field.name == protocol.lengthField) return field;
+    }
+    return null;
+  }
+
+  static int _computeLengthFieldOffset(ProtocolDefinition protocol) {
+    final field = _findLengthField(protocol);
+    if (field == null) return 0;
+    return protocol.offsetOf(field, protocol.minimumLength);
+  }
+
+  static List<_CompiledCoverageField> _compileCoverageFields(
+    ProtocolDefinition protocol,
+  ) {
+    final fields = protocol.fields;
+    final indexByName = <String, int>{
+      for (var i = 0; i < fields.length; i++) fields[i].name: i,
+    };
+    final result = <_CompiledCoverageField>[];
+    for (final field in fields) {
+      LengthCoverage? derivedRule;
+      LengthCoverage? lengthRule;
+      for (final rule in protocol.lengthCoverages) {
+        if (derivedRule == null && rule.derivedField == field.name) {
+          derivedRule = rule;
+        }
+        if (lengthRule == null && rule.lengthField == field.name) {
+          lengthRule = rule;
+        }
+      }
+      var derivedLengthIdx = -1;
+      var derivedFixedSum = 0;
+      if (derivedRule != null) {
+        derivedLengthIdx = indexByName[derivedRule.lengthField]!;
+        final first = indexByName[derivedRule.startField]!;
+        final last = indexByName[derivedRule.endField]!;
+        for (var i = first; i <= last; i++) {
+          if (fields[i].name != field.name) {
+            derivedFixedSum += fields[i].size;
+          }
+        }
+      }
+      result.add(
+        _CompiledCoverageField(
+          field: field,
+          derivedRule: derivedRule,
+          derivedLengthFieldIndex: derivedLengthIdx,
+          derivedFixedSum: derivedFixedSum,
+          lengthRule: lengthRule,
+        ),
+      );
+    }
+    return List.unmodifiable(result);
+  }
+
+  static List<_CompiledFixedCoverageCheck> _compileFixedCoverageChecks(
+    ProtocolDefinition protocol,
+  ) {
+    final fields = protocol.fields;
+    final indexByName = <String, int>{
+      for (var i = 0; i < fields.length; i++) fields[i].name: i,
+    };
+    final checks = <_CompiledFixedCoverageCheck>[];
+    for (final rule in protocol.lengthCoverages) {
+      if (rule.derivedField.isNotEmpty) continue;
+      checks.add(
+        _CompiledFixedCoverageCheck(
+          rule: rule,
+          lengthFieldIndex: indexByName[rule.lengthField]!,
+          startIndex: indexByName[rule.startField]!,
+          endIndex: indexByName[rule.endField]!,
+        ),
+      );
+    }
+    return List.unmodifiable(checks);
+  }
+
+  int offsetAt(int fieldIndex, int frameLength) {
+    final field = protocol.fields[fieldIndex];
+    if (field.fromEnd) {
+      return frameLength - fieldBaseOffsets[fieldIndex];
+    }
+    return fieldBaseOffsets[fieldIndex];
+  }
+
+  FrameLayout? resolveLayoutInBuffer(Uint8List buffer, int start, int tail) {
+    final compiled = coverageFields!;
+    final count = compiled.length;
+    final offsets = Int32List(count);
+    final sizes = Int32List(count);
+    final lengthValues = Int32List(count);
+    var offset = 0;
+    for (var i = 0; i < count; i++) {
+      final entry = compiled[i];
+      final field = entry.field;
+      offsets[i] = offset;
+      var size = field.size;
+      final derived = entry.derivedRule;
+      if (derived != null) {
+        final lenVal = lengthValues[entry.derivedLengthFieldIndex];
+        size = lenVal - entry.derivedFixedSum;
+        if (size < 0) {
+          throw FormatException(
+            '长度规则 ${derived.lengthField}（${derived.startField} → ${derived.endField}）：${field.name} = $lenVal - ${entry.derivedFixedSum} = $size，自动长度不能为负数',
+          );
+        }
+      }
+      sizes[i] = size;
+      offset += size;
+      if (offset > maxFrameLength) {
+        throw FormatException(
+          '长度规则导致帧长 $offset 超过最大帧长 $maxFrameLength：${field.name}',
+        );
+      }
+      final rule = entry.lengthRule;
+      if (rule != null) {
+        if (start + offset > tail) return null;
+        final raw =
+            _read(
+                  Uint8List.sublistView(
+                    buffer,
+                    start + offsets[i],
+                    start + offset,
+                  ),
+                  field,
+                  transform: false,
+                )
+                as int;
+        lengthValues[i] = raw;
+        if (raw > maxFrameLength) {
+          throw FormatException(
+            '长度规则 ${rule.lengthField}（${rule.startField} → ${rule.endField}）：$raw 超过最大帧长 $maxFrameLength',
+          );
+        }
+      }
+    }
+    for (final check in fixedCoverageChecks) {
+      var expected = 0;
+      for (var i = check.startIndex; i <= check.endIndex; i++) {
+        expected += sizes[i];
+      }
+      final actual = lengthValues[check.lengthFieldIndex];
+      if (actual != expected) {
+        throw FormatException(
+          '长度规则 ${check.rule.lengthField}（${check.rule.startField} → ${check.rule.endField}）：长度值 $actual 与固定字段总长度 $expected 不一致',
+        );
+      }
+    }
+    final offsetMap = <String, int>{};
+    final sizeMap = <String, int>{};
+    final lengthMap = <String, int>{};
+    for (var i = 0; i < count; i++) {
+      final entry = compiled[i];
+      final name = entry.field.name;
+      offsetMap[name] = offsets[i];
+      sizeMap[name] = sizes[i];
+      if (entry.lengthRule != null) {
+        lengthMap[name] = lengthValues[i];
+      }
+    }
+    return FrameLayout(offsetMap, sizeMap, lengthMap, offset);
+  }
+}
+
 /// 字节流解码器只保留一条连接的未完成帧，UDP 应每个数据报新建实例。
 class FrameDecoder {
-  FrameDecoder(ProtocolDefinition protocol) : _protocol = protocol;
+  FrameDecoder(ProtocolDefinition protocol) : _protocol = protocol {
+    _compilePlans();
+  }
+
   ProtocolDefinition _protocol;
   ProtocolDefinition get protocol => _protocol;
-  late Map<ProtocolDefinition, Map<int, int>> _recognition = {
-    for (final message in protocol.messageTypes)
-      message: message.recognitionBytes,
-  };
-  final List<int> _buffer = [];
+  late _CompiledProtocolPlan _rootPlan;
+  late List<_CompiledProtocolPlan> _messagePlans;
+
+  Uint8List _buffer = Uint8List(0);
   int _head = 0;
-  int get bufferedBytes => _buffer.length - _head;
+  int _tail = 0;
+  int _tailScanCursor = -1;
+  int _tailScanEnd = 0;
+
+  int get bufferedBytes => _tail - _head;
+
+  void _compilePlans() {
+    if (_protocol.isMessageCollection) {
+      _messagePlans = List<_CompiledProtocolPlan>.unmodifiable([
+        for (final message in _protocol.messageTypes)
+          _CompiledProtocolPlan(message),
+      ]);
+    } else {
+      _rootPlan = _CompiledProtocolPlan(_protocol);
+      _messagePlans = const [];
+    }
+  }
+
   void reset() {
-    _buffer.clear();
     _head = 0;
+    _tail = 0;
+    _tailScanCursor = -1;
+    _tailScanEnd = 0;
+  }
+
+  void _appendRange(List<int> bytes, int start, int end) {
+    final count = end - start;
+    if (count <= 0) return;
+    final remaining = _tail - _head;
+    final needed = remaining + count;
+    if (_buffer.length - _tail < count) {
+      if (_buffer.length >= needed) {
+        if (remaining > 0 && _head > 0) {
+          _buffer.setRange(0, remaining, _buffer, _head);
+        }
+        _head = 0;
+        _tail = remaining;
+        _tailScanCursor = -1;
+      } else {
+        var nextCap = _buffer.isEmpty ? 256 : _buffer.length * 2;
+        while (nextCap < needed) {
+          nextCap *= 2;
+        }
+        final grown = Uint8List(nextCap);
+        if (remaining > 0) {
+          grown.setRange(0, remaining, _buffer, _head);
+        }
+        _buffer = grown;
+        _head = 0;
+        _tail = remaining;
+        _tailScanCursor = -1;
+      }
+    }
+    _buffer.setRange(_tail, _tail + count, bytes, start);
+    _tail += count;
   }
 
   void _compactIfNeeded() {
     if (_head == 0) return;
-    if (_head >= _buffer.length) {
-      _buffer.clear();
+    if (_head >= _tail) {
       _head = 0;
-    } else if (_head >= 4096 && _head * 2 >= _buffer.length) {
-      _buffer.removeRange(0, _head);
+      _tail = 0;
+      _tailScanCursor = -1;
+      _tailScanEnd = 0;
+    } else if (_head >= 4096 && _head * 2 >= _tail) {
+      final remaining = _tail - _head;
+      _buffer.setRange(0, remaining, _buffer, _head);
       _head = 0;
+      _tail = remaining;
+      _tailScanCursor = -1;
     }
   }
 
@@ -726,12 +1061,9 @@ class FrameDecoder {
     if (!protocol.hasSameRuntimeSemantics(next)) {
       throw StateError('接收规则变化不能作为编辑信息更新');
     }
-    final recognition = {
-      for (final message in next.messageTypes)
-        message: message.recognitionBytes,
-    };
     _protocol = next;
-    _recognition = recognition;
+    _compilePlans();
+    _tailScanCursor = -1;
   }
 
   DecodeBatch add(List<int> bytes, {bool endOfDatagram = false}) {
@@ -747,18 +1079,13 @@ class FrameDecoder {
     for (var start = 0; start < bytes.length;) {
       final room = protocol.maxFrameLength - bufferedBytes;
       final end = (start + room).clamp(0, bytes.length);
-      if (start == 0 && end == bytes.length) {
-        _buffer.addAll(bytes);
-      } else {
-        for (var i = start; i < end; i++) {
-          _buffer.add(bytes[i]);
-        }
-      }
+      _appendRange(bytes, start, end);
       start = end;
       _drain(frames, report);
       if (bufferedBytes >= protocol.maxFrameLength) {
         report('接收缓存达到帧长上限，丢弃无法解析的数据');
         _head++;
+        _tailScanCursor = -1;
         _compactIfNeeded();
       }
     }
@@ -779,19 +1106,24 @@ class FrameDecoder {
   }) {
     var skipped = 0;
     var cursor = _head;
-    while (cursor < _buffer.length) {
-      final available = _buffer.length - cursor;
-      var protocol = this.protocol;
-      if (protocol.isMessageCollection) {
-        final matches = <ProtocolDefinition>[];
+    final isCollection = _protocol.isMessageCollection;
+    while (cursor < _tail) {
+      final available = _tail - cursor;
+      late _CompiledProtocolPlan plan;
+      if (isCollection) {
+        _CompiledProtocolPlan? singleMatch;
+        List<String>? ambiguousNames;
         var pending = false;
-        for (final message in protocol.messageTypes) {
+        for (var i = 0; i < _messagePlans.length; i++) {
+          final candidate = _messagePlans[i];
+          final entries = candidate.recognitionEntries;
           var mismatch = false;
           var incomplete = false;
-          for (final entry in _recognition[message]!.entries) {
-            if (entry.key >= available) {
+          for (var j = 0; j < entries.length; j++) {
+            final entry = entries[j];
+            if (entry.offset >= available) {
               incomplete = true;
-            } else if (_buffer[cursor + entry.key] != entry.value) {
+            } else if (_buffer[cursor + entry.offset] != entry.value) {
               mismatch = true;
               break;
             }
@@ -799,8 +1131,11 @@ class FrameDecoder {
           if (!mismatch) {
             if (incomplete) {
               pending = true;
+            } else if (singleMatch == null) {
+              singleMatch = candidate;
             } else {
-              matches.add(message);
+              ambiguousNames ??= [singleMatch.protocol.name];
+              ambiguousNames.add(candidate.protocol.name);
             }
           }
         }
@@ -810,17 +1145,21 @@ class FrameDecoder {
           cursor++;
           continue;
         }
-        if (matches.length != 1) {
-          if (matches.length > 1) {
-            report('消息类型匹配存在歧义：${matches.map((m) => m.name).join(' / ')}');
+        if (singleMatch == null || ambiguousNames != null) {
+          if (ambiguousNames != null) {
+            report('消息类型匹配存在歧义：${ambiguousNames.join(' / ')}');
           }
           cursor++;
           skipped++;
           continue;
         }
-        protocol = matches.single;
+        plan = singleMatch;
+      } else {
+        plan = _rootPlan;
       }
-      final header = protocol.header;
+
+      final protocol = plan.protocol;
+      final header = plan.header;
       if (header.isNotEmpty) {
         if (available < header.length) {
           if (!finalInput) break;
@@ -834,11 +1173,12 @@ class FrameDecoder {
           continue;
         }
       }
-      var length = protocol.fixedLength;
+
+      var length = plan.fixedLength;
       FrameLayout? layout;
-      if (protocol.lengthCoverageMode) {
+      if (plan.lengthCoverageMode) {
         try {
-          layout = protocol.resolveLayout(_buffer, start: cursor);
+          layout = plan.resolveLayoutInBuffer(_buffer, cursor, _tail);
           if (layout == null) {
             if (!finalInput) break;
             report('消息类型 ${protocol.name}：数据报结束时长度字段不完整');
@@ -848,57 +1188,69 @@ class FrameDecoder {
           length = layout.frameLength;
         } on FormatException catch (error) {
           report(
-            this.protocol.isMessageCollection
+            isCollection
                 ? '消息类型 ${protocol.name}：${error.message}'
                 : error.message,
           );
           cursor++;
           continue;
         }
-      } else if (protocol.usesTail) {
-        final tail = protocol.fields.last.fixed!;
-        for (
-          var end = protocol.minimumLength;
-          end <= available && end <= protocol.maxFrameLength;
-          end++
-        ) {
-          if (_matches(_buffer, cursor + end - tail.length, tail)) {
+      } else if (plan.usesTail) {
+        final tailBytes = plan.tail!;
+        final scanLimit = available < plan.maxFrameLength
+            ? available
+            : plan.maxFrameLength;
+        final scanStart = _tailScanCursor == cursor &&
+                _tailScanEnd > plan.minimumLength
+            ? _tailScanEnd
+            : plan.minimumLength;
+        for (var end = scanStart; end <= scanLimit; end++) {
+          if (_matches(_buffer, cursor + end - tailBytes.length, tailBytes)) {
             length = end;
             break;
           }
         }
         if (length == null) {
-          if (available >= protocol.maxFrameLength) {
+          if (available >= plan.maxFrameLength) {
             report('最大帧长内未找到帧尾');
+            _tailScanCursor = -1;
             cursor++;
             continue;
           }
-          if (!finalInput) break;
+          if (!finalInput) {
+            _tailScanCursor = cursor;
+            _tailScanEnd = scanLimit + 1;
+            break;
+          }
           report('消息类型 ${protocol.name}：数据报结束时未找到帧尾');
+          _tailScanCursor = -1;
           cursor++;
           continue;
         }
+        _tailScanCursor = -1;
       } else if (length == null) {
-        final field = protocol.fields.firstWhere(
-          (f) => f.name == protocol.lengthField,
-        );
-        final offset = protocol.offsetOf(field, protocol.minimumLength);
+        final field = plan.lengthField!;
+        final offset = plan.lengthFieldOffset;
         if (available < offset + field.size) {
           if (!finalInput) break;
           report('消息类型 ${protocol.name}：数据报结束时长度字段不完整');
           cursor++;
           continue;
         }
-        final lengthBytes = Uint8List(field.size)
-          ..setRange(0, field.size, _buffer, cursor + offset);
+        final lengthBytes = Uint8List.sublistView(
+          _buffer,
+          cursor + offset,
+          cursor + offset + field.size,
+        );
         length =
             (_read(lengthBytes, field, transform: false) as int) *
-                protocol.lengthMultiplier +
-            protocol.lengthAdjustment;
+                plan.lengthMultiplier +
+            plan.lengthAdjustment;
       }
-      if (length < protocol.minimumLength || length > protocol.maxFrameLength) {
+
+      if (length < plan.minimumLength || length > plan.maxFrameLength) {
         report(
-          this.protocol.isMessageCollection
+          isCollection
               ? '消息类型 ${protocol.name}：帧长超出允许范围：$length'
               : '帧长超出允许范围：$length',
         );
@@ -911,12 +1263,15 @@ class FrameDecoder {
         cursor++;
         continue;
       }
+
       final frame = Uint8List(length)..setRange(0, length, _buffer, cursor);
       try {
         final values = <String, Object>{};
-        for (final field in protocol.fields) {
+        final fields = protocol.fields;
+        for (var i = 0; i < fields.length; i++) {
+          final field = fields[i];
           final offset =
-              layout?.offsets[field.name] ?? protocol.offsetOf(field, length);
+              layout?.offsets[field.name] ?? plan.offsetAt(i, length);
           final size = layout?.sizes[field.name] ?? field.size;
           if (field.fixed != null && !_matches(frame, offset, field.fixed!)) {
             throw FormatException('固定字节不匹配：${field.name}');
@@ -946,7 +1301,7 @@ class FrameDecoder {
         cursor += length;
       } on FormatException catch (error) {
         report(
-          this.protocol.isMessageCollection
+          isCollection
               ? '消息类型 ${protocol.name}：${error.message}'
               : error.message,
         );
@@ -958,7 +1313,7 @@ class FrameDecoder {
     _compactIfNeeded();
     if (skipped > 0) {
       report(
-        protocol.isMessageCollection
+        isCollection
             ? '未知消息或非帧头数据：已跳过 $skipped 字节'
             : '已跳过 $skipped 个非帧头字节',
       );
@@ -975,10 +1330,7 @@ bool _matches(List<int> bytes, int offset, List<int> fixed) {
 
 Object _read(Uint8List bytes, ProtocolField field, {bool transform = true}) {
   if (field.type == FieldType.bytes) {
-    return bytes
-        .map((b) => b.toRadixString(16).padLeft(2, '0'))
-        .join()
-        .toUpperCase();
+    return HexLookupTables.hexCompact(bytes);
   }
   final data = ByteData.sublistView(bytes);
   final endian = field.littleEndian ? Endian.little : Endian.big;

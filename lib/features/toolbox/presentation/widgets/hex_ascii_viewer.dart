@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart'
     show kPrimaryMouseButton, kSecondaryMouseButton;
@@ -451,40 +453,42 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
             widget.onScrollChanged?.call(notification.metrics);
             return false;
           },
-          child: ListView.builder(
-            controller: _scrollCtrl,
-            padding: EdgeInsets.zero,
-            itemExtent: _lineHeight,
-            itemCount: count,
-            itemBuilder: (context, row) {
-              final firstByte = row * _bytesPerLine;
-              final cursor =
-                  _cursorOffset >= firstByte &&
-                      _cursorOffset < firstByte + _bytesPerLine
-                  ? _cursorOffset
-                  : -1;
-              return CustomPaint(
-                painter: HexEditorPainter(
-                  bytes: widget.bytes,
-                  baseAddress: widget.baseAddress,
-                  draftByte: _editBuffer[cursor],
-                  cursorOffset: cursor,
-                  selectionStart: selection?.start ?? -1,
-                  selectionEnd: selection?.end ?? -1,
-                  highNibble: _highNibble,
-                  addressRadix: _addressRadix,
-                  addressColWidth: _addressColWidth,
-                  asciiColWidth: asciiWidth,
-                  gap: _gap,
-                  hPad: _hPad,
-                  editable: widget.onByteChanged != null,
-                  cursorColor: cs.primary,
-                  charWidth: charW,
-                  firstByte: firstByte,
-                  cache: _cache!,
-                ),
-              );
-            },
+          child: RepaintBoundary(
+            child: ListView.builder(
+              controller: _scrollCtrl,
+              padding: EdgeInsets.zero,
+              itemExtent: _lineHeight,
+              itemCount: count,
+              itemBuilder: (context, row) {
+                final firstByte = row * _bytesPerLine;
+                final cursor =
+                    _cursorOffset >= firstByte &&
+                        _cursorOffset < firstByte + _bytesPerLine
+                    ? _cursorOffset
+                    : -1;
+                return CustomPaint(
+                  painter: HexEditorPainter(
+                    bytes: widget.bytes,
+                    baseAddress: widget.baseAddress,
+                    draftByte: _editBuffer[cursor],
+                    cursorOffset: cursor,
+                    selectionStart: selection?.start ?? -1,
+                    selectionEnd: selection?.end ?? -1,
+                    highNibble: _highNibble,
+                    addressRadix: _addressRadix,
+                    addressColWidth: _addressColWidth,
+                    asciiColWidth: asciiWidth,
+                    gap: _gap,
+                    hPad: _hPad,
+                    editable: widget.onByteChanged != null,
+                    cursorColor: cs.primary,
+                    charWidth: charW,
+                    firstByte: firstByte,
+                    cache: _cache!,
+                  ),
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -918,16 +922,21 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
 }
 
 class HexPainterCache {
+  static const int _maxAddressCache = 256;
+
   final Color hexColor, asciiColor, addressColor;
   final TextStyle monoStyle;
+  final TextStyle _addressStyle;
   final List<TextPainter> hexTP, ascTP;
+  final LinkedHashMap<String, TextPainter> _addrCache = LinkedHashMap();
 
   HexPainterCache({
     required this.hexColor,
     required this.asciiColor,
     required this.addressColor,
     required this.monoStyle,
-  }) : hexTP = List<TextPainter>.generate(256, (i) {
+  }) : _addressStyle = monoStyle.copyWith(color: addressColor),
+       hexTP = List<TextPainter>.generate(256, (i) {
          final tp = TextPainter(
            text: TextSpan(
              text: HexLookupTables.hexTable[i],
@@ -936,7 +945,7 @@ class HexPainterCache {
            textDirection: TextDirection.ltr,
          )..layout();
          return tp;
-       }),
+       }, growable: false),
        ascTP = List<TextPainter>.generate(256, (i) {
          final tp = TextPainter(
            text: TextSpan(
@@ -946,7 +955,25 @@ class HexPainterCache {
            textDirection: TextDirection.ltr,
          )..layout();
          return tp;
-       });
+       }, growable: false);
+
+  TextPainter addressPainter(String label) {
+    final existing = _addrCache.remove(label);
+    if (existing != null) {
+      _addrCache[label] = existing;
+      return existing;
+    }
+    final tp = TextPainter(
+      text: TextSpan(text: label, style: _addressStyle),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    if (_addrCache.length >= _maxAddressCache) {
+      final evicted = _addrCache.remove(_addrCache.keys.first);
+      evicted?.dispose();
+    }
+    _addrCache[label] = tp;
+    return tp;
+  }
 
   void dispose() {
     for (final painter in hexTP) {
@@ -955,6 +982,10 @@ class HexPainterCache {
     for (final painter in ascTP) {
       painter.dispose();
     }
+    for (final painter in _addrCache.values) {
+      painter.dispose();
+    }
+    _addrCache.clear();
   }
 }
 
@@ -995,9 +1026,6 @@ class HexEditorPainter extends CustomPainter {
     required this.cache,
   });
 
-  bool _isSelected(int index) =>
-      selectionStart >= 0 && index >= selectionStart && index <= selectionEnd;
-
   double get _cw => charWidth;
   double get _cellW => _cw * 2;
 
@@ -1017,36 +1045,56 @@ class HexEditorPainter extends CustomPainter {
     final end = (bo + _bpl).clamp(0, bytes.length);
 
     final addr = baseAddress + bo;
-    final atp = TextPainter(
-      text: TextSpan(
-        text: _fmtAddr(addr),
-        style: cache.monoStyle.copyWith(color: cache.addressColor),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
+    final atp = cache.addressPainter(_fmtAddr(addr));
     atp.paint(cv, Offset(addrX, y + (lineHeight - atp.height) / 2));
-    atp.dispose();
+
+    // 将本行内连续选区合并为至多 1 个 HEX 矩形 + 1 个 ASCII 矩形，减少 Impeller 碎片绘制命令。
+    final rowSelStart = selectionStart >= 0 && selectionEnd >= selectionStart
+        ? math.max(selectionStart, bo)
+        : -1;
+    final rowSelEnd = rowSelStart >= 0 ? math.min(selectionEnd, end - 1) : -1;
+    final hasRowSelection = rowSelStart >= 0 && rowSelEnd >= rowSelStart;
+    Paint? selectionPaint;
+    Paint? cursorFillPaint;
+    if (hasRowSelection) {
+      selectionPaint = Paint()..color = cursorColor.withValues(alpha: 0.2);
+      final selLeftCol = rowSelStart - bo;
+      final selCols = rowSelEnd - rowSelStart + 1;
+      final step = _cellW + _cw;
+      cv.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            hStart + selLeftCol * step - 1,
+            y + 2,
+            selCols * step,
+            lineHeight - 4,
+          ),
+          const Radius.circular(TraeWorkRadius.r4),
+        ),
+        selectionPaint,
+      );
+      cv.drawRect(
+        Rect.fromLTWH(
+          aStart + selLeftCol * _cw,
+          y + 2,
+          selCols * _cw,
+          lineHeight - 4,
+        ),
+        selectionPaint,
+      );
+    }
 
     var x = hStart;
     for (var i = bo; i < end; i++) {
       final b = _byte(i);
-      final selected = _isSelected(i);
-      if (selected) {
-        cv.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromLTWH(x - 1, y + 2, _cellW + _cw, lineHeight - 4),
-            const Radius.circular(TraeWorkRadius.r4),
-          ),
-          Paint()..color = cursorColor.withValues(alpha: 0.2),
-        );
-      }
       if (i == cursorOffset) {
+        cursorFillPaint ??= Paint()..color = cursorColor.withValues(alpha: 0.28);
         cv.drawRRect(
           RRect.fromRectAndRadius(
             Rect.fromLTWH(x, y + 2, _cellW, lineHeight - 4),
             const Radius.circular(TraeWorkRadius.r4),
           ),
-          Paint()..color = cursorColor.withValues(alpha: 0.28),
+          cursorFillPaint,
         );
         if (editable) {
           final no = highNibble ? 0.0 : _cw;
@@ -1069,19 +1117,14 @@ class HexEditorPainter extends CustomPainter {
 
     x = aStart;
     for (var i = bo; i < end; i++) {
-      if (_isSelected(i)) {
-        cv.drawRect(
-          Rect.fromLTWH(x, y + 2, _cw, lineHeight - 4),
-          Paint()..color = cursorColor.withValues(alpha: 0.2),
-        );
-      }
       if (i == cursorOffset) {
+        cursorFillPaint ??= Paint()..color = cursorColor.withValues(alpha: 0.28);
         cv.drawRRect(
           RRect.fromRectAndRadius(
             Rect.fromLTWH(x, y + 2, _cw, lineHeight - 4),
             const Radius.circular(TraeWorkRadius.r4),
           ),
-          Paint()..color = cursorColor.withValues(alpha: 0.28),
+          cursorFillPaint,
         );
       }
       final tp = cache.ascTP[_byte(i)];
@@ -1096,13 +1139,22 @@ class HexEditorPainter extends CustomPainter {
     _ => a.toRadixString(16).padLeft(8, '0').toUpperCase(),
   };
 
+  (int, int) _clippedSelection() {
+    if (selectionStart < 0 || selectionEnd < selectionStart) return (-1, -1);
+    final rowEnd = firstByte + _bpl - 1;
+    if (selectionEnd < firstByte || selectionStart > rowEnd) return (-1, -1);
+    return (
+      math.max(selectionStart, firstByte),
+      math.min(selectionEnd, rowEnd),
+    );
+  }
+
   @override
   bool shouldRepaint(HexEditorPainter o) =>
       bytes != o.bytes ||
       draftByte != o.draftByte ||
       cursorOffset != o.cursorOffset ||
-      selectionStart != o.selectionStart ||
-      selectionEnd != o.selectionEnd ||
+      _clippedSelection() != o._clippedSelection() ||
       highNibble != o.highNibble ||
       addressRadix != o.addressRadix ||
       firstByte != o.firstByte ||

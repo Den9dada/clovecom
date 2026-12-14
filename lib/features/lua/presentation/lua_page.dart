@@ -89,7 +89,22 @@ class _LuaPageState extends State<LuaPage> {
   void initState() {
     super.initState();
     _action.addListener(_onStateChanged);
+    widget.workspaceService.addListener(_syncStatusBar);
     _selectInitialIfNeeded();
+    _syncStatusBar();
+  }
+
+  void _syncStatusBar() {
+    final interactions = widget.workspaceService.interactionDrafts;
+    final generals = widget.workspaceService.generalDrafts;
+    widget.statusBar?.update(
+      PageModuleId.lua,
+      StatusBarInfo(
+        text:
+            'Lua 脚本：${interactions.length} 个交互协议 · ${generals.length} 个通用脚本${widget.workspaceService.isRunning ? ' · 运行中' : ''}',
+        icon: Icons.code_rounded,
+      ),
+    );
   }
 
   void _selectInitialIfNeeded() {
@@ -404,6 +419,7 @@ class _LuaPageState extends State<LuaPage> {
   @override
   void dispose() {
     _validationTimer?.cancel();
+    widget.workspaceService.removeListener(_syncStatusBar);
     _action.removeListener(_onStateChanged);
     _action.dispose();
     _findController.dispose();
@@ -422,15 +438,6 @@ class _LuaPageState extends State<LuaPage> {
       builder: (context, _) {
         final interactions = widget.workspaceService.interactionDrafts;
         final generals = widget.workspaceService.generalDrafts;
-
-        widget.statusBar?.update(
-          PageModuleId.lua,
-          StatusBarInfo(
-            text:
-                'Lua 脚本：${interactions.length} 个交互协议 · ${generals.length} 个通用脚本${widget.workspaceService.isRunning ? ' · 运行中' : ''}',
-            icon: Icons.code_rounded,
-          ),
-        );
 
         final hasSelection =
             _selectedInteraction != null || _selectedGeneral != null;
@@ -1148,25 +1155,29 @@ class _LuaPageState extends State<LuaPage> {
         ),
       );
     }
-    return ListView.builder(
-      key: const ValueKey('lua-console-list'),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      itemCount: entries.length,
-      itemBuilder: (context, index) {
-        final entry = entries[index];
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 3),
-          child: SelectableText(
-            '[${_formatTime(entry.timestamp)}] ${entry.message}',
-            style: TextStyle(
-              fontFamily: 'MapleMonoCN',
-              fontSize: TraeWorkFontSizes.bodySm,
-              height: 1.45,
-              color: entry.isError ? tokens.statusError : tokens.textPrimary,
-            ),
-          ),
-        );
-      },
+    return RepaintBoundary(
+      child: SelectionArea(
+        child: ListView.builder(
+          key: const ValueKey('lua-console-list'),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          itemCount: entries.length,
+          itemBuilder: (context, index) {
+            final entry = entries[index];
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 3),
+              child: Text(
+                '[${_formatTime(entry.timestamp)}] ${entry.message}',
+                style: TextStyle(
+                  fontFamily: 'MapleMonoCN',
+                  fontSize: TraeWorkFontSizes.bodySm,
+                  height: 1.45,
+                  color: entry.isError ? tokens.statusError : tokens.textPrimary,
+                ),
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 

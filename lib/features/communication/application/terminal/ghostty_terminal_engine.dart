@@ -2075,6 +2075,11 @@ class GhosttyTerminalEngine implements TerminalEngine {
         _u64Buf.cast(),
       );
       final rawCell = _u64Buf.value;
+      // 空白默认单元格（无码点、无样式、无背景色）已预填充为 TerminalCell.empty，直接跳过后续 FFI 查询。
+      if (rawCell == 0) {
+        x++;
+        continue;
+      }
 
       vt.ghostty_cell_get(
         rawCell,

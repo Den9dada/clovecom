@@ -21,7 +21,7 @@ InternetAddress? _bindAddressOf(String nicKey, {String autoValue = '0.0.0.0'}) {
 class _NetworkStreamPump {
   _NetworkStreamPump(this._state);
 
-  final _incoming = StreamController<TransportInput>.broadcast();
+  final _incoming = StreamController<TransportInput>.broadcast(sync: true);
   final _states = StreamController<CommunicationTransportState>.broadcast();
   CommunicationTransportState _state;
   StreamSubscription<dynamic>? _source;
@@ -30,6 +30,7 @@ class _NetworkStreamPump {
   CommunicationTransportState get state => _state;
   Stream<TransportInput> get incoming => _incoming.stream;
   Stream<CommunicationTransportState> get states => _states.stream;
+  bool get hasIncomingListener => !_closed && _incoming.hasListener;
 
   void updateState(CommunicationTransportState next) {
     _state = next;
@@ -399,6 +400,7 @@ class UdpTransport implements CommunicationTransport {
           for (var n = 0; n < 64; n++) {
             final datagram = _socket.receive();
             if (datagram == null) break;
+            if (!_pump.hasIncomingListener) continue;
             final bytes = Uint8List.fromList(datagram.data);
             _pump.feedOwned(
               bytes,

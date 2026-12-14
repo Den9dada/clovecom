@@ -304,11 +304,15 @@ class CommunicationRuntime extends CoreChangeNotifier implements CommGateway {
 
   ConnectionSnapshot? connectionFor(String id) => _connections[id]?.snapshot;
 
+  /// 单连接精准接收流，避免多会话下订阅全局流再按 connectionId 过滤。
+  Stream<RawPacket> packetsFor(String id) =>
+      _connections[id]?.packets ?? const Stream.empty();
+
   void _ingress(RawPacket packet) {
-    (_connections[packet.connectionId]?.task as ProtocolTaskChannel?)?._offer(
-      packet,
-    );
-    _packets.add(packet);
+    final channel = _connections[packet.connectionId];
+    (channel?.task as ProtocolTaskChannel?)?._offer(packet);
+    channel?.deliverPacket(packet);
+    if (_packets.hasListener) _packets.add(packet);
   }
 
   final CommunicationTransportFactory? _factory;
@@ -459,6 +463,7 @@ class CommunicationRuntime extends CoreChangeNotifier implements CommGateway {
     CoreVoidCallback? onStarted,
     int? expectedEpoch,
     Object? scope,
+    bool bytesOwned = false,
   }) {
     final c = _connections[id];
     if (c == null || _disposed) {
@@ -469,7 +474,7 @@ class CommunicationRuntime extends CoreChangeNotifier implements CommGateway {
     return c.enqueueWrite(
       bytes,
       timeoutMs,
-      copyBytes: scope is! _LoopRun,
+      copyBytes: !bytesOwned && scope is! _LoopRun,
       onStarted: onStarted,
       expectedEpoch: expectedEpoch,
       scope: scope,

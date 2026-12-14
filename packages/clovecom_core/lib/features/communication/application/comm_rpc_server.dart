@@ -36,7 +36,31 @@ class _ManagedConnection {
   final bool createdByCli;
   int txBytes = 0;
   int rxBytes = 0;
-  final rxStream = StreamController<RawPacket>.broadcast();
+  bool _closed = false;
+  final Set<void Function()> _onCloseCallbacks = {};
+
+  bool get isClosed => _closed;
+
+  void addCloseListener(void Function() listener) {
+    if (_closed) {
+      listener();
+    } else {
+      _onCloseCallbacks.add(listener);
+    }
+  }
+
+  void removeCloseListener(void Function() listener) {
+    _onCloseCallbacks.remove(listener);
+  }
+
+  void markClosed() {
+    if (_closed) return;
+    _closed = true;
+    for (final cb in _onCloseCallbacks.toList()) {
+      cb();
+    }
+    _onCloseCallbacks.clear();
+  }
 }
 
 /// 本地 Loopback 通信 RPC 服务端（Bearer Token 鉴权），统一服务两种宿主模式：
@@ -121,9 +145,6 @@ class CommRpcServer {
       }
       if (managed == null) return;
       managed.rxBytes += packet.bytes.length;
-      if (!managed.rxStream.isClosed) {
-        managed.rxStream.add(packet);
-      }
     });
 
     _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -159,9 +180,7 @@ class CommRpcServer {
         _runtime.workspaceChanges.removeListener(_syncGuiConnections);
       }
       for (final conn in _byAlias.values.toList()) {
-        if (!conn.rxStream.isClosed) {
-          await conn.rxStream.close();
-        }
+        conn.markClosed();
       }
       _byAlias.clear();
       _byConnId.clear();
@@ -234,9 +253,7 @@ class CommRpcServer {
       if (activeIds.contains(managed.connectionId)) continue;
       _byAlias.remove(managed.alias);
       _byConnId.remove(managed.connectionId);
-      if (!managed.rxStream.isClosed) {
-        unawaited(managed.rxStream.close());
-      }
+      managed.markClosed();
       _reassignSessionsAfterClose(managed.alias);
     }
   }
@@ -648,7 +665,7 @@ class CommRpcServer {
     StreamSubscription<RawPacket>? sub;
     try {
       if (waitMs > 0 || expectBytes != null) {
-        sub = managed.rxStream.stream.listen((packet) {
+        sub = _runtime.packetsFor(managed.connectionId).listen((packet) {
           received.add(packet.bytes);
         });
       }
@@ -970,6 +987,7 @@ class CommRpcServer {
     request.response.bufferOutput = false;
 
     final subs = <StreamSubscription<RawPacket>>[];
+    final closeListeners = <(_ManagedConnection, void Function())>[];
     final closed = Completer<void>();
     void closeWatch() {
       if (!closed.isCompleted) closed.complete();
@@ -977,8 +995,15 @@ class CommRpcServer {
     _watchClosers.add(closeWatch);
     try {
       for (final conn in targets) {
+        if (!watchAll) {
+          void onConnClosed() {
+            if (!closed.isCompleted) closed.complete();
+          }
+          conn.addCloseListener(onConnClosed);
+          closeListeners.add((conn, onConnClosed));
+        }
         subs.add(
-          conn.rxStream.stream.listen(
+          _runtime.packetsFor(conn.connectionId).listen(
             (packet) {
               if (closed.isCompleted) return;
               try {
@@ -1016,6 +1041,9 @@ class CommRpcServer {
       await closed.future;
     } finally {
       _watchClosers.remove(closeWatch);
+      for (final (conn, listener) in closeListeners) {
+        conn.removeCloseListener(listener);
+      }
       for (final sub in subs) {
         await sub.cancel();
       }
@@ -1043,9 +1071,7 @@ class CommRpcServer {
       } catch (_) {}
       _cliCreatedConnIds.remove(managed.connectionId);
     }
-    if (!managed.rxStream.isClosed) {
-      await managed.rxStream.close();
-    }
+    managed.markClosed();
     if (_byAlias.isEmpty) {
       for (final closeWatch in _watchClosers.toList()) {
         closeWatch();

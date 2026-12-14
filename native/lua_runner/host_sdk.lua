@@ -18,6 +18,7 @@ local FRAME_FILE_READ_REQ = 0x13
 local FRAME_BYTES_RESP = 0x14
 local FRAME_OUTPUT_WRITE_REQ = 0x15
 local FRAME_ERROR_RESP = 0x16
+local FRAME_RECV_STREAM_REQ = 0x17
 local FRAME_VALIDATE_REQ = 0x20
 local FRAME_VALIDATE_RESP = 0x21
 
@@ -363,6 +364,18 @@ local function packet(opts)
   return p
 end
 
+local function stream_chunk(opts, max_bytes)
+  local rem = timeout_ms(opts)
+  operations = operations + 1
+  work = 0
+  local limit = max_bytes or initial.limits.max_frame_bytes
+  if limit < 1 then limit = 1 end
+  ipc_send(FRAME_RECV_STREAM_REQ, operations, string.pack('<i8I4', rem, limit))
+  local ftype, raw_bytes = expect_reply(operations)
+  assert(ftype == FRAME_BYTES_RESP, "IPC 流式接收响应类型不匹配")
+  return raw_bytes
+end
+
 function link:reader(opts)
   if owner then raise('OwnershipConflict','本次运行已选择接收所有者') end
   owner='reader'; opts=opts or {}; local mode=opts.mode or (initial.link.datagram and 'packet' or 'stream')
@@ -374,8 +387,10 @@ function link:reader(opts)
   local function open() assert(not closed, '读取器已关闭') end
   local function fill(o)
     open()
-    local p = packet(o)
-    if not buf:append(p.bytes) then raise('BufferOverflow', '读取缓冲超限') end
+    local capacity_left = initial.limits.max_rx_bytes - buf:len()
+    local limit = math.min(initial.limits.max_frame_bytes, math.max(1, capacity_left))
+    local raw = stream_chunk(o, limit)
+    if not buf:append(raw) then raise('BufferOverflow', '读取缓冲超限') end
   end
   function r:next(o) open(); assert(mode=='packet','不能混用读取族'); return readonly(packet(o)) end
   function r:read_some(n,o)

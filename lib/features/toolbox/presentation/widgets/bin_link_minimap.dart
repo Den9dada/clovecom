@@ -62,18 +62,20 @@ class BinLinkMinimap extends StatelessWidget {
                 borderRadius: const BorderRadius.vertical(
                   bottom: Radius.circular(7),
                 ),
-                child: CustomPaint(
-                  size: Size.infinite,
-                  painter: _MinimapPainter(
-                    segments: segments,
-                    previewBaseAddress: previewBaseAddress,
-                    previewEndAddress: previewEndAddress,
-                    layoutRevision: layoutRevision,
-                    scrollRatio: scrollRatio,
-                    viewportRatio: viewportRatio,
-                    bgColor: cs.surfaceContainerLow,
-                    accentColor: cs.primary,
-                    tokens: context.tokens,
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    size: Size.infinite,
+                    painter: _MinimapPainter(
+                      segments: segments,
+                      previewBaseAddress: previewBaseAddress,
+                      previewEndAddress: previewEndAddress,
+                      layoutRevision: layoutRevision,
+                      scrollRatio: scrollRatio,
+                      viewportRatio: viewportRatio,
+                      bgColor: cs.surfaceContainerLow,
+                      accentColor: cs.primary,
+                      tokens: context.tokens,
+                    ),
                   ),
                 ),
               ),

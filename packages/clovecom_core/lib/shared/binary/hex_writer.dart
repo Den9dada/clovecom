@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'hex_lookup_tables.dart';
+
 class HexWriter {
   HexWriter._();
 
@@ -10,6 +12,7 @@ class HexWriter {
     if (bytes.isEmpty) return ':00000001FF\n';
 
     final buf = StringBuffer();
+    final table = HexLookupTables.hexTable;
     var activeUpperAddress = 0;
 
     var offset = 0;
@@ -17,14 +20,14 @@ class HexWriter {
       final address = baseAddress + offset;
       final upper = (address >> 16) & 0xFFFF;
       if (upper != activeUpperAddress) {
-        buf.write(_extendedLinearAddressRecord(upper));
+        _writeExtendedLinearAddressRecord(buf, table, upper);
         activeUpperAddress = upper;
       }
       // 一条数据记录留在同一个 64 KiB 地址段内。
       final remainingInBank = 0x10000 - (address & 0xFFFF);
       final length = math.min(_maxDataLen, remainingInBank);
       final end = math.min(offset + length, bytes.length);
-      buf.write(_dataRecord(address, bytes.sublist(offset, end)));
+      _writeDataRecord(buf, table, address, bytes, offset, end);
       offset = end;
     }
 
@@ -32,47 +35,47 @@ class HexWriter {
     return buf.toString();
   }
 
-  /// 数据记录 (类型 00)
-  static String _dataRecord(int address, List<int> data) {
-    final addrLow = address & 0xFFFF;
-    final buf = StringBuffer();
+  /// 数据记录 (类型 00)，直接写入共享 StringBuffer 避免每 16B 子数组与缓冲分配。
+  static void _writeDataRecord(
+    StringBuffer buf,
+    List<String> table,
+    int address,
+    List<int> bytes,
+    int start,
+    int end,
+  ) {
+    final byteCount = end - start;
+    final addrHi = (address >> 8) & 0xFF;
+    final addrLo = address & 0xFF;
     buf.write(':');
-    buf.write(data.length.toRadixString(16).padLeft(2, '0').toUpperCase());
-    buf.write(
-        addrLow.toRadixString(16).padLeft(4, '0').toUpperCase());
+    buf.write(table[byteCount]);
+    buf.write(table[addrHi]);
+    buf.write(table[addrLo]);
     buf.write('00');
-    for (final b in data) {
-      buf.write(b.toRadixString(16).padLeft(2, '0').toUpperCase());
+    var sum = byteCount + addrHi + addrLo;
+    for (var i = start; i < end; i++) {
+      final b = bytes[i] & 0xFF;
+      buf.write(table[b]);
+      sum += b;
     }
-    final checksum = _computeChecksum(data.length, addrLow, 0x00, data);
-    buf.write(
-        checksum.toRadixString(16).padLeft(2, '0').toUpperCase());
+    final checksum = (0x100 - (sum & 0xFF)) & 0xFF;
+    buf.write(table[checksum]);
     buf.write('\n');
-    return buf.toString();
   }
 
   /// 扩展线性地址记录 (类型 04)
-  static String _extendedLinearAddressRecord(int hiAddr) {
-    final data = [hiAddr >> 8, hiAddr & 0xFF];
-    final buf = StringBuffer();
+  static void _writeExtendedLinearAddressRecord(
+    StringBuffer buf,
+    List<String> table,
+    int hiAddr,
+  ) {
+    final b0 = (hiAddr >> 8) & 0xFF;
+    final b1 = hiAddr & 0xFF;
+    final checksum = (0x100 - ((2 + 0x04 + b0 + b1) & 0xFF)) & 0xFF;
     buf.write(':02000004');
-    for (final b in data) {
-      buf.write(b.toRadixString(16).padLeft(2, '0').toUpperCase());
-    }
-    final checksum = _computeChecksum(2, 0, 0x04, data);
-    buf.write(
-        checksum.toRadixString(16).padLeft(2, '0').toUpperCase());
+    buf.write(table[b0]);
+    buf.write(table[b1]);
+    buf.write(table[checksum]);
     buf.write('\n');
-    return buf.toString();
-  }
-
-  /// 每行校验和：取所有字节和的低8位的二进制补码
-  static int _computeChecksum(
-      int byteCount, int address, int recordType, List<int> data) {
-    var sum = byteCount + (address >> 8) + (address & 0xFF) + recordType;
-    for (final b in data) {
-      sum += b;
-    }
-    return (0x100 - (sum & 0xFF)) & 0xFF;
   }
 }

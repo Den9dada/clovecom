@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'hex_lookup_tables.dart';
+
 class IntelHexParseResult {
   const IntelHexParseResult({required this.baseAddress, required this.bytes});
 
@@ -9,106 +11,192 @@ class IntelHexParseResult {
 
 class IntelHexParser {
   const IntelHexParser._();
-  static final _lineBreak = RegExp(r'\r?\n');
-  static final _hexDigits = RegExp(r'^[0-9a-fA-F]+$');
 
   static IntelHexParseResult parse(String content) {
-    final memory = <int, int>{};
+    final segments = <({int address, Uint8List data})>[];
     var extendedBase = 0;
     var sawEof = false;
+    var hasData = false;
     var minAddress = 0;
     var maxAddress = 0;
 
-    final lines = content.split(_lineBreak);
-    for (var lineIndex = 0; lineIndex < lines.length; lineIndex++) {
-      final lineNumber = lineIndex + 1;
-      final line = lines[lineIndex].trim();
-      if (line.isEmpty) {
-        continue;
+    // 复用单行记录字节缓冲（Intel HEX 单行至多 5 + 255 = 260 字节）。
+    final scratch = Uint8List(260);
+    final totalLen = content.length;
+    var lineStart = 0;
+    var lineNumber = 0;
+
+    while (lineStart <= totalLen) {
+      lineNumber++;
+      var lineEnd = lineStart;
+      while (lineEnd < totalLen) {
+        final c = content.codeUnitAt(lineEnd);
+        if (c == 0x0A || c == 0x0D) break;
+        lineEnd++;
       }
-      if (sawEof) {
-        throw FormatException('EOF 后存在数据', line, lineNumber);
-      }
-      if (!line.startsWith(':')) {
-        throw FormatException('HEX 行必须以冒号开头', line, lineNumber);
+      var nextStart = lineEnd + 1;
+      if (lineEnd < totalLen &&
+          content.codeUnitAt(lineEnd) == 0x0D &&
+          nextStart < totalLen &&
+          content.codeUnitAt(nextStart) == 0x0A) {
+        nextStart++;
       }
 
-      final raw = line.substring(1);
-      if (raw.length < 10 || raw.length.isOdd) {
-        throw FormatException('HEX 行长度不完整', line, lineNumber);
+      // 跳过首尾空白。
+      var s = lineStart;
+      var e = lineEnd;
+      while (s < e && content.codeUnitAt(s) <= 0x20) {
+        s++;
       }
-      if (!_hexDigits.hasMatch(raw)) {
-        throw FormatException('HEX 行包含非法字符', line, lineNumber);
-      }
-
-      final recordBytes = <int>[];
-      for (var index = 0; index < raw.length; index += 2) {
-        recordBytes.add(int.parse(raw.substring(index, index + 2), radix: 16));
+      while (e > s && content.codeUnitAt(e - 1) <= 0x20) {
+        e--;
       }
 
-      final byteCount = recordBytes[0];
-      final expectedLength = 5 + byteCount;
-      if (recordBytes.length != expectedLength) {
-        throw FormatException('HEX 行数据长度与字节数不一致', line, lineNumber);
+      if (s < e) {
+        if (sawEof) {
+          throw FormatException(
+            'EOF 后存在数据',
+            content.substring(s, e),
+            lineNumber,
+          );
+        }
+        if (content.codeUnitAt(s) != 0x3A) {
+          throw FormatException(
+            'HEX 行必须以冒号开头',
+            content.substring(s, e),
+            lineNumber,
+          );
+        }
+
+        final rawStart = s + 1;
+        final rawLen = e - rawStart;
+        if (rawLen < 10 || rawLen.isOdd) {
+          throw FormatException(
+            'HEX 行长度不完整',
+            content.substring(s, e),
+            lineNumber,
+          );
+        }
+
+        final recordLen = rawLen >> 1;
+        final recordBytes = recordLen <= scratch.length
+            ? scratch
+            : Uint8List(recordLen);
+        var checksum = 0;
+        for (var i = 0; i < recordLen; i++) {
+          final hi = HexLookupTables.hexNibble(
+            content.codeUnitAt(rawStart + (i << 1)),
+          );
+          final lo = HexLookupTables.hexNibble(
+            content.codeUnitAt(rawStart + (i << 1) + 1),
+          );
+          if (hi < 0 || lo < 0) {
+            throw FormatException(
+              'HEX 行包含非法字符',
+              content.substring(s, e),
+              lineNumber,
+            );
+          }
+          final b = (hi << 4) | lo;
+          recordBytes[i] = b;
+          checksum += b;
+        }
+
+        final byteCount = recordBytes[0];
+        if (recordLen != 5 + byteCount) {
+          throw FormatException(
+            'HEX 行数据长度与字节数不一致',
+            content.substring(s, e),
+            lineNumber,
+          );
+        }
+        if ((checksum & 0xFF) != 0) {
+          throw FormatException(
+            'HEX 校验和错误',
+            content.substring(s, e),
+            lineNumber,
+          );
+        }
+
+        final address = (recordBytes[1] << 8) | recordBytes[2];
+        final recordType = recordBytes[3];
+
+        switch (recordType) {
+          case 0x00:
+            if (byteCount == 0) break;
+            final absoluteAddress = extendedBase + address;
+            final endAddress = absoluteAddress + byteCount - 1;
+            if (!hasData) {
+              hasData = true;
+              minAddress = absoluteAddress;
+              maxAddress = endAddress;
+            } else {
+              if (absoluteAddress < minAddress) minAddress = absoluteAddress;
+              if (endAddress > maxAddress) maxAddress = endAddress;
+            }
+            final data = Uint8List(byteCount);
+            data.setRange(0, byteCount, recordBytes, 4);
+            segments.add((address: absoluteAddress, data: data));
+          case 0x01:
+            if (byteCount != 0) {
+              throw FormatException(
+                'EOF 记录不应包含数据',
+                content.substring(s, e),
+                lineNumber,
+              );
+            }
+            sawEof = true;
+          case 0x02:
+            if (byteCount != 2) {
+              throw FormatException(
+                '扩展段地址记录长度错误',
+                content.substring(s, e),
+                lineNumber,
+              );
+            }
+            extendedBase = ((recordBytes[4] << 8) | recordBytes[5]) << 4;
+          case 0x04:
+            if (byteCount != 2) {
+              throw FormatException(
+                '扩展线性地址记录长度错误',
+                content.substring(s, e),
+                lineNumber,
+              );
+            }
+            extendedBase = ((recordBytes[4] << 8) | recordBytes[5]) << 16;
+          case 0x05:
+            if (byteCount != 4) {
+              throw FormatException(
+                '起始线性地址记录长度错误',
+                content.substring(s, e),
+                lineNumber,
+              );
+            }
+          default:
+            throw FormatException(
+              '不支持的 HEX 记录类型',
+              content.substring(s, e),
+              lineNumber,
+            );
+        }
       }
 
-      final checksum = recordBytes.fold<int>(0, (sum, byte) => sum + byte);
-      if ((checksum & 0xFF) != 0) {
-        throw FormatException('HEX 校验和错误', line, lineNumber);
-      }
-
-      final address = (recordBytes[1] << 8) | recordBytes[2];
-      final recordType = recordBytes[3];
-      final data = recordBytes.sublist(4, 4 + byteCount);
-
-      switch (recordType) {
-        case 0x00:
-          final absoluteAddress = extendedBase + address;
-          if (data.isEmpty) continue;
-          final endAddress = absoluteAddress + data.length - 1;
-          if (memory.isEmpty || absoluteAddress < minAddress) {
-            minAddress = absoluteAddress;
-          }
-          if (memory.isEmpty || endAddress > maxAddress)
-            maxAddress = endAddress;
-          for (var index = 0; index < data.length; index++) {
-            memory[absoluteAddress + index] = data[index];
-          }
-        case 0x01:
-          if (byteCount != 0) {
-            throw FormatException('EOF 记录不应包含数据', line, lineNumber);
-          }
-          sawEof = true;
-        case 0x02:
-          if (byteCount != 2) {
-            throw FormatException('扩展段地址记录长度错误', line, lineNumber);
-          }
-          extendedBase = ((data[0] << 8) | data[1]) << 4;
-        case 0x04:
-          if (byteCount != 2) {
-            throw FormatException('扩展线性地址记录长度错误', line, lineNumber);
-          }
-          extendedBase = ((data[0] << 8) | data[1]) << 16;
-        case 0x05:
-          if (byteCount != 4) {
-            throw FormatException('起始线性地址记录长度错误', line, lineNumber);
-          }
-        default:
-          throw FormatException('不支持的 HEX 记录类型', line, lineNumber);
-      }
+      if (lineEnd >= totalLen) break;
+      lineStart = nextStart;
     }
 
     if (!sawEof) {
       throw const FormatException('缺少 EOF 记录');
     }
-    if (memory.isEmpty) {
+    if (!hasData) {
       return const IntelHexParseResult(baseAddress: 0, bytes: <int>[]);
     }
 
     final bytes = Uint8List(maxAddress - minAddress + 1);
     bytes.fillRange(0, bytes.length, 0xFF);
-    for (final entry in memory.entries) {
-      bytes[entry.key - minAddress] = entry.value;
+    for (final segment in segments) {
+      final dst = segment.address - minAddress;
+      bytes.setRange(dst, dst + segment.data.length, segment.data);
     }
 
     return IntelHexParseResult(baseAddress: minAddress, bytes: bytes);

@@ -1,4 +1,4 @@
-import 'dart:collection';
+import 'dart:typed_data';
 
 import 'bin_link_segment.dart';
 import '../checksum/crc_params.dart';
@@ -106,7 +106,7 @@ class BinLinkService {
         error: error,
       );
     }
-    final bytes = List<int>.filled(end, fillByte);
+    final bytes = Uint8List(end)..fillRange(0, end, fillByte);
     for (final entry in sorted) {
       bytes.setRange(
         entry.value.address,
@@ -139,7 +139,7 @@ class BinLinkService {
     }
     return BinLinkResult(
       baseAddress: 0,
-      bytes: UnmodifiableListView(bytes),
+      bytes: bytes.asUnmodifiableView(),
       outputCrc32: synthesizeCrc32(runs),
       paddingBytes: end - originalSize,
       enabledCount: sorted.length,

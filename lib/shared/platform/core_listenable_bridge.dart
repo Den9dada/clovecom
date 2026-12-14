@@ -120,4 +120,20 @@ class _MergedCoreListenable extends Listenable {
       }
     }
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! _MergedCoreListenable ||
+        other._sources.length != _sources.length) {
+      return false;
+    }
+    for (var i = 0; i < _sources.length; i++) {
+      if (!identical(_sources[i], other._sources[i])) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hashAll(_sources.map(identityHashCode));
 }

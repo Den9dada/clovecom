@@ -47,11 +47,11 @@ class CommunicationSessionWorkspace extends StatefulWidget {
       _CommunicationSessionWorkspaceState();
 }
 
+const _kMinPaneWidth = 360.0;
+const _kMinPaneHeight = 180.0;
+
 class _CommunicationSessionWorkspaceState
     extends State<CommunicationSessionWorkspace> {
-  static const _minPaneWidth = 360.0;
-  static const _minPaneHeight = 180.0;
-
   bool _focusMode = false;
   final _sidebarDragWidth = ValueNotifier<double?>(null);
   final _selectedSessionId = ValueNotifier<String?>(null);
@@ -149,7 +149,7 @@ class _CommunicationSessionWorkspaceState
     final widthLimit = math
         .min(
           constraints.maxWidth * 0.38,
-          constraints.maxWidth - _minPaneWidth - 6,
+          constraints.maxWidth - _kMinPaneWidth - 6,
         )
         .clamp(minWidth, maxWidth);
     final sidebar = RepaintBoundary(
@@ -263,46 +263,108 @@ class _CommunicationSessionWorkspaceState
         onToggleFocusMode: _toggleFocusMode,
       ),
     ),
-    final SessionSplit split => LayoutBuilder(
+    final SessionSplit split => _SessionSplitPane(
       key: ObjectKey(split),
+      split: split,
+      sessions: sessions,
+      first: _buildNode(split.first),
+      second: _buildNode(split.second),
+    ),
+  };
+}
+
+/// 局部持有分屏分隔条拖动预览比例，避免拖动期间每帧触发全局 `sessions.notifyListeners()` 与持久化定时器重置。
+class _SessionSplitPane extends StatefulWidget {
+  const _SessionSplitPane({
+    super.key,
+    required this.split,
+    required this.sessions,
+    required this.first,
+    required this.second,
+  });
+
+  final SessionSplit split;
+  final CommunicationSessions sessions;
+  final Widget first;
+  final Widget second;
+
+  @override
+  State<_SessionSplitPane> createState() => _SessionSplitPaneState();
+}
+
+class _SessionSplitPaneState extends State<_SessionSplitPane> {
+  final ValueNotifier<double?> _dragRatio = ValueNotifier<double?>(null);
+
+  @override
+  void dispose() {
+    _dragRatio.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final split = widget.split;
+    final horizontal = split.horizontal;
+    return LayoutBuilder(
       builder: (context, constraints) {
-        final horizontal = split.horizontal;
         final size = horizontal ? constraints.maxWidth : constraints.maxHeight;
         final handle = size < 12 ? 0.0 : 6.0;
         final extent = size - handle;
-        final minPaneExtent = horizontal ? _minPaneWidth : _minPaneHeight;
+        final minPaneExtent = horizontal ? _kMinPaneWidth : _kMinPaneHeight;
         final minFraction = extent > 0
-            ? (minPaneExtent / extent).clamp(0.1, 0.5)
+            ? (minPaneExtent / extent).clamp(0.1, 0.5).toDouble()
             : 0.5;
-        final ratio = split.ratio.clamp(minFraction, 1 - minFraction);
-        return Flex(
-          direction: horizontal ? Axis.horizontal : Axis.vertical,
-          children: [
-            SizedBox(
-              width: horizontal ? extent * ratio : constraints.maxWidth,
-              height: horizontal ? constraints.maxHeight : extent * ratio,
-              child: _buildNode(split.first),
-            ),
-            if (handle > 0)
-              ResizableDivider(
-                key: const ValueKey('session-group-resize'),
-                axis: horizontal ? Axis.horizontal : Axis.vertical,
-                label: '调整会话组比例，双击复位',
-                thickness: handle,
-                onResize: (delta) => sessions.resize(
-                  split,
-                  (split.ratio.clamp(minFraction, 1 - minFraction) +
-                          delta / extent)
-                      .clamp(minFraction, 1 - minFraction),
+        return ValueListenableBuilder<double?>(
+          valueListenable: _dragRatio,
+          builder: (context, dragRatio, _) {
+            final ratio = (dragRatio ?? split.ratio)
+                .clamp(minFraction, 1 - minFraction)
+                .toDouble();
+            return Flex(
+              direction: horizontal ? Axis.horizontal : Axis.vertical,
+              children: [
+                SizedBox(
+                  width: horizontal ? extent * ratio : constraints.maxWidth,
+                  height: horizontal ? constraints.maxHeight : extent * ratio,
+                  child: widget.first,
                 ),
-                onReset: () => sessions.resize(split, 0.5),
-              ),
-            Expanded(child: _buildNode(split.second)),
-          ],
+                if (handle > 0)
+                  ResizableDivider(
+                    key: const ValueKey('session-group-resize'),
+                    axis: horizontal ? Axis.horizontal : Axis.vertical,
+                    label: '调整会话组比例，双击复位',
+                    thickness: handle,
+                    onResize: (delta) {
+                      if (extent <= 0) return;
+                      final base = _dragRatio.value ?? split.ratio;
+                      _dragRatio.value = (base.clamp(
+                                minFraction,
+                                1 - minFraction,
+                              ) +
+                              delta / extent)
+                          .clamp(minFraction, 1 - minFraction)
+                          .toDouble();
+                    },
+                    onResizeEnd: () {
+                      final committed = _dragRatio.value;
+                      _dragRatio.value = null;
+                      if (committed != null) {
+                        widget.sessions.resize(split, committed);
+                      }
+                    },
+                    onReset: () {
+                      _dragRatio.value = null;
+                      widget.sessions.resize(split, 0.5);
+                    },
+                  ),
+                Expanded(child: widget.second),
+              ],
+            );
+          },
         );
       },
-    ),
-  };
+    );
+  }
 }
 
 class _GroupView extends StatelessWidget {

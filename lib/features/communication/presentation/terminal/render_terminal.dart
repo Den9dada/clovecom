@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -80,6 +81,7 @@ class RenderTerminal extends LeafRenderObjectWidget {
     required this.fontSize,
     required this.repaintVersion,
     required this.hasFocus,
+    this.repaintListenable,
     this.fixedCols,
     this.semanticHighlight = true,
     this.showLineNumbers = true,
@@ -99,6 +101,7 @@ class RenderTerminal extends LeafRenderObjectWidget {
   final double fontSize;
   final int repaintVersion;
   final bool hasFocus;
+  final Listenable? repaintListenable;
   final int? fixedCols;
   final bool semanticHighlight;
   final bool showLineNumbers;
@@ -121,6 +124,7 @@ class RenderTerminal extends LeafRenderObjectWidget {
       fontSize: fontSize,
       repaintVersion: repaintVersion,
       hasFocus: hasFocus,
+      repaintListenable: repaintListenable,
       fixedCols: fixedCols,
       semanticHighlight: semanticHighlight,
       showLineNumbers: showLineNumbers,
@@ -144,6 +148,7 @@ class RenderTerminal extends LeafRenderObjectWidget {
       ..fontSize = fontSize
       ..repaintVersion = repaintVersion
       ..hasFocus = hasFocus
+      ..repaintListenable = repaintListenable
       ..fixedCols = fixedCols
       ..semanticHighlight = semanticHighlight
       ..showLineNumbers = showLineNumbers
@@ -166,6 +171,7 @@ class RenderTerminalBox extends RenderBox {
     required this._fontSize,
     required this._repaintVersion,
     required this._hasFocus,
+    this._repaintListenable,
     this._fixedCols,
     this._semanticHighlight = true,
     this._showLineNumbers = true,
@@ -187,6 +193,7 @@ class RenderTerminalBox extends RenderBox {
   double _fontSize;
   int _repaintVersion;
   bool _hasFocus;
+  Listenable? _repaintListenable;
   int? _fixedCols;
   bool _semanticHighlight;
   bool _showLineNumbers;
@@ -207,6 +214,10 @@ class RenderTerminalBox extends RenderBox {
   int _lastRows = 0;
   int _lastLineNumDigits = 4;
   Rect? _lastReportedCaretRect;
+
+  static const Duration _semanticsThrottle = Duration(milliseconds: 300);
+  Timer? _semanticsTimer;
+  DateTime? _lastSemanticsUpdate;
 
   static const int _maxRowCache = 512;
   final LinkedHashMap<String, _CachedRowRender> _rowCache = LinkedHashMap();
@@ -266,13 +277,48 @@ class RenderTerminalBox extends RenderBox {
   set repaintVersion(int value) {
     if (_repaintVersion == value) return;
     _repaintVersion = value;
-    markNeedsSemanticsUpdate();
+    _onContentRepaint();
+  }
+
+  set repaintListenable(Listenable? value) {
+    if (identical(_repaintListenable, value)) return;
+    if (attached) {
+      _repaintListenable?.removeListener(_onContentRepaint);
+    }
+    _repaintListenable = value;
+    if (attached) {
+      _repaintListenable?.addListener(_onContentRepaint);
+    }
+  }
+
+  void _onContentRepaint() {
+    _scheduleSemanticsUpdate();
     if (_showLineNumbers && _lineNumDigits != _lastLineNumDigits) {
       _lastLineNumDigits = _lineNumDigits;
       markNeedsLayout();
       return;
     }
     markNeedsPaint();
+  }
+
+  /// 对无障碍语义树更新施加 300ms 尾沿节流：画面渲染零延迟，滚屏停止后自动补刷最终语义快照。
+  void _scheduleSemanticsUpdate() {
+    if (!attached) return;
+    final now = DateTime.now();
+    final last = _lastSemanticsUpdate;
+    if (last == null || now.difference(last) >= _semanticsThrottle) {
+      _semanticsTimer?.cancel();
+      _semanticsTimer = null;
+      _lastSemanticsUpdate = now;
+      markNeedsSemanticsUpdate();
+      return;
+    }
+    _semanticsTimer ??= Timer(_semanticsThrottle, () {
+      _semanticsTimer = null;
+      if (!attached) return;
+      _lastSemanticsUpdate = DateTime.now();
+      markNeedsSemanticsUpdate();
+    });
   }
 
   set hasFocus(bool value) {
@@ -357,10 +403,14 @@ class RenderTerminalBox extends RenderBox {
   void attach(PipelineOwner owner) {
     super.attach(owner);
     PaintingBinding.instance.systemFonts.addListener(_onSystemFontsChanged);
+    _repaintListenable?.addListener(_onContentRepaint);
   }
 
   @override
   void detach() {
+    _semanticsTimer?.cancel();
+    _semanticsTimer = null;
+    _repaintListenable?.removeListener(_onContentRepaint);
     PaintingBinding.instance.systemFonts.removeListener(_onSystemFontsChanged);
     super.detach();
   }

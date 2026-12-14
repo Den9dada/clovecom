@@ -43,6 +43,8 @@ class _ProtocolEditorPageState extends State<ProtocolEditorPage> {
   bool _transferring = false;
   final Set<String> _collapsedProtocols = {};
   final _action = DsDialogAction();
+  ProtocolLibrary? _boundLibrary;
+  StatusBarService? _statusBar;
 
   ProtocolLibrary get _library =>
       widget.library ?? context.read<ProtocolLibrary>();
@@ -60,7 +62,27 @@ class _ProtocolEditorPageState extends State<ProtocolEditorPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _selectedProtocolId ??= _library.protocolDrafts.firstOrNull?.id;
+    _statusBar = context.read<StatusBarService?>();
+    final lib = _library;
+    if (!identical(_boundLibrary, lib)) {
+      _boundLibrary?.removeListener(_syncStatusBar);
+      _boundLibrary = lib;
+      lib.addListener(_syncStatusBar);
+    }
+    _selectedProtocolId ??= lib.protocolDrafts.firstOrNull?.id;
+    _syncStatusBar();
+  }
+
+  void _syncStatusBar() {
+    final lib = _boundLibrary;
+    if (lib == null) return;
+    _statusBar?.update(
+      PageModuleId.protocolEditor,
+      StatusBarInfo(
+        text: '协议库：${lib.savedProtocols.length} 个解析协议',
+        icon: Icons.schema_outlined,
+      ),
+    );
   }
 
   void _onActionChanged() {
@@ -69,6 +91,7 @@ class _ProtocolEditorPageState extends State<ProtocolEditorPage> {
 
   @override
   void dispose() {
+    _boundLibrary?.removeListener(_syncStatusBar);
     _action.removeListener(_onActionChanged);
     _action.dispose();
     super.dispose();
@@ -179,13 +202,6 @@ class _ProtocolEditorPageState extends State<ProtocolEditorPage> {
     return ListenableBuilder(
       listenable: mergeListenables([library, _action]),
       builder: (context, _) {
-        context.read<StatusBarService?>()?.update(
-          PageModuleId.protocolEditor,
-          StatusBarInfo(
-            text: '协议库：${library.savedProtocols.length} 个解析协议',
-            icon: Icons.schema_outlined,
-          ),
-        );
         if (_activeDraftId != _draft?.id) {
           _activeDraftId = _draft?.id;
           _selectedFieldIdentity = null;

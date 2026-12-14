@@ -226,6 +226,7 @@ class ProtocolTaskChannel implements ConnectionTaskScope {
         timeoutMs,
         expectedEpoch: connection.epoch,
         scope: this,
+        bytesOwned: true,
       );
       submitted = true;
       // 将独立 native 屏障留在本任务，结果本身可以先到达。

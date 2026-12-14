@@ -436,8 +436,8 @@ class OpenCommunicationSession extends ChangeNotifier {
       unawaited(controller.close());
     };
 
-    subscription = runtime.packets.listen((packet) {
-      if (!_closed && packet.connectionId == id) controller.addSync(packet);
+    subscription = runtime.packetsFor(id).listen((packet) {
+      if (!_closed) controller.addSync(packet);
     }, onDone: stop);
     _stopPacketObservers.add(stop);
     controller.onCancel = cancel;

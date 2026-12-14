@@ -63,20 +63,24 @@ class WindowsUdpTransport implements CommunicationTransport {
     this._socket,
     this.boundPort,
     this._target,
-    this._targetPort,
+    int targetPort,
     String localEndpoint,
   ) : _state = CommunicationTransportState(
         writable: true,
         detail: localEndpoint,
-      );
+      ),
+      _targetAddress = _target == null ? nullptr : _address(_target, targetPort);
 
   final win32.SOCKET _socket;
   final InternetAddress? _target;
-  final int _targetPort;
+  final Pointer<win32.SOCKADDR> _targetAddress;
+  final _incoming = StreamController<TransportInput>.broadcast(sync: true);
   final _datagrams = StreamController<Datagram>.broadcast(sync: true);
   final _states = StreamController<CommunicationTransportState>.broadcast();
   CommunicationTransportState _state;
   final _receiveBuffer = calloc<Uint8>(_maxPayload);
+  Pointer<Uint8> _sendBuffer = nullptr;
+  int _sendBufferCapacity = 0;
   final _peer = calloc<win32.SOCKADDR>();
   final _peerLength = calloc<Int32>();
   final _readEvents = calloc<native.WSANETWORKEVENTS>();
@@ -94,13 +98,7 @@ class WindowsUdpTransport implements CommunicationTransport {
   CommunicationTransportState get state => _state;
 
   @override
-  Stream<TransportInput> get incoming => datagrams.map(
-    (d) => TransportInput.takeOwned(
-      d.data,
-      peer: '${d.address.address}:${d.port}',
-      datagram: true,
-    ),
-  );
+  Stream<TransportInput> get incoming => _incoming.stream;
 
   @override
   Stream<CommunicationTransportState> get states => _states.stream;
@@ -271,17 +269,33 @@ class WindowsUdpTransport implements CommunicationTransport {
         return;
       }
       // 复制原生复用缓冲后，以只读视图交给每个订阅者；空包同样保留来源。
-      final addressBytes = _peer.cast<Uint8>().asTypedList(8);
-      _datagrams.add(
-        Datagram(
-          Uint8List.fromList(_receiveBuffer.asTypedList(received))
-              .asUnmodifiableView(),
-          InternetAddress.fromRawAddress(
-            Uint8List.fromList(addressBytes.sublist(4, 8)),
-          ),
-          _port(_peer),
-        ),
-      );
+      final hasIncoming = _incoming.hasListener;
+      final hasDatagrams = _datagrams.hasListener;
+      if (hasIncoming || hasDatagrams) {
+        final payload = Uint8List.fromList(
+          _receiveBuffer.asTypedList(received),
+        ).asUnmodifiableView();
+        final addressBytes = _peer.cast<Uint8>().asTypedList(8);
+        final peerPort = _port(_peer);
+        if (hasIncoming) {
+          final peer =
+              '${addressBytes[4]}.${addressBytes[5]}.${addressBytes[6]}.${addressBytes[7]}:$peerPort';
+          _incoming.add(
+            TransportInput.takeOwned(payload, peer: peer, datagram: true),
+          );
+        }
+        if (hasDatagrams) {
+          _datagrams.add(
+            Datagram(
+              payload,
+              InternetAddress.fromRawAddress(
+                Uint8List.fromList(addressBytes.sublist(4, 8)),
+              ),
+              peerPort,
+            ),
+          );
+        }
+      }
       bytesRead += received;
     }
   }
@@ -299,32 +313,45 @@ class WindowsUdpTransport implements CommunicationTransport {
     }
   }
 
+  Pointer<Uint8> _ensureSendBuffer(int length) {
+    final needed = length == 0 ? 1 : length;
+    if (_sendBufferCapacity >= needed && _sendBuffer != nullptr) {
+      return _sendBuffer;
+    }
+    if (_sendBuffer != nullptr) {
+      calloc.free(_sendBuffer);
+      _sendBuffer = nullptr;
+      _sendBufferCapacity = 0;
+    }
+    final allocated = calloc<Uint8>(needed);
+    _sendBuffer = allocated;
+    _sendBufferCapacity = needed;
+    return allocated;
+  }
+
   Future<void> send(Uint8List bytes) async {
     if (_closed) throw StateError('UDP 已关闭，无法发送');
-    final target = _target;
-    if (target == null) throw StateError('需要先配置有效的 IPv4 目的地址与端口');
-    final address = _address(target, _targetPort);
-    // 即使是空 payload 也提供有效指针，以 len=0 调用 sendto。
-    final buffer = calloc<Uint8>(bytes.isEmpty ? 1 : bytes.length);
-    try {
+    if (_target == null || _targetAddress == nullptr) {
+      throw StateError('需要先配置有效的 IPv4 目的地址与端口');
+    }
+    // 复用预分配的原生目标地址与发送缓冲，避免每包 calloc/free。
+    final buffer = _ensureSendBuffer(bytes.length);
+    if (bytes.isNotEmpty) {
       buffer.asTypedList(bytes.length).setAll(0, bytes);
-      final sent = _checked(
-        win32.sendto(
-          _socket,
-          win32.PCSTR(buffer.cast()),
-          bytes.length,
-          0,
-          address,
-          sizeOf<win32.SOCKADDR>(),
-        ),
-        'sendto',
-      );
-      if (sent != bytes.length) {
-        throw SocketException('UDP 数据报未完整发送：$sent/${bytes.length} 字节');
-      }
-    } finally {
-      calloc.free(buffer);
-      calloc.free(address);
+    }
+    final sent = _checked(
+      win32.sendto(
+        _socket,
+        win32.PCSTR(buffer.cast()),
+        bytes.length,
+        0,
+        _targetAddress,
+        sizeOf<win32.SOCKADDR>(),
+      ),
+      'sendto',
+    );
+    if (sent != bytes.length) {
+      throw SocketException('UDP 数据报未完整发送：$sent/${bytes.length} 字节');
     }
   }
 
@@ -343,6 +370,14 @@ class WindowsUdpTransport implements CommunicationTransport {
         : null;
     calloc.free(_readEvents);
     calloc.free(_receiveBuffer);
+    if (_sendBuffer != nullptr) {
+      calloc.free(_sendBuffer);
+      _sendBuffer = nullptr;
+      _sendBufferCapacity = 0;
+    }
+    if (_targetAddress != nullptr) {
+      calloc.free(_targetAddress);
+    }
     calloc.free(_peer);
     calloc.free(_peerLength);
     final cleanupResult = native.WSACleanup();
@@ -353,6 +388,7 @@ class WindowsUdpTransport implements CommunicationTransport {
     if (!_states.isClosed) _states.add(_state);
     // 原生资源已释放；不让某个暂停的消费者拖住所有权释放。
     scheduleMicrotask(() {
+      unawaited(_incoming.close());
       unawaited(_datagrams.close());
     });
     unawaited(_states.close());

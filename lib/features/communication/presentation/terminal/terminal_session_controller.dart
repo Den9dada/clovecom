@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -78,6 +79,8 @@ class TerminalSessionController extends ChangeNotifier {
   String? _lastSyncedSchemeId;
 
   int get repaintVersion => _repaintVersion;
+  final ValueNotifier<int> _repaintListenable = ValueNotifier<int>(0);
+  ValueListenable<int> get repaintListenable => _repaintListenable;
   TerminalSyncMetrics? get lastSync => _lastSync;
   TerminalSearchSnapshot get searchSnapshot => _searchSnapshot;
   int get bellCount => engine.bellCount;
@@ -538,6 +541,7 @@ class TerminalSessionController extends ChangeNotifier {
     _dirty = false;
     _lastSync = engine.syncRenderState();
     _repaintVersion++;
+    _repaintListenable.value = _repaintVersion;
     notifyListeners();
   }
 
@@ -555,6 +559,7 @@ class TerminalSessionController extends ChangeNotifier {
     _renderHoldWatchdog = null;
     unawaited(_subscription?.cancel());
     _subscription = null;
+    _repaintListenable.dispose();
     engine.dispose();
     super.dispose();
   }

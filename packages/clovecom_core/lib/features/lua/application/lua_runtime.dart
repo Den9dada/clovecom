@@ -264,9 +264,34 @@ Map<String, dynamic> scriptSourceConfig(ConnectionConfig config) =>
     LuaSource.fromLegacy(config).toJson();
 
 class _QueuedPacket {
-  const _QueuedPacket({required this.bytes, required this.metadata});
+  const _QueuedPacket({
+    required this.bytes,
+    required this.packet,
+    required this.rxSeq,
+    required this.sessionId,
+    required this.receivedAtMs,
+  });
+
   final Uint8List bytes;
-  final Map<String, dynamic> metadata;
+  final RawPacket packet;
+  final int rxSeq;
+  final String sessionId;
+  final int receivedAtMs;
+
+  /// 仅单包模式（link:recv / reader(mode='packet')）按需物化元数据，流式读取零分配。
+  Map<String, dynamic> buildMetadata() => {
+    'connection_id': packet.connectionId,
+    'epoch': packet.epoch,
+    'source_sequence': packet.sequence,
+    'received_at': packet.receivedAt.toUtc().toIso8601String(),
+    'byte_length': bytes.length,
+    'datagram': packet.datagram,
+    'peer': packet.peer,
+    'rx_seq': rxSeq,
+    'session_id': sessionId,
+    'first_received_at': receivedAtMs,
+    'last_received_at': receivedAtMs,
+  };
 }
 
 class LuaRun implements ProtocolRun {
@@ -391,19 +416,10 @@ class LuaRun implements ProtocolRun {
     _incoming.add(
       _QueuedPacket(
         bytes: rawBytes,
-        metadata: {
-          'connection_id': packet.connectionId,
-          'epoch': packet.epoch,
-          'source_sequence': packet.sequence,
-          'received_at': packet.receivedAt.toUtc().toIso8601String(),
-          'byte_length': packet.bytes.length,
-          'datagram': packet.datagram,
-          'peer': packet.peer,
-          'rx_seq': ++_sequence,
-          'session_id': sessionId,
-          'first_received_at': nowMs,
-          'last_received_at': nowMs,
-        },
+        packet: packet,
+        rxSeq: ++_sequence,
+        sessionId: sessionId,
+        receivedAtMs: nowMs,
       ),
     );
     _available?.complete();
@@ -648,9 +664,24 @@ class LuaRun implements ProtocolRun {
             await _worker!.sendBytes(
               LuaBinaryCodec.encodeRecvReply(
                 frame.id,
-                packet.metadata,
+                packet.buildMetadata(),
                 packet.bytes,
               ),
+            );
+          }
+        case LuaFrameType.recvStreamReq:
+          if (frame.body.length < 12) {
+            throw const LuaHostError('ProtocolViolation', '流式接收请求帧截断');
+          }
+          final timeoutMs = LuaBinaryCodec.readInt64(frame.body, 0);
+          final maxBytes = LuaBinaryCodec.readUint32(frame.body, 8);
+          final chunk = await _handleReceiveStream(
+            _deadlineFromTimeout(timeoutMs),
+            maxBytes,
+          );
+          if (!_revoked) {
+            await _worker!.sendBytes(
+              LuaBinaryCodec.encodeBytesReply(frame.id, chunk),
             );
           }
         case LuaFrameType.fileReadReq:
@@ -756,6 +787,36 @@ class LuaRun implements ProtocolRun {
     final packet = _incoming.removeFirst();
     _queuedBytes -= packet.bytes.length;
     return packet;
+  }
+
+  /// 流式合并拉取：在单次 IPC 往返中尽可能合并已积压字节，跳过 JSON 元数据编解码。
+  Future<Uint8List> _handleReceiveStream(int deadline, int maxBytes) async {
+    _ensureActive();
+    while (_incoming.isEmpty) {
+      _available ??= Completer<void>();
+      await _wait(_available!.future, deadline);
+    }
+    final limit = maxBytes <= 0
+        ? LuaRuntime.limits['max_frame_bytes']!
+        : maxBytes.clamp(1, LuaBinaryCodec.maxFramePayload - 5);
+    final first = _incoming.removeFirst();
+    _queuedBytes -= first.bytes.length;
+    if (_incoming.isEmpty ||
+        first.bytes.length >= limit ||
+        first.bytes.length + _incoming.first.bytes.length > limit) {
+      return first.bytes;
+    }
+    final builder = BytesBuilder(copy: false)..add(first.bytes);
+    var total = first.bytes.length;
+    while (_incoming.isNotEmpty) {
+      final nextLen = _incoming.first.bytes.length;
+      if (total + nextLen > limit) break;
+      final next = _incoming.removeFirst();
+      _queuedBytes -= nextLen;
+      builder.add(next.bytes);
+      total += nextLen;
+    }
+    return builder.takeBytes();
   }
 
   Uint8List _handleFileRead(int offset, int count) {

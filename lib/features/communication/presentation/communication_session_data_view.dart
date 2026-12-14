@@ -1696,11 +1696,6 @@ class _DataViewState extends State<CommunicationSessionDataView> {
         : TextScaler.noScaling,
   );
 
-  double get _timestampWidth => _gutterMetrics.timestampWidth;
-  double get _numberWidth => _gutterMetrics.lineNumberWidth;
-  double get _directionWidth => _gutterMetrics.directionWidth;
-  double get _paddingWidth => _gutterMetrics.pad;
-  double get _columnsWidth => _gutterMetrics.columnsWidth;
   double get _gutterWidth => _gutterMetrics.totalWidth;
 
   List<_GutterCell> _gutterCells(
@@ -1944,14 +1939,15 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     final nextHexAsciiStride = pickHexAsciiStride(contentWidth);
     _hexAsciiStride = nextHexAsciiStride;
     final rows = _rows;
+    final gutterMetrics = _gutterMetrics;
     final style = (
       gutterText: gutterStyle,
       gutter: gutter,
-      columns: _columnsWidth,
-      padding: _paddingWidth,
-      timestampWidth: display.timestamps ? _timestampWidth : null,
-      numberWidth: display.lineNumbers ? _numberWidth : null,
-      directionWidth: display.directionMarks ? _directionWidth : null,
+      columns: gutterMetrics.columnsWidth,
+      padding: gutterMetrics.pad,
+      timestampWidth: display.timestamps ? gutterMetrics.timestampWidth : null,
+      numberWidth: display.lineNumbers ? gutterMetrics.lineNumberWidth : null,
+      directionWidth: display.directionMarks ? gutterMetrics.directionWidth : null,
       timestampMillis: display.timestampMillis,
       arrows: display.directionArrows,
       hex: display.hex,
