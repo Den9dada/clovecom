@@ -1,126 +1,73 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
+import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/platform/file_dialogs.dart';
 import '../../application/communication_sessions.dart';
 import '../../application/session_export.dart';
-import '../../../../shared/design_system/theme/app_design_tokens.dart';
-import '../../../../shared/design_system/widgets/ds_toast.dart';
-import '../../../../shared/platform/file_dialogs.dart';
 
-const _compactMenuButtonStyle = ButtonStyle(
-  minimumSize: WidgetStatePropertyAll(Size(0, 30)),
-  padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10)),
-  visualDensity: VisualDensity.compact,
-  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-  shape: WidgetStatePropertyAll(
-    RoundedRectangleBorder(borderRadius: AppRadius.mdBorder),
-  ),
-  side: WidgetStatePropertyAll(BorderSide.none),
-  overlayColor: WidgetStatePropertyAll(Colors.transparent),
-);
+String? _formatShortcut(SingleActivator? shortcut) {
+  if (shortcut == null) return null;
+  final parts = <String>[
+    if (shortcut.control) 'Ctrl',
+    if (shortcut.alt) 'Alt',
+    if (shortcut.shift) 'Shift',
+    if (shortcut.meta) 'Meta',
+    shortcut.trigger.keyLabel.isNotEmpty
+        ? shortcut.trigger.keyLabel
+        : shortcut.trigger.debugName ?? '',
+  ];
+  return parts.where((p) => p.isNotEmpty).join('+');
+}
 
 /// 构造统一风格的右键命令菜单项。
-Widget sessionMenuCommand(
+FluentMenuEntry<void> sessionMenuCommand(
   String label,
   VoidCallback? onPressed, {
   SingleActivator? shortcut,
-}) => ExcludeSemantics(
-  child: MenuItemButton(
-    requestFocusOnHover: false,
-    style: _compactMenuButtonStyle,
-    onPressed: onPressed,
-    shortcut: shortcut,
-    child: Text(label),
-  ),
-);
+  Key? key,
+}) {
+  final shortcutLabel = _formatShortcut(shortcut);
+  return FluentMenuItem<void>(
+    key: key,
+    label: label,
+    enabled: onPressed != null,
+    onTap: onPressed,
+    trailing: shortcutLabel != null
+        ? Text(
+            shortcutLabel,
+            style: fluentText(size: FluentFontSizes.bodySm),
+          )
+        : null,
+  );
+}
 
-/// 构造统一风格的可选中菜单项（无复选框，选中后高亮列表项；默认点击不关闭菜单，便于连续切换）。
-Widget sessionMenuCheck(
+/// 构造统一风格的可选中菜单项（选中后高亮列表项；默认点击不关闭菜单，便于连续切换）。
+FluentMenuEntry<void> sessionMenuCheck(
   String label,
   bool value,
   VoidCallback onToggle, {
   Key? key,
   bool closeOnActivate = false,
-}) => _SelectableSessionMenuItem(
-  itemKey: key,
+}) => FluentMenuItem<void>(
+  key: key,
   label: label,
   selected: value,
   closeOnActivate: closeOnActivate,
-  onPressed: onToggle,
+  onTap: onToggle,
 );
 
-class _SelectableSessionMenuItem extends StatelessWidget {
-  const _SelectableSessionMenuItem({
-    required this.label,
-    required this.selected,
-    required this.closeOnActivate,
-    required this.onPressed,
-    this.itemKey,
-  });
-
-  final Key? itemKey;
-  final String label;
-  final bool selected;
-  final bool closeOnActivate;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    return ExcludeSemantics(
-      child: MenuItemButton(
-        key: itemKey,
-        requestFocusOnHover: false,
-        closeOnActivate: closeOnActivate,
-        onPressed: onPressed,
-        style: _compactMenuButtonStyle.copyWith(
-          foregroundColor: WidgetStatePropertyAll(
-            selected ? tokens.accentPrimary : tokens.textPrimary,
-          ),
-          backgroundColor: WidgetStateProperty.resolveWith((states) {
-            if (selected) {
-              if (states.contains(WidgetState.pressed) ||
-                  states.contains(WidgetState.hovered) ||
-                  states.contains(WidgetState.focused)) {
-                return tokens.accentPrimary.withValues(
-                  alpha: tokens.isDark ? 0.22 : 0.18,
-                );
-              }
-              return tokens.accentSubtle;
-            }
-            if (states.contains(WidgetState.pressed)) return tokens.bgActive;
-            if (states.contains(WidgetState.hovered) ||
-                states.contains(WidgetState.focused)) {
-              return tokens.bgHover;
-            }
-            return Colors.transparent;
-          }),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: selected ? tokens.accentPrimary : tokens.textPrimary,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// 构造统一风格的右键二级子菜单。
-Widget sessionSubmenu(String label, List<Widget> menuChildren) =>
-    ExcludeSemantics(
-      child: SubmenuButton(
-        style: _compactMenuButtonStyle,
-        menuChildren: [
-          for (final item in menuChildren) ExcludeSemantics(child: item),
-        ],
-        child: Text(label),
-      ),
-    );
+FluentMenuEntry<void> sessionSubmenu(
+  String label,
+  List<FluentMenuEntry<void>> menuChildren,
+) => FluentMenuSubmenu<void>(
+  label: label,
+  children: menuChildren,
+);
 
 /// 统一的原始会话历史导出流程（调试模式与终端模式共用）。
 Future<void> exportSessionRawHistory({
@@ -144,11 +91,11 @@ Future<void> exportSessionRawHistory({
       encoding: display.encoding,
     );
     if (isMounted()) {
-      showDsToast('导出完成（$bytes B）', kind: DsToastKind.success);
+      showFluentToast('导出完成（$bytes B）', kind: FluentToastKind.success);
     }
   } catch (error) {
     if (isMounted()) {
-      showDsToast('导出失败：$error', kind: DsToastKind.error);
+      showFluentToast('导出失败：$error', kind: FluentToastKind.error);
     }
   }
 }
@@ -161,22 +108,22 @@ Future<void> exportSessionRawHistory({
 /// 3. 外观与缩放（左边距栏 + 字号缩放，双模式统一）
 /// 4. 传输、导出与历史（串口文件传输 + 导出 + 清理/复位 + 恢复记录）
 /// 5. 会话组布局
-List<Widget> buildSessionContextMenu({
+List<FluentMenuEntry<void>> buildSessionContextMenu({
   required OpenCommunicationSession session,
-  required List<Widget> clipboardAndSearchItems,
-  required List<Widget> modeSpecificItems,
+  required List<FluentMenuEntry<void>> clipboardAndSearchItems,
+  required List<FluentMenuEntry<void>> modeSpecificItems,
   required bool includeDirectionMarks,
   required void Function(VoidCallback mutate) onMutateGutter,
   required ValueChanged<double> onZoomDelta,
   required ValueChanged<SessionExportFormat> onExportRawHistory,
-  required List<Widget> clearItems,
+  required List<FluentMenuEntry<void>> clearItems,
   required VoidCallback onRecoverHistory,
   ValueChanged<SessionViewMode>? onModeChanged,
-  List<Widget> terminalExportItems = const [],
-  List<Widget> layoutMenu = const [],
+  List<FluentMenuEntry<void>> terminalExportItems = const [],
+  List<FluentMenuEntry<void>> layoutMenu = const [],
 }) {
   final display = session.display;
-  final rawExportItems = <Widget>[
+  final rawExportItems = <FluentMenuEntry<void>>[
     for (final fmt in SessionExportFormat.values)
       sessionMenuCommand(fmt.label, () => onExportRawHistory(fmt)),
   ];
@@ -187,7 +134,7 @@ List<Widget> buildSessionContextMenu({
 
     // 二、会话模式与模式专属选项
     if (onModeChanged != null || modeSpecificItems.isNotEmpty) ...[
-      const Divider(),
+      const FluentMenuDivider(),
       if (onModeChanged != null)
         sessionSubmenu('会话模式', [
           sessionMenuCheck(
@@ -209,7 +156,7 @@ List<Widget> buildSessionContextMenu({
     ],
 
     // 三、外观与缩放（双模式共享）
-    const Divider(height: 6),
+    const FluentMenuDivider(),
     sessionSubmenu('左边距栏', [
       sessionMenuCheck(
         '空白',
@@ -267,11 +214,11 @@ List<Widget> buildSessionContextMenu({
     ]),
 
     // 四、导出与历史（双模式共享）
-    const Divider(height: 6),
+    const FluentMenuDivider(),
     sessionSubmenu('导出', [
       if (terminalExportItems.isNotEmpty) ...[
         ...terminalExportItems,
-        const Divider(height: 6),
+        const FluentMenuDivider(),
       ],
       ...rawExportItems,
     ]),
@@ -281,7 +228,7 @@ List<Widget> buildSessionContextMenu({
 
     // 五、工作区布局
     if (layoutMenu.isNotEmpty) ...[
-      const Divider(height: 6),
+      const FluentMenuDivider(),
       sessionSubmenu('会话组布局', layoutMenu),
     ],
   ];

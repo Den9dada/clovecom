@@ -5,7 +5,8 @@ import 'package:clovecom_core/features/communication/application/communication_r
 import 'package:clovecom_core/features/lua/lua.dart';
 import 'package:clovecom/features/communication/presentation/serial_port_view.dart';
 import 'package:clovecom/shared/platform/core_listenable_bridge.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
@@ -53,7 +54,7 @@ void main() {
         value: library,
         child: CoreChangeNotifierProvider<CommunicationRuntime>.value(
           value: runtime,
-          child: const MaterialApp(home: Scaffold(body: SerialPortView())),
+          child: const FluentApp(home: SerialPortView()),
         ),
       ),
     );
@@ -167,7 +168,7 @@ void main() {
         value: library,
         child: CoreChangeNotifierProvider<CommunicationRuntime>.value(
           value: runtime,
-          child: const MaterialApp(home: Scaffold(body: SerialPortView())),
+          child: const FluentApp(home: SerialPortView()),
         ),
       ),
     );

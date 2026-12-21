@@ -1,6 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 
-import '../../../../shared/design_system/theme/terminal_color_schemes.dart';
+import '../../../../shared/fluent/fluent.dart';
 
 /// 为会话终端纯文本行解析 ANSI SGR 转义序列或终端语义着色的 `TextSpan` 列表。
 ///

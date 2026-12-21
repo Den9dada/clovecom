@@ -36,6 +36,7 @@ class FluentMenuItem<T> extends FluentMenuEntry<T> {
     this.selected = false,
     this.enabled = true,
     this.danger = false,
+    this.closeOnActivate = true,
     this.onTap,
   });
 
@@ -48,6 +49,7 @@ class FluentMenuItem<T> extends FluentMenuEntry<T> {
   final bool selected;
   final bool enabled;
   final bool danger;
+  final bool closeOnActivate;
   final VoidCallback? onTap;
 }
 
@@ -81,6 +83,68 @@ class FluentMenuDivider<T> extends FluentMenuEntry<T> {
 class FluentMenuHeader<T> extends FluentMenuEntry<T> {
   const FluentMenuHeader(this.label);
   final String label;
+}
+
+/// 已打开上下文菜单的可控句柄（用于编程式关闭与状态查询）。
+class FluentContextMenuHandle {
+  FluentContextMenuHandle._(this._close);
+
+  final VoidCallback _close;
+  bool _open = true;
+
+  bool get isOpen => _open;
+
+  void close() {
+    if (!_open) return;
+    _open = false;
+    _close();
+  }
+}
+
+/// 在指定全局坐标打开支持动态重绘与非抢焦点的 Fluent 2 上下文菜单。
+///
+/// 适用场景：会话右键菜单等需要勾选切换不关闭、且不得抢占终端 IME 焦点的浮层菜单。
+FluentContextMenuHandle openFluentContextMenu<T>({
+  required BuildContext context,
+  required Offset globalPosition,
+  required List<FluentMenuEntry<T>> Function() entriesBuilder,
+  bool requestFocus = true,
+  VoidCallback? onClosed,
+  double minWidth = 172,
+  double maxWidth = 300,
+  double maxHeight = 460,
+}) {
+  final overlay = Overlay.of(context, rootOverlay: true);
+  final theme = FluentTheme.of(context);
+  late OverlayEntry entry;
+  late FluentContextMenuHandle handle;
+  var closed = false;
+
+  void close([T? _]) {
+    if (closed) return;
+    closed = true;
+    handle._open = false;
+    entry.remove();
+    onClosed?.call();
+  }
+
+  handle = FluentContextMenuHandle._(close);
+  entry = OverlayEntry(
+    builder: (overlayContext) => _FluentMenuOverlay<T>(
+      theme: theme,
+      anchorRect: Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 0, 0),
+      entries: const [],
+      entriesBuilder: entriesBuilder,
+      requestFocus: requestFocus,
+      minWidth: minWidth,
+      maxWidth: maxWidth,
+      maxHeight: maxHeight,
+      matchAnchorWidth: false,
+      onClose: close,
+    ),
+  );
+  overlay.insert(entry);
+  return handle;
 }
 
 /// 在指定全局坐标弹出 Fluent 2 右键/上下文菜单。
@@ -125,7 +189,8 @@ Future<T?> showFluentContextMenu<T>({
 class FluentMenuButton<T> extends StatefulWidget {
   const FluentMenuButton({
     super.key,
-    required this.entries,
+    this.entries = const [],
+    this.entriesBuilder,
     this.onSelected,
     this.child,
     this.icon,
@@ -139,6 +204,7 @@ class FluentMenuButton<T> extends StatefulWidget {
   });
 
   final List<FluentMenuEntry<T>> entries;
+  final List<FluentMenuEntry<T>> Function()? entriesBuilder;
   final ValueChanged<T>? onSelected;
   final Widget? child;
   final IconData? icon;
@@ -175,6 +241,7 @@ class FluentMenuButtonState<T> extends State<FluentMenuButton<T>> {
         theme: theme,
         anchorRect: anchorRect,
         entries: widget.entries,
+        entriesBuilder: widget.entriesBuilder,
         minWidth: widget.minWidth,
         maxWidth: widget.maxWidth,
         maxHeight: widget.maxHeight,
@@ -257,6 +324,8 @@ class _FluentMenuOverlay<T> extends StatefulWidget {
     required this.theme,
     required this.anchorRect,
     required this.entries,
+    this.entriesBuilder,
+    this.requestFocus = true,
     required this.minWidth,
     required this.maxWidth,
     required this.maxHeight,
@@ -268,6 +337,8 @@ class _FluentMenuOverlay<T> extends StatefulWidget {
   final FluentThemeData theme;
   final Rect anchorRect;
   final List<FluentMenuEntry<T>> entries;
+  final List<FluentMenuEntry<T>> Function()? entriesBuilder;
+  final bool requestFocus;
   final double minWidth;
   final double maxWidth;
   final double maxHeight;
@@ -281,106 +352,133 @@ class _FluentMenuOverlay<T> extends StatefulWidget {
 
 class _FluentMenuOverlayState<T> extends State<_FluentMenuOverlay<T>> {
   final FocusNode _focusNode = FocusNode();
-  FluentMenuSubmenu<T>? _activeSubmenu;
+  String? _activeSubmenuLabel;
   Rect? _submenuAnchorRect;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _focusNode.requestFocus();
-    });
+    HardwareKeyboard.instance.addHandler(_handleHardwareKey);
+    if (widget.requestFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _focusNode.requestFocus();
+      });
+    }
+  }
+
+  bool _handleHardwareKey(KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      widget.onClose(null);
+      return true;
+    }
+    return false;
   }
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
     _focusNode.dispose();
     super.dispose();
   }
 
   void _openSubmenu(FluentMenuSubmenu<T> submenu, Rect rowRect) {
     setState(() {
-      _activeSubmenu = submenu;
+      _activeSubmenuLabel = submenu.label;
       _submenuAnchorRect = rowRect;
     });
   }
 
   void _clearSubmenu() {
-    if (_activeSubmenu != null) {
+    if (_activeSubmenuLabel != null) {
       setState(() {
-        _activeSubmenu = null;
+        _activeSubmenuLabel = null;
         _submenuAnchorRect = null;
       });
     }
   }
 
+  FluentMenuSubmenu<T>? _findActiveSubmenu(List<FluentMenuEntry<T>> entries) {
+    final label = _activeSubmenuLabel;
+    if (label == null) return null;
+    for (final entry in entries) {
+      if (entry is FluentMenuSubmenu<T> && entry.label == label) {
+        return entry;
+      }
+    }
+    return null;
+  }
+
+  void _handleSelectItem(FluentMenuItem<T> item) {
+    item.onTap?.call();
+    if (item.closeOnActivate) {
+      widget.onClose(item.value);
+    } else if (mounted) {
+      setState(() {});
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final entries = widget.entriesBuilder?.call() ?? widget.entries;
+    final activeSubmenu = _findActiveSubmenu(entries);
+    final menuContent = ExcludeSemantics(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: (_) => widget.onClose(null),
+            ),
+          ),
+          CustomSingleChildLayout(
+            delegate: _AnchoredPopupDelegate(
+              anchorRect: widget.anchorRect,
+              minWidth: widget.matchAnchorWidth
+                  ? widget.anchorRect.width
+                  : widget.minWidth,
+              maxWidth: widget.matchAnchorWidth
+                  ? widget.anchorRect.width
+                  : widget.maxWidth,
+              maxHeight: widget.maxHeight,
+              alignEnd: widget.alignEnd,
+            ),
+            child: Listener(
+              behavior: HitTestBehavior.opaque,
+              child: _FluentMenuSurface<T>(
+                entries: entries,
+                activeSubmenuLabel: _activeSubmenuLabel,
+                onHoverPlainItem: _clearSubmenu,
+                onOpenSubmenu: _openSubmenu,
+                onSelectItem: _handleSelectItem,
+              ),
+            ),
+          ),
+          if (activeSubmenu != null && _submenuAnchorRect != null)
+            CustomSingleChildLayout(
+              delegate: _SubmenuPopupDelegate(
+                anchorRect: _submenuAnchorRect!,
+                minWidth: activeSubmenu.minWidth,
+                maxWidth: widget.maxWidth,
+                maxHeight: widget.maxHeight,
+              ),
+              child: Listener(
+                behavior: HitTestBehavior.opaque,
+                child: _FluentMenuSurface<T>(
+                  entries: activeSubmenu.children,
+                  onSelectItem: _handleSelectItem,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+
     return FluentTheme(
       data: widget.theme,
-      child: Focus(
-        focusNode: _focusNode,
-        onKeyEvent: (node, event) {
-          if (event is KeyDownEvent &&
-              event.logicalKey == LogicalKeyboardKey.escape) {
-            widget.onClose(null);
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
-        },
-        child: ExcludeSemantics(
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onTap: () => widget.onClose(null),
-                  onSecondaryTapDown: (_) => widget.onClose(null),
-                ),
-              ),
-              CustomSingleChildLayout(
-                delegate: _AnchoredPopupDelegate(
-                  anchorRect: widget.anchorRect,
-                  minWidth: widget.matchAnchorWidth
-                      ? widget.anchorRect.width
-                      : widget.minWidth,
-                  maxWidth: widget.matchAnchorWidth
-                      ? widget.anchorRect.width
-                      : widget.maxWidth,
-                  maxHeight: widget.maxHeight,
-                  alignEnd: widget.alignEnd,
-                ),
-                child: _FluentMenuSurface<T>(
-                  entries: widget.entries,
-                  activeSubmenu: _activeSubmenu,
-                  onHoverPlainItem: _clearSubmenu,
-                  onOpenSubmenu: _openSubmenu,
-                  onSelectItem: (item) {
-                    item.onTap?.call();
-                    widget.onClose(item.value);
-                  },
-                ),
-              ),
-              if (_activeSubmenu != null && _submenuAnchorRect != null)
-                CustomSingleChildLayout(
-                  delegate: _SubmenuPopupDelegate(
-                    anchorRect: _submenuAnchorRect!,
-                    minWidth: _activeSubmenu!.minWidth,
-                    maxWidth: widget.maxWidth,
-                    maxHeight: widget.maxHeight,
-                  ),
-                  child: _FluentMenuSurface<T>(
-                    entries: _activeSubmenu!.children,
-                    onSelectItem: (item) {
-                      item.onTap?.call();
-                      widget.onClose(item.value);
-                    },
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
+      child: widget.requestFocus
+          ? Focus(focusNode: _focusNode, child: menuContent)
+          : menuContent,
     );
   }
 }
@@ -388,14 +486,14 @@ class _FluentMenuOverlayState<T> extends State<_FluentMenuOverlay<T>> {
 class _FluentMenuSurface<T> extends StatelessWidget {
   const _FluentMenuSurface({
     required this.entries,
-    this.activeSubmenu,
+    this.activeSubmenuLabel,
     this.onHoverPlainItem,
     this.onOpenSubmenu,
     required this.onSelectItem,
   });
 
   final List<FluentMenuEntry<T>> entries;
-  final FluentMenuSubmenu<T>? activeSubmenu;
+  final String? activeSubmenuLabel;
   final VoidCallback? onHoverPlainItem;
   final void Function(FluentMenuSubmenu<T>, Rect)? onOpenSubmenu;
   final ValueChanged<FluentMenuItem<T>> onSelectItem;
@@ -419,6 +517,7 @@ class _FluentMenuSurface<T> extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(4),
         child: SingleChildScrollView(
+          primary: false,
           child: IntrinsicWidth(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -447,7 +546,7 @@ class _FluentMenuSurface<T> extends StatelessWidget {
                     ),
                     FluentMenuSubmenu<T>() => _SubmenuRow<T>(
                       submenu: entry,
-                      active: identical(entry, activeSubmenu),
+                      active: entry.label == activeSubmenuLabel,
                       onOpen: (rect) => onOpenSubmenu?.call(entry, rect),
                     ),
                     FluentMenuItem<T>() => _MenuItemRow<T>(

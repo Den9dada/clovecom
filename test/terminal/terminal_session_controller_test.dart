@@ -8,14 +8,13 @@ import 'package:clovecom_core/features/communication/application/communication_t
 import 'package:clovecom/features/communication/application/terminal/ghostty_key_mapper.dart';
 import 'package:clovecom/features/communication/application/terminal/terminal_engine.dart';
 import 'package:clovecom/features/communication/presentation/terminal/terminal_session_controller.dart';
-import 'package:clovecom/shared/design_system/theme/terminal_color_schemes.dart';
-import 'package:clovecom/shared/design_system/theme/winc_themes.dart';
 import 'package:clovecom/features/communication/presentation/terminal/render_terminal.dart';
 import 'package:clovecom/features/communication/presentation/terminal/terminal_session_view.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 
 import '../support/communication_transports.dart' show add, RecordingTransport;
 
@@ -321,7 +320,7 @@ void main() {
     ];
 
     Future<void> paint(int version) => tester.pumpWidget(
-      MaterialApp(
+      FluentApp(
         home: Center(
           child: SizedBox(
             width: 160,
@@ -438,9 +437,8 @@ void main() {
 
     var switchedToDebug = false;
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: TerminalSessionView(
+      FluentApp(
+        home: TerminalSessionView(
             session: session,
             connection: runtime.connection('t2'),
             saveDisplay: () {},
@@ -455,7 +453,6 @@ void main() {
             }) => throw const TerminalUnavailableException('缺少 ghostty-vt.dll'),
           ),
         ),
-      ),
     );
     await tester.pump();
 
@@ -564,9 +561,8 @@ void main() {
 
     late FakeTerminalEngine fake;
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SizedBox(
+      FluentApp(
+        home: SizedBox(
             width: 800,
             height: 400,
             child: TerminalSessionView(
@@ -592,7 +588,6 @@ void main() {
             ),
           ),
         ),
-      ),
     );
     await tester.pumpAndSettle();
 
@@ -636,9 +631,8 @@ void main() {
 
       late FakeTerminalEngine fake;
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
+        FluentApp(
+          home: SizedBox(
               width: 800,
               height: 400,
               child: TerminalSessionView(
@@ -664,7 +658,6 @@ void main() {
               ),
             ),
           ),
-        ),
       );
       await tester.pumpAndSettle();
 

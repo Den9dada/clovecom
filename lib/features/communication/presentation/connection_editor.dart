@@ -1,13 +1,12 @@
-import 'package:material_ui/material_ui.dart';
-
-import '../../../shared/design_system/desktop_theme.dart';
-import '../../../shared/design_system/theme/app_design_tokens.dart';
-import '../../../shared/platform/core_listenable_bridge.dart';
+import 'package:flutter/widgets.dart';
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
-import 'package:clovecom_core/features/communication/domain/interface_params.dart';
 import 'package:clovecom_core/features/communication/application/network/nic_scanner.dart';
-import '../../../shared/design_system/widgets/ds_toast.dart';
-import '../../../shared/design_system/widgets/app_dropdown.dart';
+import 'package:clovecom_core/features/communication/domain/interface_params.dart';
+
+import '../../../shared/fluent/fluent.dart';
+import '../../../shared/platform/core_listenable_bridge.dart';
+
+const Color _kTransparent = Color(0x00000000);
 
 String connectionProtocolLabel(InterfaceProtocol p) => switch (p) {
   InterfaceProtocol.tcpClient => 'TCP 客户端',
@@ -31,18 +30,19 @@ class ConnectionEditor extends StatefulWidget {
     required this.onSubmit,
     required this.builder,
   });
+
   final ConnectionDefinition? definition;
   final CommunicationRuntime runtime;
   final ValueChanged<Object>? onError;
   final Widget? tagColorField;
   final ValueChanged<ConnectionDefinition> onSubmit;
   final Widget Function(VoidCallback connect, Widget fields) builder;
+
   @override
   State<ConnectionEditor> createState() => _ConnectionEditorState();
 }
 
-class _ConnectionEditorState extends State<ConnectionEditor>
-    with SingleTickerProviderStateMixin {
+class _ConnectionEditorState extends State<ConnectionEditor> {
   static final _interfaceParameterCards =
       <String, List<Widget> Function(_ConnectionEditorState)>{
         'serial': (editor) => editor._serialFields(),
@@ -52,9 +52,9 @@ class _ConnectionEditorState extends State<ConnectionEditor>
       };
   final _serialForm = GlobalKey<FormState>();
   final _networkForm = GlobalKey<FormState>();
-  late final TabController _tabs;
+  late int _tabIndex;
 
-  bool get _isSerial => _tabs.index == 0;
+  bool get _isSerial => _tabIndex == 0;
   final Map<String, TextEditingController> _fields = {};
   late String _networkKind;
   final _networkBindings = <String, ({String? nic, String localPort})>{};
@@ -63,18 +63,15 @@ class _ConnectionEditorState extends State<ConnectionEditor>
   late String _flow;
   late bool _autoReconnect;
   late bool _broadcast;
+
   @override
   void initState() {
     super.initState();
     final d = widget.definition;
     final serial = d?.serial;
     final isSerial = d?.isSerial ?? true;
+    _tabIndex = isSerial ? 0 : 1;
     _networkKind = d?.protocol?.name ?? 'tcpClient';
-    _tabs = TabController(
-      length: 2,
-      initialIndex: isSerial ? 0 : 1,
-      vsync: this,
-    );
     _networkBindings.addAll({
       'tcpClient': (
         nic: d?.isSerial == false ? d!.tcpClient.nicKey : null,
@@ -126,7 +123,6 @@ class _ConnectionEditorState extends State<ConnectionEditor>
 
   @override
   void dispose() {
-    _tabs.dispose();
     for (final c in _fields.values) {
       c.dispose();
     }
@@ -147,41 +143,16 @@ class _ConnectionEditorState extends State<ConnectionEditor>
 
   static const double _controlHeight = 34;
 
-  TextStyle? _fieldTextStyle(BuildContext context) =>
-      Theme.of(context).textTheme.bodyMedium;
-
-  InputDecoration _controlDecoration(
-    BuildContext context, {
-    String? hintText,
-    bool readOnly = false,
-  }) {
-    final colors = Theme.of(context).colorScheme;
-    return InputDecoration(
-      isDense: true,
-      hintText: hintText,
-      hintStyle: Theme.of(context).textTheme.bodyMedium
-          ?.copyWith(color: colors.onSurfaceVariant),
-      fillColor: readOnly ? colors.surfaceContainer : null,
-      constraints: const BoxConstraints(minHeight: _controlHeight),
-      prefixIcon: const SizedBox.shrink(),
-      prefixIconConstraints: const BoxConstraints.tightFor(
-        width: 10,
-        height: _controlHeight,
-      ),
-      contentPadding: const EdgeInsets.fromLTRB(0, 8, 10, 8),
-    );
-  }
-
   Widget _labeledField(String label, Widget child) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     mainAxisSize: MainAxisSize.min,
     children: [
       Text(
         label,
-        style: TextStyle(
-          fontSize: TraeWorkFontSizes.bodySm,
-          fontWeight: FontWeight.w500,
-          color: context.tokens.textSecondary,
+        style: fluentText(
+          size: FluentFontSizes.bodySm,
+          weight: FontWeight.w500,
+          color: context.fluentTokens.textSecondary,
         ),
       ),
       const SizedBox(height: 5),
@@ -189,24 +160,27 @@ class _ConnectionEditorState extends State<ConnectionEditor>
     ],
   );
 
-  Widget _sectionLabel(String title) => Padding(
-    padding: const EdgeInsets.only(top: 2, bottom: 4),
-    child: Row(
-      children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: TraeWorkFontSizes.sectionLabel,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.6,
-            color: context.tokens.textMuted,
+  Widget _sectionLabel(String title) {
+    final tokens = context.fluentTokens;
+    return Padding(
+      padding: const EdgeInsets.only(top: 2, bottom: 4),
+      child: Row(
+        children: [
+          Text(
+            title,
+            style: fluentText(
+              size: FluentFontSizes.sectionLabel,
+              weight: FontWeight.w600,
+              letterSpacing: 0.6,
+              color: tokens.textMuted,
+            ),
           ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(child: Divider(height: 1, color: context.tokens.borderSubtle)),
-      ],
-    ),
-  );
+          const SizedBox(width: 8),
+          Expanded(child: Container(height: 1, color: tokens.borderSubtle)),
+        ],
+      ),
+    );
+  }
 
   Widget _interfaceSelector({required bool serial}) => CoreListenableBuilder(
     listenable: widget.runtime,
@@ -226,45 +200,32 @@ class _ConnectionEditorState extends State<ConnectionEditor>
                 address: '网卡 · $address',
             };
       final lookup = serial ? address.toUpperCase() : address;
-      final colors = Theme.of(context).colorScheme;
       return _labeledField(
         serial ? '串口接口' : '网卡接口',
         Row(
           children: [
             Expanded(
-              child: AppDropdownFormField<String>(
+              child: FluentComboBox<String>(
                 key: ValueKey(
                   serial
                       ? 'connection-serial-interface'
                       : 'connection-network-interface',
                 ),
                 value: options.containsKey(lookup) ? lookup : '',
-                style: _fieldTextStyle(context),
-                decoration: const InputDecoration(
-                  constraints: BoxConstraints.tightFor(height: _controlHeight),
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 0,
-                  ),
-                ),
+                expand: true,
+                height: _controlHeight,
                 items: [
                   for (final option in options.entries)
-                    DropdownMenuItem(
+                    FluentComboItem<String>(
                       value: option.key,
-                      child: Text(
-                        option.value,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      label: option.value,
                     ),
                 ],
                 onChanged: (value) {
-                  if (value == null) return;
-                  setState(
-                    () {
-                      _fields[serial ? 'port' : 'nic']!.text = value;
-                      if (!serial) _carryNicToNextProtocol = true;
-                    },
-                  );
+                  setState(() {
+                    _fields[serial ? 'port' : 'nic']!.text = value;
+                    if (!serial) _carryNicToNextProtocol = true;
+                  });
                 },
               ),
             ),
@@ -272,17 +233,12 @@ class _ConnectionEditorState extends State<ConnectionEditor>
             SizedBox(
               width: _controlHeight,
               height: _controlHeight,
-              child: IconButton(
+              child: FluentButton.icon(
+                icon: FluentAppIcons.refresh,
                 tooltip: '刷新接口列表',
+                variant: FluentButtonVariant.standard,
+                size: FluentButtonSize.lg,
                 onPressed: widget.runtime.refreshInterfaceAvailability,
-                style: IconButton.styleFrom(
-                  backgroundColor: colors.surfaceContainerLowest,
-                  side: BorderSide(color: colors.outline),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                ),
-                icon: const Icon(Icons.refresh, size: 16),
               ),
             ),
           ],
@@ -290,6 +246,7 @@ class _ConnectionEditorState extends State<ConnectionEditor>
       );
     },
   );
+
   void _rememberBinding() {
     _networkBindings[_networkKind] = (
       nic: _value('nic'),
@@ -328,29 +285,33 @@ class _ConnectionEditorState extends State<ConnectionEditor>
     bool readOnly = false,
   }) => _labeledField(
     label,
-    TextFormField(
-      key: ValueKey('connection-$key'),
-      controller: _fields[key],
-      readOnly: readOnly,
-      textAlignVertical: TextAlignVertical.center,
-      style: _fieldTextStyle(context),
-      onChanged: key == 'port' ? (_) => setState(() {}) : null,
-      decoration: _controlDecoration(
-        context,
-        hintText: hintText,
-        readOnly: readOnly,
-      ),
-      keyboardType: number ? TextInputType.number : null,
-      validator: (text) {
-        final value = text?.trim() ?? '';
+    FormField<String>(
+      initialValue: _fields[key]!.text,
+      validator: (_) {
+        final value = _fields[key]!.text.trim();
         if (value.isEmpty && !optional) return '请填写$label';
         if (number && value.isNotEmpty && int.tryParse(value) == null) {
           return '请输入整数';
         }
         return null;
       },
+      builder: (field) => FluentTextBox(
+        key: ValueKey('connection-$key'),
+        controller: _fields[key],
+        readOnly: readOnly,
+        expand: true,
+        height: _controlHeight,
+        placeholder: hintText,
+        errorText: field.errorText,
+        keyboardType: number ? TextInputType.number : null,
+        onChanged: (value) {
+          field.didChange(value);
+          if (key == 'port') setState(() {});
+        },
+      ),
     ),
   );
+
   void _submit() {
     final form = _isSerial ? _serialForm : _networkForm;
     if (form.currentState?.validate() != true) return;
@@ -416,7 +377,7 @@ class _ConnectionEditorState extends State<ConnectionEditor>
     } catch (error) {
       final onError = widget.onError;
       if (onError == null) {
-        showDsToast('$error', kind: DsToastKind.error);
+        showFluentToast('$error', kind: FluentToastKind.error);
       } else {
         onError(error);
       }
@@ -427,18 +388,15 @@ class _ConnectionEditorState extends State<ConnectionEditor>
     Key? key,
     required String label,
     required String value,
-    required List<DropdownMenuItem<String>> items,
-    required ValueChanged<String?> onChanged,
+    required List<FluentComboItem<String>> items,
+    required ValueChanged<String> onChanged,
   }) => _labeledField(
     label,
-    AppDropdownFormField<String>(
+    FluentComboBox<String>(
       key: key,
       value: value,
-      style: _fieldTextStyle(context),
-      decoration: const InputDecoration(
-        constraints: BoxConstraints.tightFor(height: _controlHeight),
-        contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 0),
-      ),
+      expand: true,
+      height: _controlHeight,
       items: items,
       onChanged: onChanged,
     ),
@@ -449,59 +407,50 @@ class _ConnectionEditorState extends State<ConnectionEditor>
     required bool value,
     required ValueChanged<bool> onChanged,
   }) {
-    final tokens = context.tokens;
+    final tokens = context.fluentTokens;
     return Semantics(
       container: true,
       excludeSemantics: true,
       checked: value,
       label: label,
       button: true,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: AppRadius.mdBorder,
-          hoverColor: tokens.bgHover,
-          highlightColor: tokens.bgActive,
-          splashColor: Colors.transparent,
-          onTap: () => onChanged(!value),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 120),
-                  width: 16,
-                  height: 16,
-                  decoration: BoxDecoration(
-                    color: value ? tokens.accentPrimary : tokens.bgElevated,
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(
-                      color: value
-                          ? tokens.accentPrimary
-                          : tokens.borderStrong,
-                      width: 1.5,
-                    ),
-                  ),
-                  child: value
-                      ? Icon(
-                          Icons.check_rounded,
-                          size: 12,
-                          color: tokens.accentFg,
-                        )
-                      : null,
+      child: FluentInteraction(
+        showBorder: false,
+        borderRadius: FluentRadius.mdBorder,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        onTap: () => onChanged(!value),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              width: 16,
+              height: 16,
+              decoration: BoxDecoration(
+                color: value ? tokens.accentFill : tokens.bgElevated,
+                borderRadius: FluentRadius.controlBorder,
+                border: Border.all(
+                  color: value ? tokens.accentFill : tokens.borderStrong,
+                  width: 1.5,
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  label,
-                  style: traeworkText(
-                    size: TraeWorkFontSizes.bodyMd,
-                    color: tokens.textPrimary,
-                  ),
-                ),
-              ],
+              ),
+              child: value
+                  ? Icon(
+                      FluentAppIcons.check,
+                      size: 12,
+                      color: tokens.accentFillFg,
+                    )
+                  : null,
             ),
-          ),
+            const SizedBox(width: 8),
+            Text(
+              label,
+              style: fluentText(
+                size: FluentFontSizes.bodyMd,
+                color: tokens.textPrimary,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -513,12 +462,12 @@ class _ConnectionEditorState extends State<ConnectionEditor>
     value: _networkKind,
     items: [
       for (final protocol in InterfaceProtocol.values)
-        DropdownMenuItem(
+        FluentComboItem<String>(
           value: protocol.name,
-          child: Text(connectionProtocolLabel(protocol)),
+          label: connectionProtocolLabel(protocol),
         ),
     ],
-    onChanged: (value) => setState(() => _selectProtocol(value!)),
+    onChanged: (value) => setState(() => _selectProtocol(value)),
   );
 
   List<Widget> _serialFields() => [
@@ -553,12 +502,12 @@ class _ConnectionEditorState extends State<ConnectionEditor>
             value: _parity,
             items: [
               for (final entry in SerialInterfaceParams.parityLabels.entries)
-                DropdownMenuItem(
+                FluentComboItem<String>(
                   value: '${entry.key}',
-                  child: Text(entry.value),
+                  label: entry.value,
                 ),
             ],
-            onChanged: (value) => setState(() => _parity = value!),
+            onChanged: (value) => setState(() => _parity = value),
           ),
         ),
         const SizedBox(width: 12),
@@ -569,9 +518,9 @@ class _ConnectionEditorState extends State<ConnectionEditor>
             items: [
               for (final entry
                   in SerialInterfaceParams.flowControlLabels.entries)
-                DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+                FluentComboItem<String>(value: entry.key, label: entry.value),
             ],
-            onChanged: (value) => setState(() => _flow = value!),
+            onChanged: (value) => setState(() => _flow = value),
           ),
         ),
       ],
@@ -659,9 +608,41 @@ class _ConnectionEditorState extends State<ConnectionEditor>
     ),
   ];
 
+  Widget _tabButton(int index, String label) {
+    final tokens = context.fluentTokens;
+    final selected = _tabIndex == index;
+    return Expanded(
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _tabIndex = index),
+          child: Container(
+            height: 28,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: selected ? tokens.bgPanel : _kTransparent,
+              borderRadius: FluentRadius.mdBorder,
+              border: selected ? Border.all(color: tokens.accentBorder) : null,
+            ),
+            child: Text(
+              label,
+              style: fluentText(
+                size: FluentFontSizes.bodyMd,
+                weight: selected ? FontWeight.w600 : FontWeight.w400,
+                color: selected ? tokens.accentPrimary : tokens.textSecondary,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _tabForm(GlobalKey<FormState> key, List<Widget> fields) => Form(
     key: key,
     child: SingleChildScrollView(
+      primary: false,
       padding: const EdgeInsets.only(top: 12, bottom: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -672,8 +653,7 @@ class _ConnectionEditorState extends State<ConnectionEditor>
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final tokens = context.tokens;
+    final tokens = context.fluentTokens;
     return widget.builder(
       _submit,
       Column(
@@ -698,37 +678,24 @@ class _ConnectionEditorState extends State<ConnectionEditor>
           ),
           const SizedBox(height: 14),
           Container(
+            key: const ValueKey('connection-mode-tabs'),
             height: 36,
             padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
               color: tokens.bgSidebar,
-              borderRadius: AppRadius.lgBorder,
+              borderRadius: FluentRadius.overlayBorder,
               border: Border.all(color: tokens.borderSubtle),
             ),
-            child: TabBar(
-              controller: _tabs,
-              dividerColor: Colors.transparent,
-              indicatorSize: TabBarIndicatorSize.tab,
-              labelStyle: theme.textTheme.labelLarge?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
-              unselectedLabelStyle: theme.textTheme.bodyMedium,
-              labelColor: tokens.accentPrimary,
-              unselectedLabelColor: tokens.textSecondary,
-              indicator: BoxDecoration(
-                color: tokens.bgPanel,
-                borderRadius: AppRadius.mdBorder,
-                border: Border.all(color: tokens.accentBorder),
-              ),
-              tabs: const [
-                Tab(height: 28, text: '串口'),
-                Tab(height: 28, text: '网络'),
+            child: Row(
+              children: [
+                _tabButton(0, '串口'),
+                _tabButton(1, '网络'),
               ],
             ),
           ),
           Expanded(
-            child: TabBarView(
-              controller: _tabs,
+            child: IndexedStack(
+              index: _tabIndex,
               children: [
                 _tabForm(
                   _serialForm,

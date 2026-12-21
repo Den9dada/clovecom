@@ -1,7 +1,7 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:flutter_test/flutter_test.dart';
-import 'package:clovecom/shared/design_system/desktop_theme.dart';
 import 'package:clovecom/features/communication/presentation/serial_port_view.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/material_ui_finders.dart';
 
@@ -12,9 +12,8 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
-      MaterialApp(
-        theme: buildDesktopTheme(),
-        home: const Scaffold(body: SerialPortView()),
+      const FluentApp(
+        home: SerialPortView(),
       ),
     );
     await tester.pump(const Duration(seconds: 1));

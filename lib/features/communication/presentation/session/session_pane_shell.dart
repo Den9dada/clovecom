@@ -2,11 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard;
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
+import '../../../../shared/fluent/fluent.dart';
 import '../../application/communication_sessions.dart';
-import '../../../../shared/design_system/widgets/ds_toast.dart';
 import 'session_focus_mode.dart';
 import 'session_shortcuts.dart';
 import 'session_toolbar.dart';
@@ -128,7 +128,7 @@ class _SessionPaneShellState extends State<SessionPaneShell> {
     final error = session.history.error;
     if (error != null && error != _lastHistoryError) {
       _lastHistoryError = error;
-      showDsToast('$error。请检查磁盘空间和写入权限，再右键选择「恢复记录」。', kind: DsToastKind.error);
+      showFluentToast('$error。请检查磁盘空间和写入权限，再右键选择「恢复记录」。', kind: FluentToastKind.error);
     } else if (error == null) {
       _lastHistoryError = null;
     }
@@ -136,13 +136,13 @@ class _SessionPaneShellState extends State<SessionPaneShell> {
     final missed = session.missedInputPackets;
     if (missed > _lastMissedPackets) {
       _lastMissedPackets = missed;
-      showDsToast('历史有缺口 · 覆盖 $missed 条接收记录', kind: DsToastKind.error);
+      showFluentToast('历史有缺口 · 覆盖 $missed 条接收记录', kind: FluentToastKind.error);
     }
 
     final overruns = session.serialReceiveOverruns;
     if (overruns > _lastOverruns) {
       _lastOverruns = overruns;
-      showDsToast('历史有缺口 · 串口接收溢出 $overruns 次', kind: DsToastKind.error);
+      showFluentToast('历史有缺口 · 串口接收溢出 $overruns 次', kind: FluentToastKind.error);
     }
   }
 
@@ -154,7 +154,7 @@ class _SessionPaneShellState extends State<SessionPaneShell> {
         await session.runtime.closeConnection(session.id);
       }
     } catch (error) {
-      if (mounted) showDsToast(error.toString(), kind: DsToastKind.error);
+      if (mounted) showFluentToast(error.toString(), kind: FluentToastKind.error);
     }
   }
 

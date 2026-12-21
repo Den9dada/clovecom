@@ -1,6 +1,6 @@
-import '../../../../shared/design_system/theme/app_design_tokens.dart';
+import 'package:flutter/widgets.dart';
 
-import 'package:material_ui/material_ui.dart';
+import '../../../../shared/fluent/fluent.dart';
 
 /// 通信会话共享悬浮查找条（调试模式与终端模式共用）。
 class SessionSearchBar extends StatelessWidget {
@@ -39,11 +39,20 @@ class SessionSearchBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Material(
-      elevation: 4,
-      borderRadius: BorderRadius.circular(8),
-      color: colors.surfaceContainerHigh,
+    final tokens = context.fluentTokens;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tokens.bgElevated,
+        borderRadius: FluentRadius.overlayBorder,
+        border: Border.all(color: tokens.surfaceStrokeFlyout),
+        boxShadow: [
+          BoxShadow(
+            color: tokens.shadowColor,
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         child: Row(
@@ -51,18 +60,13 @@ class SessionSearchBar extends StatelessWidget {
           children: [
             SizedBox(
               width: inputWidth,
-              child: TextField(
+              child: FluentTextBox(
                 controller: controller,
                 focusNode: focusNode,
-                style: const TextStyle(fontSize: TraeWorkFontSizes.bodyMd),
-                decoration: InputDecoration(
-                  hintText: hintText,
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 6,
-                  ),
-                ),
+                height: 26,
+                placeholder: hintText,
+                fontSize: FluentFontSizes.bodyMd,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
                 onChanged: onChanged,
                 onSubmitted: onSubmitted,
               ),
@@ -71,25 +75,29 @@ class SessionSearchBar extends StatelessWidget {
             const SizedBox(width: 6),
             Text(
               counterText,
-              style: TextStyle(
-                fontSize: TraeWorkFontSizes.bodySm,
-                color: colors.onSurfaceVariant,
+              style: fluentText(
+                size: FluentFontSizes.bodySm,
+                color: tokens.textSecondary,
               ),
             ),
-            IconButton(
+            const SizedBox(width: 2),
+            FluentButton.icon(
               tooltip: previousTooltip,
+              size: FluentButtonSize.sm,
               onPressed: canStep ? onPrevious : null,
-              icon: const Icon(Icons.keyboard_arrow_up, size: 16),
+              icon: FluentAppIcons.chevronUp,
             ),
-            IconButton(
+            FluentButton.icon(
               tooltip: nextTooltip,
+              size: FluentButtonSize.sm,
               onPressed: canStep ? onNext : null,
-              icon: const Icon(Icons.keyboard_arrow_down, size: 16),
+              icon: FluentAppIcons.chevronDown,
             ),
-            IconButton(
+            FluentButton.icon(
               tooltip: '关闭查找',
+              size: FluentButtonSize.sm,
               onPressed: onClose,
-              icon: const Icon(Icons.close, size: 15),
+              icon: FluentAppIcons.close,
             ),
           ],
         ),

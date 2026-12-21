@@ -3,11 +3,10 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 
 import 'package:clovecom_core/features/communication/application/serial/serial_write_result.dart';
-import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/theme/terminal_color_schemes.dart';
+import '../../../../shared/fluent/fluent.dart';
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import '../../application/communication_sessions.dart';
 import 'package:clovecom_core/shared/transport/recording.dart';
@@ -100,8 +99,8 @@ class TerminalSessionController extends ChangeNotifier {
     }
     _lastSyncedSchemeId = scheme.id;
     final fallbackTokens = scheme.isDark
-        ? AppDesignTokens.fallbackDark
-        : AppDesignTokens.fallbackLight;
+        ? FluentDesignTokens.fallbackDark
+        : FluentDesignTokens.fallbackLight;
     final fg = scheme.foreground ?? fallbackTokens.textPrimary;
     final bg = scheme.background ?? fallbackTokens.bgPanel;
     engine.syncDefaultColors(

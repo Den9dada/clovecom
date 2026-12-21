@@ -7,10 +7,11 @@ import 'package:clovecom_core/features/communication/application/communication_t
 import 'package:clovecom_core/features/communication/domain/serial_port_model.dart'
     show DisplayConfig;
 import 'package:clovecom/features/communication/presentation/communication_session_data_view.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 
 import '../support/communication_transports.dart' show add, RecordingTransport;
 
@@ -117,14 +118,12 @@ void main() {
       transport.input.add(TransportInput(utf8.encode('pkt$i ')));
     }
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SizedBox.expand(
-            child: CommunicationSessionDataView(
-              session: openSession,
-              layoutMenu: const [],
-              saveDisplay: () {},
-            ),
+      FluentApp(
+        home: SizedBox.expand(
+          child: CommunicationSessionDataView(
+            session: openSession,
+            layoutMenu: const [],
+            saveDisplay: () {},
           ),
         ),
       ),
@@ -209,14 +208,12 @@ void main() {
       );
     }
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SizedBox.expand(
-            child: CommunicationSessionDataView(
-              session: openSession,
-              layoutMenu: const [],
-              saveDisplay: () {},
-            ),
+      FluentApp(
+        home: SizedBox.expand(
+          child: CommunicationSessionDataView(
+            session: openSession,
+            layoutMenu: const [],
+            saveDisplay: () {},
           ),
         ),
       ),
@@ -267,14 +264,12 @@ void main() {
     await tester.runAsync(() => openSession.history.flush());
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SizedBox.expand(
-            child: CommunicationSessionDataView(
-              session: openSession,
-              layoutMenu: const [],
-              saveDisplay: () {},
-            ),
+      FluentApp(
+        home: SizedBox.expand(
+          child: CommunicationSessionDataView(
+            session: openSession,
+            layoutMenu: const [],
+            saveDisplay: () {},
           ),
         ),
       ),
@@ -343,14 +338,12 @@ void main() {
       );
     }
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SizedBox.expand(
-            child: CommunicationSessionDataView(
-              session: openSession,
-              layoutMenu: const [],
-              saveDisplay: () {},
-            ),
+      FluentApp(
+        home: SizedBox.expand(
+          child: CommunicationSessionDataView(
+            session: openSession,
+            layoutMenu: const [],
+            saveDisplay: () {},
           ),
         ),
       ),
@@ -416,14 +409,12 @@ void main() {
       transport.input.add(TransportInput(utf8.encode('row-$i')));
     }
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SizedBox.expand(
-            child: CommunicationSessionDataView(
-              session: openSession,
-              layoutMenu: const [],
-              saveDisplay: () {},
-            ),
+      FluentApp(
+        home: SizedBox.expand(
+          child: CommunicationSessionDataView(
+            session: openSession,
+            layoutMenu: const [],
+            saveDisplay: () {},
           ),
         ),
       ),
@@ -507,14 +498,12 @@ void main() {
       );
     }
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SizedBox.expand(
-            child: CommunicationSessionDataView(
-              session: openSession,
-              layoutMenu: const [],
-              saveDisplay: () {},
-            ),
+      FluentApp(
+        home: SizedBox.expand(
+          child: CommunicationSessionDataView(
+            session: openSession,
+            layoutMenu: const [],
+            saveDisplay: () {},
           ),
         ),
       ),
@@ -566,14 +555,12 @@ void main() {
         );
       }
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SizedBox.expand(
-              child: CommunicationSessionDataView(
-                session: openSession,
-                layoutMenu: const [],
-                saveDisplay: () {},
-              ),
+        FluentApp(
+          home: SizedBox.expand(
+            child: CommunicationSessionDataView(
+              session: openSession,
+              layoutMenu: const [],
+              saveDisplay: () {},
             ),
           ),
         ),
@@ -653,14 +640,12 @@ void main() {
         transport.input.add(TransportInput(utf8.encode('menu-row-$i payload')));
       }
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SizedBox.expand(
-              child: CommunicationSessionDataView(
-                session: openSession,
-                layoutMenu: const [],
-                saveDisplay: () {},
-              ),
+        FluentApp(
+          home: SizedBox.expand(
+            child: CommunicationSessionDataView(
+              session: openSession,
+              layoutMenu: const [],
+              saveDisplay: () {},
             ),
           ),
         ),

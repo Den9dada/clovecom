@@ -1,20 +1,19 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
-
-import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
-import '../../protocol_editor/protocol_editor.dart' show ProtocolLibrary;
-import '../../../shared/workbench/status_bar_service.dart';
 import 'package:clovecom_core/features/communication/application/communication_configuration_store.dart';
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
+
+import '../../../shared/fluent/fluent.dart';
+import '../../../shared/workbench/page_module_id.dart';
+import '../../../shared/workbench/status_bar_service.dart';
+import '../../protocol_editor/protocol_editor.dart' show ProtocolLibrary;
 import '../application/communication_sessions.dart';
 import '../application/quick_command_catalog.dart';
 import '../application/quick_command_runner.dart';
 import '../application/session_history_search.dart';
-import '../../../shared/workbench/page_module_id.dart';
-import '../../../shared/design_system/desktop_theme.dart';
-import '../../../shared/design_system/widgets/ds_toast.dart';
 import 'communication_session_data_view.dart';
 import 'communication_session_workspace.dart';
 import 'session/session_focus_mode.dart';
@@ -80,11 +79,11 @@ class _SerialPortViewState extends State<SerialPortView> {
   void _showNotice(CommunicationNotice notice) {
     if (!mounted) return;
     final kind = switch (notice.kind) {
-      CommunicationNoticeKind.success => DsToastKind.success,
-      CommunicationNoticeKind.warning => DsToastKind.warning,
-      CommunicationNoticeKind.error => DsToastKind.error,
+      CommunicationNoticeKind.success => FluentToastKind.success,
+      CommunicationNoticeKind.warning => FluentToastKind.warning,
+      CommunicationNoticeKind.error => FluentToastKind.error,
     };
-    showDsToast(notice.message, kind: kind);
+    showFluentToast(notice.message, kind: kind);
   }
 
   void _updateStatus() {
@@ -99,8 +98,12 @@ class _SerialPortViewState extends State<SerialPortView> {
       PageModuleId.communication,
       StatusBarInfo(
         text: '接口通信 · $open 个会话 · $connected 个连接已打开',
-        icon: connected > 0 ? Icons.check_circle : Icons.circle_outlined,
-        color: connected > 0 && mounted ? context.tokens.statusSuccess : null,
+        icon: connected > 0
+            ? FluentAppIcons.checkCircleFilled
+            : FluentAppIcons.circleOutlined,
+        color: connected > 0 && mounted
+            ? context.fluentTokens.statusSuccess
+            : null,
       ),
     );
   }
@@ -119,35 +122,41 @@ class _SerialPortViewState extends State<SerialPortView> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      ListenableBuilder(
-        listenable: _sessions,
-        builder: (context, _) => _sessions.outputError == null
-            ? const SizedBox.shrink()
-            : Text(
-                _sessions.outputError!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-      ),
-      Expanded(
-        child: CommunicationSessionWorkspace(
-          sessions: _sessions,
-          quickCommands: _quickCommands,
-          quickCommandRunner: _quickCommandRunner,
-          content: (context, session, connection, layoutMenu) =>
-              _InterfaceSessionPane(
-                key: ObjectKey(session),
-                session: session,
-                connection: connection,
-                saveDisplay: _sessions.saveDisplay,
-                layoutMenu: layoutMenu,
-              ),
+  Widget build(BuildContext context) {
+    final tokens = context.fluentTokens;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListenableBuilder(
+          listenable: _sessions,
+          builder: (context, _) => _sessions.outputError == null
+              ? const SizedBox.shrink()
+              : Text(
+                  _sessions.outputError!,
+                  style: fluentText(
+                    size: FluentFontSizes.bodyMd,
+                    color: tokens.statusError,
+                  ),
+                ),
         ),
-      ),
-    ],
-  );
+        Expanded(
+          child: CommunicationSessionWorkspace(
+            sessions: _sessions,
+            quickCommands: _quickCommands,
+            quickCommandRunner: _quickCommandRunner,
+            content: (context, session, connection, layoutMenu) =>
+                _InterfaceSessionPane(
+                  key: ObjectKey(session),
+                  session: session,
+                  connection: connection,
+                  saveDisplay: _sessions.saveDisplay,
+                  layoutMenu: layoutMenu,
+                ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _InterfaceSessionPane extends StatefulWidget {
@@ -158,10 +167,11 @@ class _InterfaceSessionPane extends StatefulWidget {
     required this.saveDisplay,
     required this.layoutMenu,
   });
+
   final OpenCommunicationSession session;
   final ConnectionSnapshot connection;
   final VoidCallback saveDisplay;
-  final List<Widget> layoutMenu;
+  final List<FluentMenuEntry<void>> layoutMenu;
 
   @override
   State<_InterfaceSessionPane> createState() => _InterfaceSessionPaneState();
@@ -184,7 +194,7 @@ class _InterfaceSessionPaneState extends State<_InterfaceSessionPane> {
     );
     if (!mounted) return;
     if (target == null) {
-      showDsToast('当前会话暂无可定位的数据记录', kind: DsToastKind.warning);
+      showFluentToast('当前会话暂无可定位的数据记录', kind: FluentToastKind.warning);
       return;
     }
     final wasTerminal = session.display.mode == SessionViewMode.terminal;
@@ -201,7 +211,7 @@ class _InterfaceSessionPaneState extends State<_InterfaceSessionPane> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
     return SessionPaneShell(
       session: session,
       connection: connection,
@@ -291,9 +301,9 @@ class _InterfaceSessionPaneState extends State<_InterfaceSessionPane> {
                       child: SizedBox(
                         height: 4,
                         child: Center(
-                          child: Divider(
+                          child: Container(
                             height: 1,
-                            color: colors.outlineVariant,
+                            color: tokens.borderSubtle,
                           ),
                         ),
                       ),

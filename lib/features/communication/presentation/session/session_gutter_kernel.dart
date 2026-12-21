@@ -4,7 +4,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart' show TextScaler;
 
-import '../../../../shared/design_system/desktop_theme.dart';
 import '../../application/communication_sessions.dart';
 
 /// 通信会话左边距栏（Gutter）共享配置快照。
@@ -196,7 +195,12 @@ class SessionGutterParagraphCache {
       ..pushStyle(
         ui.TextStyle(
           fontFamily: fontFamily,
-          fontFamilyFallback: DesktopTokens.monoFallback,
+          fontFamilyFallback: const [
+            'Consolas',
+            'Menlo',
+            'Courier New',
+            'Microsoft YaHei',
+          ],
           fontSize: fontSize,
           color: color,
         ),

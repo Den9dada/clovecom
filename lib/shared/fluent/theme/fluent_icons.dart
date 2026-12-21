@@ -172,4 +172,23 @@ abstract final class FluentAppIcons {
   static const IconData tune = FluentIcons.options_16_regular;
   static const IconData hexagon = FluentIcons.cube_16_regular;
   static const IconData input = FluentIcons.arrow_enter_left_20_regular;
+
+  // --- 通信会话 / 终端 ---
+  static const IconData bolt = FluentIcons.flash_16_regular;
+  static const IconData bookmark = FluentIcons.bookmark_16_regular;
+  static const IconData bug = FluentIcons.bug_16_regular;
+  static const IconData bugFilled = FluentIcons.bug_16_filled;
+  static const IconData cable = FluentIcons.connector_16_regular;
+  static const IconData lan = FluentIcons.globe_16_regular;
+  static const IconData router = FluentIcons.router_20_regular;
+  static const IconData sensors = FluentIcons.wifi_2_20_regular;
+  static const IconData usb = FluentIcons.usb_plug_20_regular;
+  static const IconData sidebarRight = FluentIcons.panel_right_16_regular;
+  static const IconData viewStream = FluentIcons.stream_20_regular;
+  static const IconData widgets = FluentIcons.apps_16_regular;
+  static const IconData keys = FluentIcons.key_16_regular;
+  static const IconData squareFilled = FluentIcons.square_16_filled;
+  static const IconData circleFilled = FluentIcons.circle_16_filled;
+  static const IconData boardSplit = FluentIcons.board_split_16_regular;
+  static const IconData desktop = FluentIcons.desktop_16_regular;
 }

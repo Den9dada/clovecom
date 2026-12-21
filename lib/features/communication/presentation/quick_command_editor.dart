@@ -1,14 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
-import '../../../shared/design_system/desktop_theme.dart';
-import '../../../shared/design_system/theme/app_design_tokens.dart';
-import '../../../shared/design_system/widgets/app_dropdown.dart';
-import '../../../shared/design_system/widgets/ds_toast.dart';
-import '../../../shared/design_system/widgets/ds_widgets.dart';
+import '../../../shared/fluent/fluent.dart';
 import '../../../shared/platform/file_dialogs.dart';
 import '../../protocol_editor/protocol_editor.dart';
 import '../application/communication_sessions.dart';
@@ -42,8 +38,9 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
   static const _compactFieldHeight = 24.0;
   static const _actionButtonWidth = 48.0;
   static const _actionButtonHeight = 36.0;
-  static const _fontSize = TraeWorkFontSizes.monoCompact;
+  static const _fontSize = FluentFontSizes.monoCompact;
 
+  final _protocolAnchorKey = GlobalKey();
   late final TextEditingController _nameCtrl;
   late final TextEditingController _payloadCtrl;
   late final TextEditingController _filePathCtrl;
@@ -141,12 +138,12 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
     final name = _nameCtrl.text.trim();
     final delayMs = int.tryParse(_delayCtrl.text.trim());
     if (delayMs == null || delayMs < 0 || delayMs > 3600000) {
-      showDsToast('延时需为 0 ~ 3600000 之间的整数', kind: DsToastKind.warning);
+      showFluentToast('延时需为 0 ~ 3600000 之间的整数', kind: FluentToastKind.warning);
       return;
     }
     final repeatCount = int.tryParse(_repeatCtrl.text.trim());
     if (repeatCount == null || repeatCount < 1 || repeatCount > 999999) {
-      showDsToast('重复次数需为不小于 1 的整数', kind: DsToastKind.warning);
+      showFluentToast('重复次数需为不小于 1 的整数', kind: FluentToastKind.warning);
       return;
     }
     final preservedEnabled = widget.initial?.enabled ?? false;
@@ -154,11 +151,11 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
     if (_kind == QuickCommandKind.file) {
       final filePath = _filePathCtrl.text.trim();
       if (filePath.isEmpty) {
-        showDsToast('请选择或输入本地文件路径', kind: DsToastKind.warning);
+        showFluentToast('请选择或输入本地文件路径', kind: FluentToastKind.warning);
         return;
       }
       if (_protocolId == null || _protocolId!.isEmpty) {
-        showDsToast('请从协议库中选择文件发送协议', kind: DsToastKind.warning);
+        showFluentToast('请从协议库中选择文件发送协议', kind: FluentToastKind.warning);
         return;
       }
       widget.onSave(
@@ -180,12 +177,15 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
     if (_kind == QuickCommandKind.hex) {
       payload = normalizeHexInput(payload);
       if (tryParseHexBytes(payload) == null) {
-        showDsToast('HEX 格式不合法，请输入有效的十六进制字符（0-9、A-F）', kind: DsToastKind.warning);
+        showFluentToast(
+          'HEX 格式不合法，请输入有效的十六进制字符（0-9、A-F）',
+          kind: FluentToastKind.warning,
+        );
         return;
       }
     }
     if (payload.isEmpty && !_appendCR && !_appendLF) {
-      showDsToast('请输入发送数据或勾选行尾', kind: DsToastKind.warning);
+      showFluentToast('请输入发送数据或勾选行尾', kind: FluentToastKind.warning);
       return;
     }
     widget.onSave(
@@ -202,34 +202,6 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
       ),
     );
   }
-
-  InputDecoration _singleLineDecoration({
-    String? hintText,
-    required ColorScheme colors,
-    required Color borderColor,
-  }) => InputDecoration(
-    hintText: hintText,
-    hintStyle: TextStyle(
-      color: colors.onSurfaceVariant.withValues(alpha: 0.65),
-      fontSize: _fontSize,
-    ),
-    filled: true,
-    fillColor: colors.surfaceContainerLow,
-    isDense: true,
-    contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-    border: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(4),
-      borderSide: BorderSide(color: borderColor),
-    ),
-    enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(4),
-      borderSide: BorderSide(color: borderColor),
-    ),
-    focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(4),
-      borderSide: BorderSide(color: colors.primary),
-    ),
-  );
 
   static String _kindLabel(QuickCommandKind kind) => switch (kind) {
     QuickCommandKind.text => '文本(T)',
@@ -252,14 +224,8 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final borderColor = colors.outlineVariant.withValues(alpha: 0.6);
-    final labelStyle = TextStyle(fontSize: _fontSize, color: colors.onSurface);
-    final monoStyle = TextStyle(
-      fontFamily: DesktopTokens.monoFamily,
-      fontSize: _fontSize,
-      color: colors.onSurface,
-    );
+    final tokens = context.fluentTokens;
+    final labelStyle = fluentText(size: _fontSize, color: tokens.textPrimary);
     final isEdit = widget.initial != null;
     final protocols = _protocolsOf(context);
     final selectedProtocolId = protocols.any((p) => p.id == _protocolId)
@@ -270,10 +236,10 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
       key: const ValueKey('quick-command-inline-editor'),
       padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
       decoration: BoxDecoration(
-        color: colors.surfaceContainer,
+        color: tokens.bgControl,
         border: Border(
           top: BorderSide(
-            color: colors.primary.withValues(alpha: 0.45),
+            color: tokens.accentPrimary.withValues(alpha: 0.45),
             width: 1.2,
           ),
         ),
@@ -294,35 +260,35 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
                 Expanded(
                   child: Align(
                     alignment: Alignment.centerLeft,
-                    child: DsSelect<QuickCommandKind>(
+                    child: FluentComboBox<QuickCommandKind>(
                       key: const ValueKey('quick-command-kind-select'),
                       value: _kind,
                       height: _selectHeight,
-                      fontSize: _fontSize,
                       items: [
                         for (final kind in QuickCommandKind.values)
-                          DropdownMenuItem(
+                          FluentComboItem<QuickCommandKind>(
                             value: kind,
-                            child: Text(_kindLabel(kind)),
+                            label: _kindLabel(kind),
                           ),
                       ],
-                      onChanged: (value) {
-                        if (value != null) _selectKind(value);
-                      },
+                      onChanged: _selectKind,
                     ),
                   ),
                 ),
                 const SizedBox(width: 4),
-                InkWell(
-                  key: const ValueKey('quick-command-close'),
-                  onTap: widget.onCancel,
-                  borderRadius: BorderRadius.circular(3),
-                  child: Padding(
-                    padding: const EdgeInsets.all(2),
-                    child: Icon(
-                      Icons.close,
-                      size: 14,
-                      color: colors.onSurfaceVariant,
+                MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    key: const ValueKey('quick-command-close'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onCancel,
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Icon(
+                        FluentAppIcons.close,
+                        size: 14,
+                        color: tokens.textSecondary,
+                      ),
                     ),
                   ),
                 ),
@@ -332,19 +298,14 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
           const SizedBox(height: 6),
 
           // 名称 / 备注（统一 26px 高度与 11.5 字号）
-          SizedBox(
+          FluentTextBox(
+            key: const ValueKey('quick-command-name-input'),
+            controller: _nameCtrl,
+            expand: true,
             height: _fieldHeight,
-            child: TextField(
-              key: const ValueKey('quick-command-name-input'),
-              controller: _nameCtrl,
-              textAlignVertical: TextAlignVertical.center,
-              style: labelStyle,
-              decoration: _singleLineDecoration(
-                hintText: '名称（选填，留空显示发送图标）',
-                colors: colors,
-                borderColor: borderColor,
-              ),
-            ),
+            fontSize: _fontSize,
+            placeholder: '名称（选填，留空显示发送图标）',
+            padding: const EdgeInsets.symmetric(horizontal: 6),
           ),
           const SizedBox(height: 6),
 
@@ -357,39 +318,27 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
                       Row(
                         children: [
                           Expanded(
-                            child: SizedBox(
-                              height: _fieldHeight,
-                              child: TextField(
-                                key: const ValueKey(
-                                  'quick-command-file-path-input',
-                                ),
-                                controller: _filePathCtrl,
-                                textAlignVertical: TextAlignVertical.center,
-                                style: monoStyle,
-                                decoration: _singleLineDecoration(
-                                  hintText: '本地文件路径',
-                                  colors: colors,
-                                  borderColor: borderColor,
-                                ),
+                            child: FluentTextBox(
+                              key: const ValueKey(
+                                'quick-command-file-path-input',
                               ),
+                              controller: _filePathCtrl,
+                              expand: true,
+                              height: _fieldHeight,
+                              mono: true,
+                              fontSize: _fontSize,
+                              placeholder: '本地文件路径',
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
                             ),
                           ),
                           const SizedBox(width: 6),
                           SizedBox(
                             height: _fieldHeight,
-                            child: OutlinedButton(
+                            child: FluentButton(
                               key: const ValueKey('quick-command-pick-file'),
-                              style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                ),
-                                minimumSize: Size.zero,
-                              ),
+                              label: '浏览',
+                              size: FluentButtonSize.sm,
                               onPressed: () => unawaited(_pickFile()),
-                              child: const Text(
-                                '浏览',
-                                style: TextStyle(fontSize: _fontSize),
-                              ),
                             ),
                           ),
                         ],
@@ -400,75 +349,61 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
                           final selectedProto = protocols
                               .where((p) => p.id == selectedProtocolId)
                               .firstOrNull;
-                          return AppPopupMenuButton<String>(
+                          final menuWidth = constraints.hasBoundedWidth
+                              ? constraints.maxWidth
+                              : 180.0;
+                          return FluentMenuButton<String>(
                             key: const ValueKey(
                               'quick-command-protocol-dropdown',
                             ),
+                            anchorKey: _protocolAnchorKey,
                             enabled: protocols.isNotEmpty,
-                            initialValue: selectedProtocolId,
-                            menuWidth: constraints.hasBoundedWidth
-                                ? constraints.maxWidth
-                                : null,
+                            minWidth: menuWidth,
+                            maxWidth: menuWidth,
                             onSelected: (v) => setState(() => _protocolId = v),
-                            itemBuilder: (_) => [
+                            entries: [
                               for (final proto in protocols)
-                                PopupMenuItem<String>(
+                                FluentMenuItem<String>(
                                   value: proto.id,
-                                  height: 30,
-                                  child: Text(
-                                    proto.name,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: labelStyle,
-                                  ),
+                                  label: proto.name,
+                                  selected: proto.id == selectedProtocolId,
                                 ),
                             ],
-                            anchorBuilder: (context, toggle, focusNode) =>
-                                SizedBox(
-                                  height: _fieldHeight,
-                                  child: InkWell(
-                                    focusNode: focusNode,
-                                    canRequestFocus: protocols.isNotEmpty,
-                                    borderRadius: BorderRadius.circular(4),
-                                    onTap: protocols.isNotEmpty ? toggle : null,
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: colors.surfaceContainerLow,
-                                        borderRadius: BorderRadius.circular(4),
-                                        border: Border.all(color: borderColor),
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(
-                                              selectedProto?.name ??
-                                                  (protocols.isEmpty
-                                                      ? '协议库中暂无可用文件发送协议'
-                                                      : '原协议已删除，请重新选择'),
-                                              overflow: TextOverflow.ellipsis,
-                                              style: selectedProto != null
-                                                  ? labelStyle
-                                                  : labelStyle.copyWith(
-                                                      color: colors.error,
-                                                    ),
+                            child: Container(
+                              key: _protocolAnchorKey,
+                              height: _fieldHeight,
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                              decoration: BoxDecoration(
+                                color: tokens.bgInput,
+                                borderRadius: FluentRadius.controlBorder,
+                                border: Border.all(color: tokens.borderSubtle),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      selectedProto?.name ??
+                                          (protocols.isEmpty
+                                              ? '协议库中暂无可用文件发送协议'
+                                              : '原协议已删除，请重新选择'),
+                                      overflow: TextOverflow.ellipsis,
+                                      style: selectedProto != null
+                                          ? labelStyle
+                                          : labelStyle.copyWith(
+                                              color: tokens.statusError,
                                             ),
-                                          ),
-                                          Icon(
-                                            Icons.arrow_drop_down,
-                                            size: 16,
-                                            color: protocols.isNotEmpty
-                                                ? colors.onSurfaceVariant
-                                                : Theme.of(
-                                                    context,
-                                                  ).disabledColor,
-                                          ),
-                                        ],
-                                      ),
                                     ),
                                   ),
-                                ),
+                                  Icon(
+                                    FluentAppIcons.chevronDown,
+                                    size: 13,
+                                    color: protocols.isNotEmpty
+                                        ? tokens.textSecondary
+                                        : tokens.textDisabled,
+                                  ),
+                                ],
+                              ),
+                            ),
                           );
                         },
                       ),
@@ -478,40 +413,19 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Expanded(
-                        child: TextField(
-                          key: const ValueKey('quick-command-payload-input'),
-                          controller: _payloadCtrl,
-                          expands: true,
-                          minLines: null,
-                          maxLines: null,
-                          textAlignVertical: TextAlignVertical.top,
-                          style: monoStyle,
-                          decoration: InputDecoration(
-                            hintText: _kind == QuickCommandKind.hex
+                        child: LayoutBuilder(
+                          builder: (context, constraints) => FluentTextBox(
+                            key: const ValueKey('quick-command-payload-input'),
+                            controller: _payloadCtrl,
+                            expand: true,
+                            height: constraints.maxHeight,
+                            maxLines: null,
+                            mono: true,
+                            fontSize: _fontSize,
+                            placeholder: _kind == QuickCommandKind.hex
                                 ? 'HEX 字节（如 42 4C 20 24）'
                                 : '发送文本数据',
-                            hintStyle: TextStyle(
-                              color: colors.onSurfaceVariant.withValues(
-                                alpha: 0.65,
-                              ),
-                              fontSize: _fontSize,
-                            ),
-                            filled: true,
-                            fillColor: colors.surfaceContainerLow,
-                            isDense: true,
-                            contentPadding: const EdgeInsets.all(6),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(4),
-                              borderSide: BorderSide(color: borderColor),
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(4),
-                              borderSide: BorderSide(color: borderColor),
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(4),
-                              borderSide: BorderSide(color: colors.primary),
-                            ),
+                            padding: const EdgeInsets.all(6),
                           ),
                         ),
                       ),
@@ -537,29 +451,21 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
                             Text('LF', style: labelStyle),
                             const SizedBox(width: 10),
                             Expanded(
-                              child: DsSelect<SessionSendChecksum>(
+                              child: FluentComboBox<SessionSendChecksum>(
                                 key: const ValueKey(
                                   'quick-command-checksum-select',
                                 ),
                                 value: _checksum,
                                 expand: true,
                                 height: _selectHeight,
-                                fontSize: _fontSize,
                                 items: [
                                   for (final c in SessionSendChecksum.values)
-                                    DropdownMenuItem(
+                                    FluentComboItem<SessionSendChecksum>(
                                       value: c,
-                                      child: Text(
-                                        c.label,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
+                                      label: c.label,
                                     ),
                                 ],
-                                onChanged: (v) {
-                                  if (v != null) {
-                                    setState(() => _checksum = v);
-                                  }
-                                },
+                                onChanged: (v) => setState(() => _checksum = v),
                               ),
                             ),
                           ],
@@ -583,31 +489,25 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
                       height: _compactFieldHeight,
                       child: Row(
                         children: [
-                          Tooltip(
+                          FluentTooltip(
                             message: '单位：ms',
                             child: Text('延时', style: labelStyle),
                           ),
                           const SizedBox(width: 6),
                           Expanded(
-                            child: SizedBox(
+                            child: FluentTextBox(
+                              key: const ValueKey('quick-command-delay-input'),
+                              controller: _delayCtrl,
+                              expand: true,
                               height: _compactFieldHeight,
-                              child: TextField(
-                                key: const ValueKey(
-                                  'quick-command-delay-input',
-                                ),
-                                controller: _delayCtrl,
-                                textAlign: TextAlign.center,
-                                textAlignVertical: TextAlignVertical.center,
-                                keyboardType: TextInputType.number,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.digitsOnly,
-                                ],
-                                style: monoStyle,
-                                decoration: _singleLineDecoration(
-                                  colors: colors,
-                                  borderColor: borderColor,
-                                ),
-                              ),
+                              mono: true,
+                              fontSize: _fontSize,
+                              textAlign: TextAlign.center,
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                              ],
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
                             ),
                           ),
                         ],
@@ -621,25 +521,19 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
                           Text('重复', style: labelStyle),
                           const SizedBox(width: 6),
                           Expanded(
-                            child: SizedBox(
+                            child: FluentTextBox(
+                              key: const ValueKey('quick-command-repeat-input'),
+                              controller: _repeatCtrl,
+                              expand: true,
                               height: _compactFieldHeight,
-                              child: TextField(
-                                key: const ValueKey(
-                                  'quick-command-repeat-input',
-                                ),
-                                controller: _repeatCtrl,
-                                textAlign: TextAlign.center,
-                                textAlignVertical: TextAlignVertical.center,
-                                keyboardType: TextInputType.number,
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.digitsOnly,
-                                ],
-                                style: monoStyle,
-                                decoration: _singleLineDecoration(
-                                  colors: colors,
-                                  borderColor: borderColor,
-                                ),
-                              ),
+                              mono: true,
+                              fontSize: _fontSize,
+                              textAlign: TextAlign.center,
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                              ],
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
                             ),
                           ),
                         ],
@@ -652,21 +546,13 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
               SizedBox(
                 width: _actionButtonWidth,
                 height: _actionButtonHeight,
-                child: FilledButton(
+                child: FluentButton(
                   key: const ValueKey('quick-command-save'),
-                  style: FilledButton.styleFrom(
-                    padding: EdgeInsets.zero,
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    shape: const RoundedRectangleBorder(
-                      borderRadius: AppRadius.mdBorder,
-                    ),
-                  ),
+                  label: '保存',
+                  variant: FluentButtonVariant.accent,
+                  size: FluentButtonSize.sm,
+                  expand: true,
                   onPressed: _submit,
-                  child: const Text(
-                    '保存',
-                    style: TextStyle(fontSize: _fontSize),
-                  ),
                 ),
               ),
             ],

@@ -1,8 +1,9 @@
 import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
 import 'package:clovecom/features/communication/application/communication_sessions.dart';
 import 'package:clovecom/features/communication/presentation/session/session_mode_switcher.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 
 void main() {
   group('SessionDisplay 双模式持久化', () {
@@ -47,16 +48,14 @@ void main() {
     testWidgets('点击分段切换触发模式变更回调', (tester) async {
       SessionViewMode current = SessionViewMode.debug;
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: StatefulBuilder(
-              builder: (context, setState) => SessionModeSwitcher(
-                sessionId: 's1',
-                mode: current,
-                onChanged: (next) => setState(() => current = next),
-                foreground: Colors.black,
-                accent: Colors.blue,
-              ),
+        FluentApp(
+          home: StatefulBuilder(
+            builder: (context, setState) => SessionModeSwitcher(
+              sessionId: 's1',
+              mode: current,
+              onChanged: (next) => setState(() => current = next),
+              foreground: const Color(0xFF000000),
+              accent: const Color(0xFF0078D4),
             ),
           ),
         ),

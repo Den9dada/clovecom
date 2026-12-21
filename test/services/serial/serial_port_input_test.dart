@@ -1,7 +1,8 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:flutter_test/flutter_test.dart';
 import 'package:clovecom/features/communication/application/serial/serial_port_catalog.dart';
 import 'package:clovecom/features/communication/presentation/serial_port_input.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'serial_port_directory_test.dart' show ports;
 
 void main() {
@@ -13,20 +14,22 @@ void main() {
     );
     await directory.refresh();
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SizedBox(
-            width: 350,
-            child: SerialPortInput(
-              directory: directory,
-              value: '',
-              onChanged: (_) {},
-            ),
+      FluentApp(
+        home: SizedBox(
+          width: 350,
+          child: SerialPortInput(
+            directory: directory,
+            value: '',
+            onChanged: (_) {},
           ),
         ),
       ),
     );
-    await tester.tap(find.byTooltip('选择串口'));
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) => w is FluentTooltip && w.message == '选择串口',
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('COM2 - '), findsOneWidget);
     names = ['COM10'];

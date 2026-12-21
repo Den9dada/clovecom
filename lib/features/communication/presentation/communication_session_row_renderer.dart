@@ -39,11 +39,10 @@ class _SessionRowRenderer {
     _style = style;
     resetLiveText();
     _shortLineWidths.clear();
-    TextStyle lineStyle(Color color) => TextStyle(
-      fontFamily: DesktopTokens.monoFamily,
-      fontFamilyFallback: DesktopTokens.monoFallback,
-      fontSize: style.fontSize,
+    TextStyle lineStyle(Color color) => fluentMono(
+      size: style.fontSize,
       color: color,
+      height: 1.4,
     );
     _lineStyles = (
       notice: lineStyle(style.noticeColor),
@@ -129,8 +128,8 @@ class _SessionRowRenderer {
           selectionColor:
               style.scheme.selection ??
               (style.scheme.isDark
-                  ? AppDesignTokens.fallbackDark.accentSubtle
-                  : AppDesignTokens.fallbackLight.accentSubtle),
+                  ? FluentDesignTokens.fallbackDark.accentSubtle
+                  : FluentDesignTokens.fallbackLight.accentSubtle),
           selectionListenable: hexSelection,
           focusNode: hexFocus,
         ),

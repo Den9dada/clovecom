@@ -1,9 +1,9 @@
 import 'dart:io';
 
-import 'package:material_ui/material_ui.dart';
-
-import '../../../shared/design_system/widgets/ds_toast.dart';
+import 'package:flutter/widgets.dart';
 import 'package:clovecom_core/shared/platform/configuration_file.dart';
+
+import '../../../shared/fluent/fluent.dart';
 import '../../../shared/platform/file_dialogs.dart';
 import '../application/quick_command_catalog.dart';
 
@@ -23,29 +23,31 @@ Future<void> importQuickCommands({
     final imported = decodeQuickCommandsJson(await picked.readAsString());
     if (!context.mounted || !isCurrent()) return;
     if (imported.isEmpty) {
-      showDsToast('配置文件中不包含有效的快捷指令', kind: DsToastKind.warning);
+      showFluentToast('配置文件中不包含有效的快捷指令', kind: FluentToastKind.warning);
       return;
     }
     if (catalog.commands.isEmpty) {
       catalog.replaceAll(imported);
     } else {
-      final mode = await showDialog<_ImportMode>(
+      final mode = await showFluentDialog<_ImportMode>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => FluentDialog(
           title: const Text('导入快捷指令'),
           content: Text('检测到 ${imported.length} 条快捷指令，请选择导入方式：'),
           actions: [
-            TextButton(
+            FluentButton(
+              label: '取消',
+              variant: FluentButtonVariant.subtle,
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text('取消'),
             ),
-            OutlinedButton(
+            FluentButton(
+              label: '追加到列表',
               onPressed: () => Navigator.of(context).pop(_ImportMode.append),
-              child: const Text('追加到列表'),
             ),
-            FilledButton(
+            FluentButton(
+              label: '覆盖当前列表',
+              variant: FluentButtonVariant.accent,
               onPressed: () => Navigator.of(context).pop(_ImportMode.replace),
-              child: const Text('覆盖当前列表'),
             ),
           ],
         ),
@@ -58,10 +60,10 @@ Future<void> importQuickCommands({
         catalog.appendAll(imported);
       }
     }
-    showDsToast('已导入 ${imported.length} 条快捷指令', kind: DsToastKind.success);
+    showFluentToast('已导入 ${imported.length} 条快捷指令', kind: FluentToastKind.success);
   } catch (error) {
     if (context.mounted && isCurrent()) {
-      showDsToast('导入失败：$error', kind: DsToastKind.error);
+      showFluentToast('导入失败：$error', kind: FluentToastKind.error);
     }
   }
 }
@@ -84,9 +86,11 @@ Future<void> exportQuickCommands({
       encodeQuickCommandsJson(commands),
     );
     if (isCurrent()) {
-      showDsToast('已导出 $count 条快捷指令', kind: DsToastKind.success);
+      showFluentToast('已导出 $count 条快捷指令', kind: FluentToastKind.success);
     }
   } catch (error) {
-    if (isCurrent()) showDsToast('导出失败：$error', kind: DsToastKind.error);
+    if (isCurrent()) {
+      showFluentToast('导出失败：$error', kind: FluentToastKind.error);
+    }
   }
 }

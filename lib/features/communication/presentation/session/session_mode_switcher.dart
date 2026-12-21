@@ -1,7 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 
-import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/theme/app_design_tokens.dart';
+import '../../../../shared/fluent/fluent.dart';
 import '../../application/communication_sessions.dart';
 
 /// 会话顶部工具栏的双模式紧凑分段切换控件（`调试 | 终端`）。
@@ -23,13 +22,13 @@ class SessionModeSwitcher extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
+    final tokens = context.fluentTokens;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: tokens.bgElevated,
-          borderRadius: AppRadius.mdBorder,
+          borderRadius: FluentRadius.mdBorder,
           border: Border.all(color: tokens.borderDefault),
         ),
         child: Row(
@@ -65,26 +64,30 @@ class SessionModeSwitcher extends StatelessWidget {
     required bool left,
     required VoidCallback onTap,
   }) {
-    final tokens = context.tokens;
+    final tokens = context.fluentTokens;
     final radius = left
         ? const BorderRadius.horizontal(left: Radius.circular(5))
         : const BorderRadius.horizontal(right: Radius.circular(5));
-    return Material(
-      color: selected ? tokens.accentSubtle : Colors.transparent,
-      borderRadius: radius,
-      child: InkWell(
-        key: key,
-        borderRadius: radius,
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontFamily: 'MiSans',
-              fontSize: TraeWorkFontSizes.bodySm,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              color: selected ? tokens.accentPrimary : tokens.textSecondary,
+    return GestureDetector(
+      key: key,
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: selected ? tokens.accentSubtle : const Color(0x00000000),
+            borderRadius: radius,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+            child: Text(
+              label,
+              style: fluentText(
+                size: FluentFontSizes.bodySm,
+                weight: selected ? FontWeight.w600 : FontWeight.w500,
+                color: selected ? tokens.accentPrimary : tokens.textSecondary,
+              ),
             ),
           ),
         ),

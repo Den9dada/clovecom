@@ -1,6 +1,10 @@
-import '../../../shared/design_system/theme/app_design_tokens.dart';
+import 'package:flutter/widgets.dart';
 
-import 'package:material_ui/material_ui.dart';
+import '../../../shared/fluent/fluent.dart';
+
+const Color _kWhite = Color(0xFFFFFFFF);
+const Color _kBlack = Color(0xFF000000);
+const Color _kTransparent = Color(0x00000000);
 
 /// 会话标签可选图标条目。
 class SessionTagIconOption {
@@ -13,25 +17,25 @@ class SessionTagIconOption {
 
 /// 面向通信调试场景的会话标签图标集合。
 const sessionTagIconOptions = <SessionTagIconOption>[
-  SessionTagIconOption('square', '方块', Icons.square),
-  SessionTagIconOption('circle', '圆点', Icons.circle),
-  SessionTagIconOption('terminal', '终端', Icons.terminal),
-  SessionTagIconOption('usb', '串口', Icons.usb),
-  SessionTagIconOption('memory', '芯片', Icons.memory),
-  SessionTagIconOption('developer_board', '开发板', Icons.developer_board),
-  SessionTagIconOption('router', '网络', Icons.router),
-  SessionTagIconOption('lan', '局域网', Icons.lan),
-  SessionTagIconOption('sensors', '传感器', Icons.sensors),
-  SessionTagIconOption('bolt', '电源', Icons.bolt),
-  SessionTagIconOption('bug_report', '调试', Icons.bug_report),
-  SessionTagIconOption('bookmark', '书签', Icons.bookmark),
+  SessionTagIconOption('square', '方块', FluentAppIcons.squareFilled),
+  SessionTagIconOption('circle', '圆点', FluentAppIcons.circleFilled),
+  SessionTagIconOption('terminal', '终端', FluentAppIcons.terminal),
+  SessionTagIconOption('usb', '串口', FluentAppIcons.usb),
+  SessionTagIconOption('memory', '芯片', FluentAppIcons.memory),
+  SessionTagIconOption('developer_board', '开发板', FluentAppIcons.navCh34x),
+  SessionTagIconOption('router', '网络', FluentAppIcons.router),
+  SessionTagIconOption('lan', '局域网', FluentAppIcons.lan),
+  SessionTagIconOption('sensors', '传感器', FluentAppIcons.sensors),
+  SessionTagIconOption('bolt', '电源', FluentAppIcons.bolt),
+  SessionTagIconOption('bug_report', '调试', FluentAppIcons.bug),
+  SessionTagIconOption('bookmark', '书签', FluentAppIcons.bookmark),
 ];
 
 IconData sessionTagIconData(String key) {
   for (final option in sessionTagIconOptions) {
     if (option.key == key) return option.icon;
   }
-  return Icons.square;
+  return FluentAppIcons.squareFilled;
 }
 
 /// 取色板预设颜色。
@@ -104,8 +108,7 @@ class _SessionTagFieldState extends State<SessionTagField> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final tokens = context.fluentTokens;
     final previewColor = _previewColor;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -113,87 +116,77 @@ class _SessionTagFieldState extends State<SessionTagField> {
       children: [
         Text(
           '会话标签',
-          style: theme.textTheme.bodySmall?.copyWith(
-            fontSize: TraeWorkFontSizes.bodyMd,
-            fontWeight: FontWeight.w500,
+          style: fluentText(
+            size: FluentFontSizes.bodySm,
+            weight: FontWeight.w500,
+            color: tokens.textSecondary,
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 5),
         Row(
           children: [
-            Tooltip(
+            FluentTooltip(
               message: '选择标签图标',
-              child: SizedBox(
-                width: 34,
-                height: 34,
-                child: InkWell(
-                  key: const ValueKey('session-tag-icon-button'),
-                  borderRadius: BorderRadius.circular(6),
-                  onTap: () async {
-                    final picked = await showSessionTagIconPicker(
-                      context,
-                      selectedKey: _iconKey,
-                      color: previewColor,
-                    );
-                    if (picked != null && mounted) {
-                      setState(() => _iconKey = picked);
-                      widget.onIconChanged(picked);
-                    }
-                  },
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerLowest,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: colors.outline),
-                    ),
-                    alignment: Alignment.center,
-                    child: Icon(
-                      sessionTagIconData(_iconKey),
-                      size: _iconKey == widget.defaultIconKey ? 11 : 16,
-                      color: previewColor,
-                    ),
+              child: GestureDetector(
+                key: const ValueKey('session-tag-icon-button'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () async {
+                  final picked = await showSessionTagIconPicker(
+                    context,
+                    selectedKey: _iconKey,
+                    color: previewColor,
+                  );
+                  if (picked != null && mounted) {
+                    setState(() => _iconKey = picked);
+                    widget.onIconChanged(picked);
+                  }
+                },
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: tokens.bgInput,
+                    borderRadius: FluentRadius.mdBorder,
+                    border: Border.all(color: tokens.borderDefault),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    sessionTagIconData(_iconKey),
+                    size: _iconKey == widget.defaultIconKey ? 11 : 16,
+                    color: previewColor,
                   ),
                 ),
               ),
             ),
             const SizedBox(width: 8),
             Expanded(
-              child: TextFormField(
+              child: FluentTextBox(
                 key: const ValueKey('session-tag-color-input'),
                 controller: _colorController,
-                textAlignVertical: TextAlignVertical.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontFamily: 'Consolas',
-                ),
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: '#RRGGBB',
-                  hintStyle: theme.textTheme.bodyMedium?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                  constraints: const BoxConstraints(minHeight: 34),
-                  contentPadding: const EdgeInsets.fromLTRB(0, 8, 10, 8),
-                  prefixIconConstraints: const BoxConstraints.tightFor(
-                    width: 32,
-                    height: 34,
-                  ),
-                  prefixIcon: Tooltip(
-                    message: '打开取色板',
-                    child: InkWell(
-                      key: const ValueKey('session-tag-color-picker-button'),
-                      borderRadius: BorderRadius.circular(4),
-                      onTap: () async {
-                        final picked = await showSessionTagColorPicker(
-                          context,
-                          initialColor: previewColor,
-                        );
-                        if (picked != null && mounted) {
-                          final nextHex = formatTagColorHex(picked);
-                          _colorController.text = nextHex;
-                          setState(() {});
-                          widget.onColorChanged(nextHex);
-                        }
-                      },
+                expand: true,
+                height: 34,
+                mono: true,
+                placeholder: '#RRGGBB',
+                prefix: FluentTooltip(
+                  message: '打开取色板',
+                  child: GestureDetector(
+                    key: const ValueKey('session-tag-color-picker-button'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () async {
+                      final picked = await showSessionTagColorPicker(
+                        context,
+                        initialColor: previewColor,
+                      );
+                      if (picked != null && mounted) {
+                        final nextHex = formatTagColorHex(picked);
+                        _colorController.text = nextHex;
+                        setState(() {});
+                        widget.onColorChanged(nextHex);
+                      }
+                    },
+                    child: SizedBox(
+                      width: 22,
+                      height: 22,
                       child: Center(
                         child: Container(
                           width: 14,
@@ -202,7 +195,7 @@ class _SessionTagFieldState extends State<SessionTagField> {
                             color: previewColor,
                             borderRadius: BorderRadius.circular(3),
                             border: Border.all(
-                              color: colors.onSurface.withValues(alpha: 0.25),
+                              color: tokens.textPrimary.withValues(alpha: 0.25),
                             ),
                           ),
                         ),
@@ -229,58 +222,44 @@ Future<String?> showSessionTagIconPicker(
   required String selectedKey,
   required Color color,
 }) {
-  final theme = Theme.of(context);
-  final colors = theme.colorScheme;
-  return showDialog<String>(
+  return showFluentDialog<String>(
     context: context,
-    builder: (context) => Dialog(
-      insetPadding: const EdgeInsets.all(20),
-      child: SizedBox(
-        key: const ValueKey('session-tag-icon-picker-dialog'),
-        width: 320,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    builder: (context) {
+      final tokens = context.fluentTokens;
+      return FluentDialog(
+        minWidth: 320,
+        maxWidth: 320,
+        insetPadding: const EdgeInsets.all(20),
+        title: Row(
+          children: [
+            const Expanded(child: Text('选择标签图标')),
+            FluentButton.icon(
+              icon: FluentAppIcons.close,
+              tooltip: '关闭',
+              size: FluentButtonSize.sm,
+              onPressed: () => Navigator.pop(context),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          key: const ValueKey('session-tag-icon-picker-dialog'),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text('选择标签图标', style: theme.textTheme.titleMedium),
-                  ),
-                  IconButton(
-                    tooltip: '关闭',
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints.tightFor(
-                      width: 26,
-                      height: 26,
-                    ),
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close, size: 15),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final option in sessionTagIconOptions)
-                    _IconOptionTile(
-                      option: option,
-                      selected: option.key == selectedKey,
-                      color: color,
-                      colors: colors,
-                      onTap: () => Navigator.pop(context, option.key),
-                    ),
-                ],
-              ),
+              for (final option in sessionTagIconOptions)
+                _IconOptionTile(
+                  option: option,
+                  selected: option.key == selectedKey,
+                  color: color,
+                  tokens: tokens,
+                  onTap: () => Navigator.pop(context, option.key),
+                ),
             ],
           ),
         ),
-      ),
-    ),
+      );
+    },
   );
 }
 
@@ -289,35 +268,33 @@ class _IconOptionTile extends StatelessWidget {
     required this.option,
     required this.selected,
     required this.color,
-    required this.colors,
+    required this.tokens,
     required this.onTap,
   });
 
   final SessionTagIconOption option;
   final bool selected;
   final Color color;
-  final ColorScheme colors;
+  final FluentDesignTokens tokens;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final isSquare = option.key == 'square';
-    return Tooltip(
+    return FluentTooltip(
       message: option.label,
-      child: InkWell(
+      child: GestureDetector(
         key: ValueKey('session-tag-icon-option-${option.key}'),
-        borderRadius: BorderRadius.circular(6),
+        behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Container(
           width: 42,
           height: 42,
           decoration: BoxDecoration(
-            color: selected
-                ? colors.primaryContainer
-                : colors.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(6),
+            color: selected ? tokens.accentSubtle : tokens.bgInput,
+            borderRadius: FluentRadius.mdBorder,
             border: Border.all(
-              color: selected ? colors.primary : colors.outlineVariant,
+              color: selected ? tokens.accentPrimary : tokens.borderSubtle,
               width: selected ? 1.5 : 1,
             ),
           ),
@@ -333,7 +310,7 @@ class _IconOptionTile extends StatelessWidget {
 Future<int?> showSessionTagColorPicker(
   BuildContext context, {
   required Color initialColor,
-}) => showDialog<int>(
+}) => showFluentDialog<int>(
   context: context,
   builder: (context) =>
       _SessionTagColorPickerDialog(initialColor: initialColor),
@@ -368,152 +345,137 @@ class _SessionTagColorPickerDialogState
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final tokens = context.fluentTokens;
     final currentColor = _current;
     final currentArgb = currentColor.toARGB32();
     final hex = formatTagColorHex(currentArgb);
 
-    return Dialog(
+    return FluentDialog(
+      minWidth: 300,
+      maxWidth: 300,
       insetPadding: const EdgeInsets.all(20),
-      child: SizedBox(
+      title: Row(
+        children: [
+          const Expanded(child: Text('选择标签颜色')),
+          FluentButton.icon(
+            icon: FluentAppIcons.close,
+            tooltip: '关闭',
+            size: FluentButtonSize.sm,
+            onPressed: () => Navigator.pop(context),
+          ),
+        ],
+      ),
+      content: Column(
         key: const ValueKey('session-tag-color-picker-dialog'),
-        width: 300,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final boxSize = Size(constraints.maxWidth, 140);
+              return GestureDetector(
+                onPanDown: (d) =>
+                    _updateSaturationValue(d.localPosition, boxSize),
+                onPanUpdate: (d) =>
+                    _updateSaturationValue(d.localPosition, boxSize),
+                child: ClipRRect(
+                  borderRadius: FluentRadius.mdBorder,
+                  child: SizedBox(
+                    width: boxSize.width,
+                    height: boxSize.height,
+                    child: CustomPaint(
+                      painter: _SvPalettePainter(
+                        hue: _hsv.hue,
+                        saturation: _hsv.saturation,
+                        value: _hsv.value,
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 10),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+              return GestureDetector(
+                onPanDown: (d) => _updateHue(d.localPosition.dx, width),
+                onPanUpdate: (d) => _updateHue(d.localPosition.dx, width),
+                child: SizedBox(
+                  height: 16,
+                  width: width,
+                  child: CustomPaint(painter: _HueBarPainter(hue: _hsv.hue)),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text('选择标签颜色', style: theme.textTheme.titleMedium),
+              for (final preset in sessionTagPresetColors)
+                GestureDetector(
+                  key: ValueKey(
+                    'session-tag-preset-${formatTagColorHex(preset)}',
                   ),
-                  IconButton(
-                    tooltip: '关闭',
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints.tightFor(
-                      width: 26,
-                      height: 26,
-                    ),
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close, size: 15),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final boxSize = Size(constraints.maxWidth, 140);
-                  return GestureDetector(
-                    onPanDown: (d) =>
-                        _updateSaturationValue(d.localPosition, boxSize),
-                    onPanUpdate: (d) =>
-                        _updateSaturationValue(d.localPosition, boxSize),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: SizedBox(
-                        width: boxSize.width,
-                        height: boxSize.height,
-                        child: CustomPaint(
-                          painter: _SvPalettePainter(
-                            hue: _hsv.hue,
-                            saturation: _hsv.saturation,
-                            value: _hsv.value,
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(height: 10),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final width = constraints.maxWidth;
-                  return GestureDetector(
-                    onPanDown: (d) => _updateHue(d.localPosition.dx, width),
-                    onPanUpdate: (d) => _updateHue(d.localPosition.dx, width),
-                    child: SizedBox(
-                      height: 16,
-                      width: width,
-                      child: CustomPaint(
-                        painter: _HueBarPainter(hue: _hsv.hue),
-                      ),
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final preset in sessionTagPresetColors)
-                    InkWell(
-                      key: ValueKey(
-                        'session-tag-preset-${formatTagColorHex(preset)}',
-                      ),
-                      borderRadius: BorderRadius.circular(4),
-                      onTap: () => setState(
-                        () => _hsv = HSVColor.fromColor(Color(preset)),
-                      ),
-                      child: Container(
-                        width: 22,
-                        height: 22,
-                        decoration: BoxDecoration(
-                          color: Color(preset),
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(
-                            color: currentArgb == preset
-                                ? colors.onSurface
-                                : colors.onSurface.withValues(alpha: 0.2),
-                            width: currentArgb == preset ? 2 : 1,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Container(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () =>
+                      setState(() => _hsv = HSVColor.fromColor(Color(preset))),
+                  child: Container(
                     width: 22,
                     height: 22,
                     decoration: BoxDecoration(
-                      color: currentColor,
-                      borderRadius: BorderRadius.circular(4),
+                      color: Color(preset),
+                      borderRadius: FluentRadius.smBorder,
                       border: Border.all(
-                        color: colors.onSurface.withValues(alpha: 0.2),
+                        color: currentArgb == preset
+                            ? tokens.textPrimary
+                            : tokens.textPrimary.withValues(alpha: 0.2),
+                        width: currentArgb == preset ? 2 : 1,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      hex,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontFamily: 'Consolas',
-                      ),
-                    ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  color: currentColor,
+                  borderRadius: FluentRadius.smBorder,
+                  border: Border.all(
+                    color: tokens.textPrimary.withValues(alpha: 0.2),
                   ),
-                  OutlinedButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('取消'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  hex,
+                  style: fluentMono(
+                    size: FluentFontSizes.bodyMd,
+                    color: tokens.textPrimary,
                   ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    onPressed: () => Navigator.pop(context, currentArgb),
-                    child: const Text('确定'),
-                  ),
-                ],
+                ),
               ),
             ],
           ),
-        ),
+        ],
       ),
+      actions: [
+        FluentButton(label: '取消', onPressed: () => Navigator.pop(context)),
+        FluentButton(
+          label: '确定',
+          variant: FluentButtonVariant.accent,
+          onPressed: () => Navigator.pop(context, currentArgb),
+        ),
+      ],
     );
   }
 }
@@ -536,7 +498,7 @@ class _SvPalettePainter extends CustomPainter {
     canvas.drawRect(
       rect,
       Paint()
-        ..shader = LinearGradient(colors: [Colors.white, hueColor])
+        ..shader = LinearGradient(colors: [_kWhite, hueColor])
             .createShader(rect),
     );
     canvas.drawRect(
@@ -545,7 +507,7 @@ class _SvPalettePainter extends CustomPainter {
         ..shader = const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Colors.transparent, Colors.black],
+          colors: [_kTransparent, _kBlack],
         ).createShader(rect),
     );
     final thumb = Offset(saturation * size.width, (1 - value) * size.height);
@@ -553,7 +515,7 @@ class _SvPalettePainter extends CustomPainter {
       thumb,
       6,
       Paint()
-        ..color = Colors.white
+        ..color = _kWhite
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2,
     );
@@ -561,7 +523,7 @@ class _SvPalettePainter extends CustomPainter {
       thumb,
       4.5,
       Paint()
-        ..color = Colors.black.withValues(alpha: 0.45)
+        ..color = _kBlack.withValues(alpha: 0.45)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1,
     );
@@ -609,7 +571,7 @@ class _HueBarPainter extends CustomPainter {
         const Radius.circular(3),
       ),
       Paint()
-        ..color = Colors.white
+        ..color = _kWhite
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2,
     );

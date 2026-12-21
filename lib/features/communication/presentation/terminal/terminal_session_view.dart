@@ -2,25 +2,23 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 
-import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
-import '../../application/communication_sessions.dart';
-import 'ghostty_mouse_mapper.dart';
-import '../../application/terminal/terminal_engine.dart';
-import 'terminal_session_controller.dart';
-import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/theme/terminal_color_schemes.dart';
-import '../../../../shared/design_system/widgets/ds_toast.dart';
+import '../../../../shared/fluent/fluent.dart';
 import '../../../../shared/platform/file_dialogs.dart';
+import '../../application/communication_sessions.dart';
+import '../../application/terminal/terminal_engine.dart';
 import '../session/session_context_menu.dart';
 import '../session/session_menu_anchor.dart';
 import '../session/session_pane_shell.dart';
 import '../session/session_search_bar.dart';
 import '../session/session_shortcuts.dart';
+import 'ghostty_mouse_mapper.dart';
 import 'render_terminal.dart';
+import 'terminal_session_controller.dart';
 
 /// 通信会话的终端模式视图。
 ///
@@ -46,7 +44,7 @@ class TerminalSessionView extends StatefulWidget {
   final OpenCommunicationSession session;
   final ConnectionSnapshot connection;
   final VoidCallback saveDisplay;
-  final List<Widget> layoutMenu;
+  final List<FluentMenuEntry<void>> layoutMenu;
   final SessionPaneCommandBus? commands;
   final ValueChanged<double>? onZoomDelta;
   final TerminalEngineFactory? engineFactory;
@@ -118,7 +116,7 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final active = TickerMode.of(context);
+    final active = TickerMode.valuesOf(context).enabled;
     if (_active != active) {
       _active = active;
       _bellTimer?.cancel();
@@ -134,10 +132,7 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
   void _syncCurrentColorScheme() {
     final controller = _controllerOrNull;
     if (controller == null) return;
-    final scheme =
-        Theme.of(context).extension<TerminalThemeExtension>()?.scheme ??
-        defaultTerminalColorScheme;
-    controller.syncColorScheme(scheme);
+    controller.syncColorScheme(context.terminalScheme);
   }
 
   void _attachController() {
@@ -340,11 +335,11 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
   }) async {
     if (bytes.isEmpty) return;
     if (_hasActiveTask) {
-      showDsToast('当前有协议传输任务独占发送通道，终端暂为只读', kind: DsToastKind.warning);
+      showFluentToast('当前有协议传输任务独占发送通道，终端暂为只读', kind: FluentToastKind.warning);
       return;
     }
     if (!widget.connection.connected) {
-      showDsToast('通信连接未打开，请先点击连接', kind: DsToastKind.warning);
+      showFluentToast('通信连接未打开，请先点击连接', kind: FluentToastKind.warning);
       return;
     }
     if (clearSelectionOnSend && _controller.engine.hasSelection) {
@@ -355,7 +350,7 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
       allowLocalEcho: allowLocalEcho,
     );
     if (!result.succeeded && mounted) {
-      showDsToast(result.reason ?? '发送失败', kind: DsToastKind.error);
+      showFluentToast(result.reason ?? '发送失败', kind: FluentToastKind.error);
     }
   }
 
@@ -708,7 +703,7 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
     if (text.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: text));
     if (mounted) {
-      showDsToast('已复制 ${text.length} 字符', kind: DsToastKind.success);
+      showFluentToast('已复制 ${text.length} 字符', kind: FluentToastKind.success);
     }
   }
 
@@ -720,21 +715,23 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
     // 非括号粘贴模式下若含换行，二次确认防误执行多行命令
     if (!_controller.effectiveBracketedPaste && !_controller.isPasteSafe(text)) {
       if (!mounted) return;
-      final confirmed = await showDialog<bool>(
+      final confirmed = await showFluentDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => FluentDialog(
+          maxWidth: 420,
           title: const Text('确认多行粘贴'),
           content: Text(
             '剪贴板包含换行符（共 ${text.length} 字符），在非括号粘贴模式下可能立即执行多条命令，是否继续粘贴？',
           ),
           actions: [
-            TextButton(
+            FluentButton(
+              label: '取消',
               onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('取消'),
             ),
-            FilledButton(
+            FluentButton(
+              label: '继续粘贴',
+              variant: FluentButtonVariant.accent,
               onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('继续粘贴'),
             ),
           ],
         ),
@@ -756,7 +753,7 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
     final content = _controller.formatTerminal(format);
     if (content.isEmpty) {
       if (mounted) {
-        showDsToast('当前终端无可导出内容', kind: DsToastKind.warning);
+        showFluentToast('当前终端无可导出内容', kind: FluentToastKind.warning);
       }
       return;
     }
@@ -769,11 +766,11 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
     try {
       await File(path).writeAsString(content);
       if (mounted) {
-        showDsToast('已导出至 $path', kind: DsToastKind.success);
+        showFluentToast('已导出至 $path', kind: FluentToastKind.success);
       }
     } catch (e) {
       if (mounted) {
-        showDsToast('导出失败：$e', kind: DsToastKind.error);
+        showFluentToast('导出失败：$e', kind: FluentToastKind.error);
       }
     }
   }
@@ -802,15 +799,12 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final scheme =
-        theme.extension<TerminalThemeExtension>()?.scheme ??
-        defaultTerminalColorScheme;
+    final tokens = context.fluentTokens;
+    final scheme = context.terminalScheme;
 
     if (_initError != null || _controllerOrNull == null) {
-      final bg = scheme.background ?? colors.surface;
-      final fg = scheme.foreground ?? colors.onSurface;
+      final bg = scheme.background ?? tokens.bgCanvas;
+      final fg = scheme.foreground ?? tokens.textPrimary;
       return ColoredBox(
         key: ValueKey('terminal-fallback-${widget.session.id}'),
         color: bg,
@@ -822,22 +816,34 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.terminal, size: 36, color: colors.error),
+                  Icon(
+                    FluentAppIcons.terminal,
+                    size: 36,
+                    color: tokens.statusError,
+                  ),
                   const SizedBox(height: 12),
                   Text(
                     '终端引擎初始化失败',
-                    style: theme.textTheme.titleMedium?.copyWith(color: fg),
+                    style: fluentText(
+                      size: FluentFontSizes.headingSm,
+                      weight: FontWeight.w600,
+                      color: fg,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Text(
                     '${_initError ?? '未知错误'}',
                     textAlign: TextAlign.center,
-                    style: theme.textTheme.bodySmall?.copyWith(
+                    style: fluentText(
+                      size: FluentFontSizes.bodySm,
                       color: fg.withValues(alpha: 0.72),
                     ),
                   ),
                   const SizedBox(height: 16),
-                  FilledButton.icon(
+                  FluentButton(
+                    label: '切换回调试模式',
+                    icon: FluentAppIcons.bug,
+                    variant: FluentButtonVariant.accent,
                     onPressed: () {
                       final cb = widget.onSwitchToDebug;
                       if (cb != null) {
@@ -847,8 +853,6 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
                         widget.saveDisplay();
                       }
                     },
-                    icon: const Icon(Icons.bug_report_outlined, size: 16),
-                    label: const Text('切换回调试模式'),
                   ),
                 ],
               ),
@@ -861,7 +865,7 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
     final dynamicColors = _controller.colors;
     final bg = dynamicColors != null
         ? Color(0xFF000000 | dynamicColors.backgroundRgb)
-        : (scheme.background ?? colors.surface);
+        : (scheme.background ?? tokens.bgCanvas);
     final scrollbar = _controller.scrollbar;
     final searchSnap = _controller.searchSnapshot;
     final cursor = GhosttyMouseMapper.toFlutterCursor(_controller.mouseShape);
@@ -898,33 +902,33 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
                       repaintVersion: _controller.repaintVersion,
                       repaintListenable: _controller.repaintListenable,
                       hasFocus: _focusNode.hasFocus,
-                    fixedCols: display.terminalFixedCols,
-                    semanticHighlight: display.terminalSemanticHighlight,
-                    showLineNumbers: display.lineNumbers,
-                    showTimestamps: display.timestamps,
-                    timestampMillis: display.timestampMillis,
-                    gutterPadding: display.gutterPadding,
-                    wideGutterPadding: display.wideGutterPadding,
-                    searchMatches: searchSnap.viewportMatches,
-                    composingText: _composingText,
-                    padding: EdgeInsets.fromLTRB(
-                      10,
-                      8,
-                      scrollbar.total > scrollbar.len ? 18 : 10,
-                      8,
-                    ),
-                    onGridSizeChanged: (cols, rows, cw, ch) {
-                      _controller.resize(
-                        cols,
-                        rows,
-                        cellWidthPx: cw,
-                        cellHeightPx: ch,
-                      );
-                    },
-                    onCaretRectChanged: (rect) {
-                      _lastCaretLocalRect = rect;
-                      _syncImeGeometry();
-                    },
+                      fixedCols: display.terminalFixedCols,
+                      semanticHighlight: display.terminalSemanticHighlight,
+                      showLineNumbers: display.lineNumbers,
+                      showTimestamps: display.timestamps,
+                      timestampMillis: display.timestampMillis,
+                      gutterPadding: display.gutterPadding,
+                      wideGutterPadding: display.wideGutterPadding,
+                      searchMatches: searchSnap.viewportMatches,
+                      composingText: _composingText,
+                      padding: EdgeInsets.fromLTRB(
+                        10,
+                        8,
+                        scrollbar.total > scrollbar.len ? 18 : 10,
+                        8,
+                      ),
+                      onGridSizeChanged: (cols, rows, cw, ch) {
+                        _controller.resize(
+                          cols,
+                          rows,
+                          cellWidthPx: cw,
+                          cellHeightPx: ch,
+                        );
+                      },
+                      onCaretRectChanged: (rect) {
+                        _lastCaretLocalRect = rect;
+                        _syncImeGeometry();
+                      },
                     ),
                   ),
                 ),
@@ -939,7 +943,7 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     border: Border.all(
-                      color: (scheme.warning ?? context.tokens.statusWarning)
+                      color: (scheme.warning ?? tokens.statusWarning)
                           .withValues(alpha: 0.7),
                       width: 2,
                     ),
@@ -985,10 +989,10 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
                   scrollbar: scrollbar,
                   trackColor:
                       scheme.scrollbarTrack ??
-                      colors.onSurface.withValues(alpha: 0.06),
+                      tokens.textPrimary.withValues(alpha: 0.06),
                   thumbColor:
                       scheme.scrollbarThumb ??
-                      colors.onSurfaceVariant.withValues(alpha: 0.45),
+                      tokens.textSecondary.withValues(alpha: 0.45),
                   onScrollToRow: _controller.scrollToRow,
                 ),
               ),
@@ -999,14 +1003,15 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
             Positioned(
               right: scrollbar.total > scrollbar.len ? 22 : 16,
               bottom: 14,
-              child: FilledButton.icon(
+              child: FluentButton(
+                label: '回到最新 (下方 ${scrollbar.linesBelow} 行)',
+                icon: FluentAppIcons.arrowDown,
+                variant: FluentButtonVariant.accent,
                 onPressed: _controller.scrollToBottom,
-                icon: const Icon(Icons.arrow_downward, size: 14),
-                label: Text('回到最新 (下方 ${scrollbar.linesBelow} 行)'),
               ),
             ),
 
-          // 右键菜单锚点（固定在左上角，通过 MenuController.open(position:) 精确定位）
+          // 右键菜单锚点
           sessionMenuAnchor(_contextMenuItems),
         ],
       ),
@@ -1017,7 +1022,7 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
     try {
       await widget.session.clear();
     } catch (error) {
-      if (mounted) showDsToast('清空历史失败：$error', kind: DsToastKind.error);
+      if (mounted) showFluentToast('清空历史失败：$error', kind: FluentToastKind.error);
     }
   }
 
@@ -1030,7 +1035,7 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
     _setFontSize((display.fontSize + delta).clamp(8.0, 32.0));
   }
 
-  List<Widget> _contextMenuItems() => buildSessionContextMenu(
+  List<FluentMenuEntry<void>> _contextMenuItems() => buildSessionContextMenu(
     session: widget.session,
     onModeChanged: (mode) {
       if (widget.commands != null) {
@@ -1085,7 +1090,7 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
           widget.saveDisplay();
           setState(() {});
         }),
-        const Divider(height: 6),
+        const FluentMenuDivider(),
         sessionSubmenu('Enter 行尾', [
           for (final seq in TerminalEnterSequence.values)
             sessionMenuCheck(
@@ -1295,7 +1300,7 @@ class _TerminalScrollbarState extends State<_TerminalScrollbar> {
               decoration: BoxDecoration(
                 color: (_hovering || _dragging)
                     ? widget.trackColor
-                    : Colors.transparent,
+                    : const Color(0x00000000),
                 borderRadius: BorderRadius.circular(5),
               ),
               child: Stack(

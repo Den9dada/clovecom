@@ -1,60 +1,124 @@
 import 'package:flutter/gestures.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 
-/// 只处理本地菜单。选区快照、终端鼠标上报由各视图在按下时决定。
+import '../../../../shared/fluent/fluent.dart';
+
+/// 只处理本地右键菜单。选区快照、终端鼠标上报由各视图在按下时决定。
 mixin SessionMenuAnchor<T extends StatefulWidget> on State<T> {
-  final _menu = MenuController();
+  FluentContextMenuHandle? _menuHandle;
+  List<FluentMenuEntry<void>> Function()? _itemsBuilder;
   ({int pointer, Offset position})? _press;
   int _revision = 0;
-  bool _showItems = false;
+  bool _globalRouteActive = false;
+  int? _globalPressPointer;
+  VoidCallback? _lastBeforeOpen;
+
+  void _ensureGlobalRoute() {
+    if (_globalRouteActive) return;
+    _globalRouteActive = true;
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_handleGlobalPointer);
+  }
+
+  void _releaseGlobalRouteIfIdle() {
+    if (!_globalRouteActive) return;
+    if (_menuHandle != null || _globalPressPointer != null) return;
+    _globalRouteActive = false;
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(
+      _handleGlobalPointer,
+    );
+  }
+
+  void _handleGlobalPointer(PointerEvent event) {
+    if (!mounted) {
+      _globalPressPointer = null;
+      _releaseGlobalRouteIfIdle();
+      return;
+    }
+    if (event is PointerDownEvent &&
+        (event.buttons & kSecondaryMouseButton) != 0 &&
+        _menuHandle != null) {
+      final box = context.findRenderObject();
+      if (box is RenderBox && box.hasSize) {
+        final local = box.globalToLocal(event.position);
+        if (box.size.contains(local) && _press?.pointer != event.pointer) {
+          _globalPressPointer = event.pointer;
+          _press = (pointer: event.pointer, position: event.position);
+          _revision++;
+          _menuHandle?.close();
+          _menuHandle = null;
+        }
+      }
+      return;
+    }
+    if ((event is PointerUpEvent || event is PointerCancelEvent) &&
+        event.pointer == _globalPressPointer) {
+      _globalPressPointer = null;
+      finishMenuPointer(event, beforeOpen: _lastBeforeOpen);
+      _releaseGlobalRouteIfIdle();
+    }
+  }
+
+  @override
+  void dispose() {
+    _menuHandle?.close();
+    _menuHandle = null;
+    _globalPressPointer = null;
+    _releaseGlobalRouteIfIdle();
+    super.dispose();
+  }
 
   void menuPointerDown(PointerDownEvent event) {
     _press = (event.buttons & kSecondaryMouseButton) != 0
-        ? (pointer: event.pointer, position: event.localPosition)
+        ? (pointer: event.pointer, position: event.position)
         : null;
-    if (_menu.isOpen) _menu.close();
+    _menuHandle?.close();
+    _menuHandle = null;
     // 新按下也应取消尚未到达下一帧的打开请求。
     _revision++;
-    if (_showItems) setState(() => _showItems = false);
+    _releaseGlobalRouteIfIdle();
   }
 
   bool finishMenuPointer(PointerEvent event, {VoidCallback? beforeOpen}) {
     final press = _press;
     if (press == null || press.pointer != event.pointer) return false;
     _press = null;
+    _lastBeforeOpen = beforeOpen;
     if (event is PointerUpEvent &&
-        (event.localPosition - press.position).distance <= 12) {
+        (event.position - press.position).distance <= 12) {
       final revision = ++_revision;
       beforeOpen?.call();
-      setState(() => _showItems = true);
+      final globalPosition = event.position;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || revision != _revision) return;
+        final builder = _itemsBuilder;
+        if (builder == null) return;
         beforeOpen?.call();
-        _menu.open(position: event.localPosition);
+        late final FluentContextMenuHandle handle;
+        handle = openFluentContextMenu<void>(
+          context: context,
+          globalPosition: globalPosition,
+          requestFocus: false,
+          minWidth: 168,
+          maxWidth: 320,
+          maxHeight: 520,
+          entriesBuilder: builder,
+          onClosed: () {
+            if (identical(_menuHandle, handle)) {
+              _menuHandle = null;
+              _releaseGlobalRouteIfIdle();
+            }
+          },
+        );
+        _menuHandle = handle;
+        _ensureGlobalRoute();
       });
       WidgetsBinding.instance.ensureVisualUpdate();
     }
     return true;
   }
 
-  Widget sessionMenuAnchor(List<Widget> Function() items) {
-    final revision = _revision;
-    return Positioned(
-      left: 0,
-      top: 0,
-      width: 0,
-      height: 0,
-      child: MenuAnchor(
-        controller: _menu,
-        style: const MenuStyle(alignment: Alignment.topLeft),
-        onClose: () {
-          if (mounted && _showItems && revision == _revision) {
-            setState(() => _showItems = false);
-          }
-        },
-        menuChildren: _showItems ? items() : const <Widget>[],
-        child: const SizedBox.shrink(),
-      ),
-    );
+  Widget sessionMenuAnchor(List<FluentMenuEntry<void>> Function() items) {
+    _itemsBuilder = items;
+    return const SizedBox.shrink();
   }
 }

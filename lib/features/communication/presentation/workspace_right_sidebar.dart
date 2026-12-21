@@ -1,14 +1,14 @@
 import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 
+import '../../../shared/fluent/fluent.dart';
 import '../application/communication_sessions.dart';
 import '../application/quick_command_catalog.dart';
 import '../application/quick_command_runner.dart';
-import '../../../shared/design_system/desktop_theme.dart';
-import '../../../shared/design_system/widgets/app_dropdown.dart';
 import 'communication_session_list.dart';
 import 'quick_command_panel.dart';
-import '../../../shared/design_system/widgets/resizable_divider.dart';
+
+const Color _kTransparent = Color(0x00000000);
 
 /// 右侧边栏支持的面板标签类型（后续可扩展历史命令、传输、文件等）。
 enum RightSidebarPanel {
@@ -19,7 +19,7 @@ enum RightSidebarPanel {
 
   final String label;
 
-  Color dotColor(AppDesignTokens tokens) => switch (this) {
+  Color dotColor(FluentDesignTokens tokens) => switch (this) {
     RightSidebarPanel.sessions => tokens.accentPrimary,
     RightSidebarPanel.quickCommands => tokens.statusInfo,
   };
@@ -172,24 +172,20 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
   }
 
   Widget _buildPanelOptionsMenu(int paneIndex) {
+    final tokens = context.fluentTokens;
     final pane = _panes[paneIndex];
     final canClose = _panes.length > 1;
     final gearKey = paneIndex == 0
         ? const ValueKey('right-sidebar-gear-top')
         : ValueKey('right-sidebar-gear-$paneIndex');
 
-    return AppPopupMenuButton<Object>(
+    return FluentMenuButton<Object>(
       key: gearKey,
       tooltip: '面板选项',
-      menuWidth: 148,
-      anchorBuilder: (context, toggle, focusNode) => IconButton(
-        focusNode: focusNode,
-        tooltip: '面板选项',
-        padding: EdgeInsets.zero,
-        constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-        icon: const Icon(Icons.settings_outlined, size: 15),
-        onPressed: toggle,
-      ),
+      minWidth: 148,
+      maxWidth: 220,
+      alignEnd: true,
+      icon: FluentAppIcons.settings,
       onSelected: (value) {
         if (value == 'split') {
           _splitPane(paneIndex);
@@ -199,71 +195,30 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
           _toggleTabVisibility(paneIndex, value);
         }
       },
-      itemBuilder: (context) => [
-        PopupMenuItem<Object>(
+      entries: [
+        FluentMenuItem<Object>(
           value: 'split',
-          height: 30,
+          label: '拆分',
+          icon: FluentAppIcons.boardSplit,
           enabled: pane.visibleTabs.length > 1,
-          child: const Row(
-            children: [
-              Icon(Icons.splitscreen_outlined, size: 15),
-              SizedBox(width: 8),
-              Text('拆分'),
-            ],
-          ),
         ),
         if (canClose)
-          PopupMenuItem<Object>(
+          FluentMenuItem<Object>(
             value: 'close',
-            height: 30,
-            child: Row(
-              children: [
-                const Icon(Icons.view_stream_outlined, size: 15),
-                const SizedBox(width: 8),
-                Text(_panes.length == 2 ? '取消拆分' : '关闭当前窗口'),
-              ],
-            ),
+            label: _panes.length == 2 ? '取消拆分' : '关闭当前窗口',
+            icon: FluentAppIcons.viewStream,
           ),
-        const PopupMenuDivider(),
+        const FluentMenuDivider<Object>(),
         for (final item in RightSidebarPanel.values)
-          PopupMenuItem<Object>(
+          FluentMenuItem<Object>(
             value: item,
-            height: 30,
+            label: item.label,
+            selected: pane.visibleTabs.contains(item),
             enabled:
                 !pane.visibleTabs.contains(item) || pane.visibleTabs.length > 1,
-            child: Builder(
-              builder: (context) {
-                final tokens = context.tokens;
-                final selected = pane.visibleTabs.contains(item);
-                return Row(
-                  children: [
-                    SizedBox.square(
-                      dimension: 7,
-                      child: ColoredBox(color: item.dotColor(tokens)),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        item.label,
-                        style: TextStyle(
-                          color: selected
-                              ? tokens.accentPrimary
-                              : tokens.textPrimary,
-                          fontWeight: selected
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                        ),
-                      ),
-                    ),
-                    if (selected)
-                      Icon(
-                        Icons.check_rounded,
-                        size: 14,
-                        color: tokens.accentPrimary,
-                      ),
-                  ],
-                );
-              },
+            leading: SizedBox.square(
+              dimension: 7,
+              child: ColoredBox(color: item.dotColor(tokens)),
             ),
           ),
       ],
@@ -271,7 +226,7 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
   }
 
   Widget _buildPane(int paneIndex) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
     final pane = _panes[paneIndex];
     final tabs = pane.orderedVisibleTabs;
 
@@ -281,7 +236,7 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
         // 32px 窗口标签栏：本窗口可见标签页 + 面板选项 +（首窗口）折叠按钮
         Container(
           height: 32,
-          color: colors.surfaceContainerLow,
+          color: tokens.bgSidebar,
           padding: const EdgeInsets.only(left: 4, right: 2),
           child: Row(
             children: [
@@ -308,20 +263,16 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
               ),
               _buildPanelOptionsMenu(paneIndex),
               if (paneIndex == 0)
-                IconButton(
+                FluentButton.icon(
+                  icon: FluentAppIcons.chevronRight,
                   tooltip: '折叠会话列表',
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 26,
-                    minHeight: 26,
-                  ),
+                  size: FluentButtonSize.sm,
                   onPressed: widget.onCollapse,
-                  icon: const Icon(Icons.chevron_right, size: 18),
                 ),
             ],
           ),
         ),
-        const Divider(height: 1),
+        Container(height: 1, color: tokens.borderSubtle),
         Expanded(
           child: IndexedStack(
             index: tabs.indexOf(pane.activeTab).clamp(0, tabs.length - 1),
@@ -341,12 +292,12 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
 
     if (_panes.length == 1) {
-      return Material(
+      return ColoredBox(
         key: const ValueKey('workspace-right-sidebar'),
-        color: colors.surfaceContainerLow,
+        color: tokens.bgSidebar,
         child: _buildPane(0),
       );
     }
@@ -359,9 +310,9 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
         ),
     ];
 
-    return Material(
+    return ColoredBox(
       key: const ValueKey('workspace-right-sidebar'),
-      color: colors.surfaceContainerLow,
+      color: tokens.bgSidebar,
       child: LayoutBuilder(
         builder: (context, constraints) {
           const handleH = 6.0;
@@ -429,25 +380,28 @@ class _SidebarTabChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final tokens = context.tokens;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: AppRadius.mdBorder,
-      child: Container(
-        height: 26,
-        margin: const EdgeInsets.symmetric(horizontal: 2),
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        decoration: BoxDecoration(
-          color: active ? tokens.accentSubtle : Colors.transparent,
-          borderRadius: AppRadius.mdBorder,
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          panel.label,
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: active ? tokens.accentPrimary : tokens.textSecondary,
-            fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+    final tokens = context.fluentTokens;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          height: 26,
+          margin: const EdgeInsets.symmetric(horizontal: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          decoration: BoxDecoration(
+            color: active ? tokens.accentSubtle : _kTransparent,
+            borderRadius: FluentRadius.mdBorder,
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            panel.label,
+            style: fluentText(
+              size: FluentFontSizes.bodySm,
+              color: active ? tokens.accentPrimary : tokens.textSecondary,
+              weight: active ? FontWeight.w600 : FontWeight.w400,
+            ),
           ),
         ),
       ),

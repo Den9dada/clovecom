@@ -1,5 +1,10 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 
+import '../../../shared/fluent/fluent.dart';
+
+const Color _kTransparent = Color(0x00000000);
+
+/// 快捷指令紧凑复选框（纯 Fluent 2 风格）。
 class QuickCommandCheckbox extends StatelessWidget {
   const QuickCommandCheckbox({
     super.key,
@@ -14,33 +19,46 @@ class QuickCommandCheckbox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
     final active = checked || indeterminate;
-    return InkWell(
-      onTap: onChanged,
-      borderRadius: BorderRadius.circular(3),
-      child: Container(
-        width: 14,
-        height: 14,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: active ? colors.primary : Colors.transparent,
-          borderRadius: BorderRadius.circular(3),
-          border: Border.all(
-            color: onChanged == null
-                ? colors.outlineVariant.withValues(alpha: 0.5)
-                : (active ? colors.primary : colors.outline),
-            width: 1.2,
+    final enabled = onChanged != null;
+    return MouseRegion(
+      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onChanged,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 90),
+          width: 14,
+          height: 14,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: active
+                ? (enabled ? tokens.accentFill : tokens.textDisabled)
+                : _kTransparent,
+            borderRadius: BorderRadius.circular(3),
+            border: Border.all(
+              color: !enabled
+                  ? tokens.borderSubtle.withValues(alpha: 0.7)
+                  : (active ? tokens.accentFill : tokens.borderStrong),
+              width: 1.2,
+            ),
           ),
+          child: checked
+              ? Icon(
+                  FluentAppIcons.check,
+                  size: 10.5,
+                  color: enabled ? tokens.accentFillFg : tokens.bgPanel,
+                )
+              : indeterminate
+              ? Icon(
+                  FluentAppIcons.remove,
+                  size: 10.5,
+                  color: enabled ? tokens.accentFillFg : tokens.bgPanel,
+                )
+              : null,
         ),
-        child: checked
-            ? Icon(Icons.check, size: 10.5, color: colors.onPrimary)
-            : indeterminate
-            ? Icon(Icons.remove, size: 10.5, color: colors.onPrimary)
-            : null,
       ),
     );
   }
 }
-
-/// 指令类型微标：T（ASCII）/ H（十六进制）/ F（文件）。

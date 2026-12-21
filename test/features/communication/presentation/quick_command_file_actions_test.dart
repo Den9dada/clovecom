@@ -5,9 +5,10 @@ import 'dart:typed_data';
 
 import 'package:clovecom/features/communication/application/quick_command_catalog.dart';
 import 'package:clovecom/features/communication/presentation/quick_command_file_actions.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 
 class _QuickCommandDialogs extends FileSelectorPlatform {
   final selection = Completer<XFile?>();
@@ -46,7 +47,7 @@ void main() {
   testWidgets('切换工作区后丢弃仍在打开对话框中的导入', (tester) async {
     late BuildContext context;
     await tester.pumpWidget(
-      MaterialApp(
+      FluentApp(
         home: Builder(
           builder: (value) {
             context = value;

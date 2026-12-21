@@ -1,30 +1,27 @@
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
-
-import '../../../shared/design_system/widgets/resizable_divider.dart';
-import 'session/session_focus_mode.dart';
-import 'session/session_shortcuts.dart';
-import 'session_tag_picker.dart';
-import 'workspace_right_sidebar.dart';
-import '../../../shared/design_system/desktop_theme.dart';
-import '../../../shared/design_system/theme/app_design_tokens.dart';
-import '../../../shared/design_system/widgets/ds_toast.dart';
-import '../../../shared/design_system/widgets/ds_widgets.dart';
-
+import 'package:flutter/widgets.dart';
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/domain/interface_params.dart';
+
+import '../../../shared/fluent/fluent.dart';
 import '../application/communication_sessions.dart';
 import '../application/quick_command_catalog.dart';
 import '../application/quick_command_runner.dart';
 import '../application/session_layout.dart';
-import 'package:clovecom_core/features/communication/domain/interface_params.dart';
+import 'session/session_focus_mode.dart';
+import 'session/session_shortcuts.dart';
+import 'session_tag_picker.dart';
+import 'workspace_right_sidebar.dart';
+
+const Color _kTransparent = Color(0x00000000);
 
 typedef SessionContentBuilder = Widget Function(
   BuildContext context,
   OpenCommunicationSession session,
   ConnectionSnapshot connection,
-  List<Widget> layoutMenu,
+  List<FluentMenuEntry<void>> layoutMenu,
 );
 
 /// 通用会话分组布局。业务页提供每个会话中的具体操作区。
@@ -88,7 +85,7 @@ class _CommunicationSessionWorkspaceState
     final previous = SessionShortcuts.previous.accepts(event, keyboard);
     if (!(toggleFocus || next || previous) ||
         !sessions.initialized ||
-        !TickerMode.of(context) ||
+        !TickerMode.valuesOf(context).enabled ||
         ModalRoute.of(context)?.isCurrent == false) {
       return KeyEventResult.ignored;
     }
@@ -138,14 +135,14 @@ class _CommunicationSessionWorkspaceState
     listenable: sessions,
     builder: (context, _) => sessions.initialized
         ? LayoutBuilder(builder: _buildWorkspace)
-        : const Center(child: CircularProgressIndicator()),
+        : const Center(child: FluentProgressRing()),
   );
 
   Widget _buildWorkspace(BuildContext context, BoxConstraints constraints) {
     const minWidth = SessionWorkspaceLayout.minSidebarWidth;
     const maxWidth = SessionWorkspaceLayout.maxSidebarWidth;
     final docked = !_focusMode && sessions.workspaceLayout.sidebarExpanded;
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
     final widthLimit = math
         .min(
           constraints.maxWidth * 0.38,
@@ -205,18 +202,18 @@ class _CommunicationSessionWorkspaceState
                   DecoratedBox(
                     key: const ValueKey('session-workspace-collapsed-sidebar'),
                     decoration: BoxDecoration(
-                      color: colors.surfaceContainerLow,
+                      color: tokens.bgSidebar,
                       border: Border(
-                        left: BorderSide(color: colors.outlineVariant),
+                        left: BorderSide(color: tokens.borderSubtle),
                       ),
                     ),
                     child: Align(
                       alignment: Alignment.topCenter,
-                      child: IconButton(
+                      child: FluentButton.icon(
                         key: const ValueKey('session-workspace-sidebar'),
+                        icon: FluentAppIcons.sidebarRight,
                         tooltip: '展开会话列表',
                         onPressed: _toggleSidebar,
-                        icon: const Icon(Icons.view_sidebar_outlined, size: 18),
                       ),
                     ),
                   ),
@@ -238,12 +235,12 @@ class _CommunicationSessionWorkspaceState
             ),
             if (_focusMode && sessions.activeSession == null)
               Positioned(
-                top: 0,
-                right: 0,
-                child: IconButton(
+                top: 4,
+                right: 4,
+                child: FluentButton.icon(
+                  icon: FluentAppIcons.minimizePane,
                   tooltip: '退出专注模式 (F11)',
                   onPressed: _toggleFocusMode,
-                  icon: const Icon(Icons.fullscreen_exit, size: 18),
                 ),
               ),
           ],
@@ -369,7 +366,6 @@ class _SessionSplitPaneState extends State<_SessionSplitPane> {
 
 class _GroupView extends StatelessWidget {
   const _GroupView({
-    super.key,
     required this.group,
     required this.sessions,
     required this.content,
@@ -385,7 +381,7 @@ class _GroupView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
+    final tokens = context.fluentTokens;
     final active = group.active;
     final session = active == null ? null : sessions[active];
     final connection = sessions.connections[active];
@@ -478,49 +474,46 @@ class _GroupView extends StatelessWidget {
                         KeyedSubtree(
                           key: PageStorageKey('session-${session.id}'),
                           child: content(context, session, connection, [
-                            MenuItemButton(
-                              requestFocusOnHover: false,
-                              onPressed: onToggleFocusMode,
-                              child: Text(
-                                focusMode ? '退出专注模式 (F11)' : '专注模式 (F11)',
-                              ),
+                            FluentMenuItem<void>(
+                              label: focusMode ? '退出专注模式 (F11)' : '专注模式 (F11)',
+                              onTap: onToggleFocusMode,
                             ),
-                            MenuItemButton(
-                              requestFocusOnHover: false,
-                              onPressed: group.tabs.length > 1
+                            FluentMenuItem<void>(
+                              label: '向右拆分',
+                              enabled: group.tabs.length > 1,
+                              onTap: group.tabs.length > 1
                                   ? () => sessions.move(
                                       session.id,
                                       group,
                                       SessionDrop.right,
                                     )
                                   : null,
-                              child: const Text('向右拆分'),
                             ),
-                            MenuItemButton(
-                              requestFocusOnHover: false,
-                              onPressed: group.tabs.length > 1
+                            FluentMenuItem<void>(
+                              label: '向下拆分',
+                              enabled: group.tabs.length > 1,
+                              onTap: group.tabs.length > 1
                                   ? () => sessions.move(
                                       session.id,
                                       group,
                                       SessionDrop.bottom,
                                     )
                                   : null,
-                              child: const Text('向下拆分'),
                             ),
-                            MenuItemButton(
-                              requestFocusOnHover: false,
-                              onPressed: sessions.layout.neighbor(group) != null
+                            FluentMenuItem<void>(
+                              label: '合并会话组',
+                              enabled: sessions.layout.neighbor(group) != null,
+                              onTap: sessions.layout.neighbor(group) != null
                                   ? () => sessions.merge(group)
                                   : null,
-                              child: const Text('合并会话组'),
                             ),
                           ]),
                         )
                       else
-                        const DsEmptyState(
-                          icon: Icons.cable_outlined,
+                        const FluentEmptyState(
+                          icon: FluentAppIcons.cable,
                           title: '未打开通信会话',
-                          subtitle: '双击右侧会话列表中的会话以打开',
+                          description: '双击右侧会话列表中的会话以打开',
                         ),
                       if (candidates.isNotEmpty)
                         IgnorePointer(
@@ -549,7 +542,7 @@ class _GroupView extends StatelessWidget {
       await sessions.close(id);
     } catch (error) {
       if (context.mounted) {
-        showDsToast(error.toString(), kind: DsToastKind.error);
+        showFluentToast(error.toString(), kind: FluentToastKind.error);
       }
     }
   }
@@ -581,8 +574,9 @@ class _GroupView extends StatelessWidget {
   }
 
   Widget _tab(BuildContext context, String id) {
+    final theme = FluentTheme.of(context);
+    final tokens = theme.tokens;
     final connection = sessions.connections[id];
-    final colors = Theme.of(context).colorScheme;
     final title = connection?.name ?? id;
     final active = group.active == id;
 
@@ -606,20 +600,46 @@ class _GroupView extends StatelessWidget {
     return Draggable<String>(
       data: id,
       dragAnchorStrategy: pointerDragAnchorStrategy,
-      feedback: Material(
-        color: colors.primaryContainer,
-        child: Padding(padding: const EdgeInsets.all(8), child: Text(title)),
+      feedback: FluentTheme(
+        data: theme,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: tokens.accentSubtle,
+            borderRadius: FluentRadius.controlBorder,
+            border: Border.all(color: tokens.accentBorder),
+            boxShadow: [
+              BoxShadow(
+                color: tokens.shadowColor,
+                blurRadius: 8,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Text(
+              title,
+              style: fluentText(
+                size: FluentFontSizes.bodyMd,
+                weight: FontWeight.w600,
+                color: tokens.textPrimary,
+              ),
+            ),
+          ),
+        ),
       ),
-      child: Material(
-        color: active ? context.tokens.bgPanel : Colors.transparent,
-        child: InkWell(
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
           onTap: () => sessions.activate(group, id),
-          child: Ink(
+          child: DecoratedBox(
             key: ValueKey('session-tab-stripe-$id'),
             decoration: BoxDecoration(
+              color: active ? tokens.bgPanel : _kTransparent,
               border: Border(
                 top: BorderSide(color: labelColor, width: 2),
-                right: BorderSide(color: context.tokens.borderSubtle),
+                right: BorderSide(color: tokens.borderSubtle),
               ),
             ),
             child: Row(
@@ -633,8 +653,7 @@ class _GroupView extends StatelessWidget {
                   size: sessions.tagIcon(id) == 'square' ? 9 : 13,
                 ),
                 const SizedBox(width: 5),
-
-                Tooltip(
+                FluentTooltip(
                   message: tooltipMessage,
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 146),
@@ -642,27 +661,23 @@ class _GroupView extends StatelessWidget {
                       title,
                       key: ValueKey('session-tab-$id'),
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: TraeWorkFontSizes.bodyMd,
-                        fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                      style: fluentText(
+                        size: FluentFontSizes.bodyMd,
+                        weight: active ? FontWeight.w600 : FontWeight.w400,
                         color: connection?.connected == true
-                            ? colors.onSurface
-                            : colors.error,
+                            ? tokens.textPrimary
+                            : tokens.statusError,
                       ),
                     ),
                   ),
                 ),
-                IconButton(
+                const SizedBox(width: 2),
+                FluentButton.icon(
                   key: ValueKey('session-close-$id'),
+                  icon: FluentAppIcons.close,
                   tooltip: '关闭 $title',
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 26,
-                    height: 26,
-                  ),
-                  iconSize: 13,
+                  size: FluentButtonSize.sm,
                   onPressed: () => _close(context, id),
-                  icon: Icon(Icons.close, color: context.tokens.textMuted),
                 ),
               ],
             ),

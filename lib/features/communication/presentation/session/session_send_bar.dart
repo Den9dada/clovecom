@@ -1,17 +1,13 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
+import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/theme/app_design_tokens.dart';
-import '../../../../shared/design_system/widgets/app_dropdown.dart';
-import '../../../../shared/design_system/widgets/ds_components.dart';
-import '../../../../shared/design_system/widgets/ds_toast.dart';
+import '../../../../shared/fluent/fluent.dart';
 import '../../../../shared/platform/file_dialogs.dart';
 import '../../../protocol_editor/protocol_editor.dart';
-import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import '../../application/communication_sessions.dart';
 import '../../application/session_send_controller.dart';
 import 'session_context_menu.dart';
@@ -66,7 +62,6 @@ class SessionSendBarState extends State<SessionSendBar> {
   late final TextEditingController _receiveFilePath;
   final ScrollController _transferScrollController = ScrollController();
   late SessionSendController _controller;
-  final MenuController _toolsMenu = MenuController();
 
   OpenCommunicationSession get session => widget.session;
   SessionDisplay get display => session.display;
@@ -156,7 +151,7 @@ class SessionSendBarState extends State<SessionSendBar> {
     }
     final outcome = await _controller.send(widget.connection);
     if (!mounted || outcome.succeeded || outcome.errorMessage == null) return;
-    showDsToast(outcome.errorMessage!, kind: DsToastKind.error);
+    showFluentToast(outcome.errorMessage!, kind: FluentToastKind.error);
   }
 
   Future<void> _pickSendFile() async {
@@ -183,9 +178,11 @@ class SessionSendBarState extends State<SessionSendBar> {
       libraryOverride: _readProtocolLibrary(),
     );
     if (!outcome.succeeded && mounted && outcome.errorMessage != null) {
-      showDsToast(
+      showFluentToast(
         outcome.errorMessage!,
-        kind: outcome.isWarning ? DsToastKind.warning : DsToastKind.error,
+        kind: outcome.isWarning
+            ? FluentToastKind.warning
+            : FluentToastKind.error,
       );
     }
   }
@@ -222,14 +219,15 @@ class SessionSendBarState extends State<SessionSendBar> {
     final task = _protocolTask;
     if (task == null) return;
     unawaited(
-      showDialog<void>(
+      showFluentDialog<void>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => FluentDialog(
+          maxWidth: 480,
           title: Text('文件传输 · ${task.protocolName}'),
-          content: SizedBox(
-            width: 440,
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 320),
             child: SingleChildScrollView(
-              child: SelectableText(
+              child: FluentSelectableText(
                 [
                   _transferTaskSummary(task),
                   if (task.fileName != null) '文件：${task.fileName!}',
@@ -240,9 +238,9 @@ class SessionSendBarState extends State<SessionSendBar> {
             ),
           ),
           actions: [
-            TextButton(
+            FluentButton(
+              label: '关闭',
               onPressed: () => Navigator.pop(context),
-              child: const Text('关闭'),
             ),
           ],
         ),
@@ -253,32 +251,34 @@ class SessionSendBarState extends State<SessionSendBar> {
   void _toggleLoop() {
     final outcome = _controller.toggleLoop(widget.connection);
     if (!mounted || outcome.succeeded || outcome.errorMessage == null) return;
-    showDsToast(outcome.errorMessage!, kind: DsToastKind.error);
+    showFluentToast(outcome.errorMessage!, kind: FluentToastKind.error);
   }
 
   Future<void> _editLoopInterval() async {
     final controller = TextEditingController(text: '${display.loopMs}');
     try {
-      final value = await showDialog<int>(
+      final value = await showFluentDialog<int>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => FluentDialog(
+          maxWidth: 340,
           title: const Text('循环发送间隔'),
-          content: TextField(
+          content: FluentTextBox(
             controller: controller,
             autofocus: true,
+            label: '毫秒',
             keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: '毫秒'),
             onSubmitted: (text) => Navigator.pop(context, int.tryParse(text)),
           ),
           actions: [
-            TextButton(
+            FluentButton(
+              label: '取消',
               onPressed: () => Navigator.pop(context),
-              child: const Text('取消'),
             ),
-            TextButton(
+            FluentButton(
+              label: '确定',
+              variant: FluentButtonVariant.accent,
               onPressed: () =>
                   Navigator.pop(context, int.tryParse(controller.text)),
-              child: const Text('确定'),
             ),
           ],
         ),
@@ -286,7 +286,7 @@ class SessionSendBarState extends State<SessionSendBar> {
       if (!mounted || value == null) return;
       final error = _controller.setLoopMs(value);
       if (error != null) {
-        showDsToast(error, kind: DsToastKind.error);
+        showFluentToast(error, kind: FluentToastKind.error);
         return;
       }
       widget.saveDisplay();
@@ -295,44 +295,44 @@ class SessionSendBarState extends State<SessionSendBar> {
     }
   }
 
-  Future<void> _openComposer() => showDialog<void>(
+  Future<void> _openComposer() => showFluentDialog<void>(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => FluentDialog(
+      maxWidth: 480,
       title: Text('向 ${widget.connection.name} 发送'),
       content: SizedBox(width: 440, height: 120, child: _input()),
       actions: [
-        TextButton(
+        FluentButton(
+          label: '取消',
+          onPressed: () => Navigator.pop(context),
+        ),
+        FluentButton(
+          label: '发送',
+          variant: FluentButtonVariant.accent,
           onPressed: _canSend
               ? () {
                   Navigator.pop(context);
                   unawaited(sendNow());
                 }
               : null,
-          child: const Text('发送'),
         ),
       ],
     ),
   );
 
-  Widget _input() => TextField(
+  Widget _input() => FluentTextBox(
     key: ValueKey('session-send-input-${session.id}'),
     controller: _draft,
-    style: const TextStyle(
-      fontFamily: DesktopTokens.monoFamily,
-      fontSize: TraeWorkFontSizes.bodyMd,
-    ),
-    onChanged: _controller.setDraft,
-    expands: true,
-    minLines: null,
+    mono: true,
+    expand: true,
     maxLines: null,
-    textAlignVertical: TextAlignVertical.top,
-    decoration: InputDecoration(
-      hintText: display.sendHex
-          ? '输入 HEX 字节（如 01 03 00 00 00 02，支持粘贴 0x01,0x03 后点格式化）'
-          : '输入发送内容',
-      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      isDense: true,
-    ),
+    minLines: null,
+    fontSize: FluentFontSizes.bodyMd,
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+    placeholder: display.sendHex
+        ? '输入 HEX 字节（如 01 03 00 00 00 02，支持粘贴 0x01,0x03 后点格式化）'
+        : '输入发送内容',
+    onChanged: _controller.setDraft,
   );
 
   String get _lineEndingLabel {
@@ -347,11 +347,14 @@ class SessionSendBarState extends State<SessionSendBar> {
     final protocols = library?.savedProtocols ?? const <ProtocolDefinition>[];
     if (library == null || protocols.isEmpty) {
       if (mounted) {
-        showDsToast('协议库中暂无已保存的解析协议，请先在协议编辑页保存', kind: DsToastKind.warning);
+        showFluentToast(
+          '协议库中暂无已保存的解析协议，请先在协议编辑页保存',
+          kind: FluentToastKind.warning,
+        );
       }
       return;
     }
-    final result = await showDialog<({Uint8List bytes, bool sendNow})>(
+    final result = await showFluentDialog<({Uint8List bytes, bool sendNow})>(
       context: context,
       builder: (_) =>
           _ProtocolFrameBuilderDialog(library: library, protocols: protocols),
@@ -363,18 +366,6 @@ class SessionSendBarState extends State<SessionSendBar> {
       await sendNow();
     }
   }
-
-  static const _toolbarMenuButtonStyle = ButtonStyle(
-    minimumSize: WidgetStatePropertyAll(Size(0, 30)),
-    padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10)),
-    visualDensity: VisualDensity.compact,
-    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    shape: WidgetStatePropertyAll(
-      RoundedRectangleBorder(borderRadius: AppRadius.mdBorder),
-    ),
-    side: WidgetStatePropertyAll(BorderSide.none),
-    overlayColor: WidgetStatePropertyAll(Colors.transparent),
-  );
 
   String _toolbarMenuTooltip() {
     if (_isFileTransferMode) {
@@ -390,31 +381,27 @@ class SessionSendBarState extends State<SessionSendBar> {
     return '发送工具菜单（${parts.join(' · ')}）';
   }
 
-  List<Widget> _buildToolbarMenuChildren() {
+  List<FluentMenuEntry<void>> _buildToolbarMenuEntries() {
     final history = _controller.history;
     void setLineEnding({required bool cr, required bool lf}) {
       _controller.setLineEnding(cr: cr, lf: lf);
       widget.saveDisplay();
     }
 
-    final modeSubmenu = SubmenuButton(
-      style: _toolbarMenuButtonStyle,
-      menuChildren: [
-        for (final mode in SessionSendMode.values)
-          sessionMenuCheck(
-            mode.label,
-            display.sendMode == mode,
-            () {
-              if (display.sendMode != mode) {
-                _controller.setSendMode(mode);
-                widget.saveDisplay();
-              }
-            },
-            closeOnActivate: true,
-          ),
-      ],
-      child: Text('发送模式 (${display.sendMode.label})'),
-    );
+    final modeSubmenu = sessionSubmenu('发送模式 (${display.sendMode.label})', [
+      for (final mode in SessionSendMode.values)
+        sessionMenuCheck(
+          mode.label,
+          display.sendMode == mode,
+          () {
+            if (display.sendMode != mode) {
+              _controller.setSendMode(mode);
+              widget.saveDisplay();
+            }
+          },
+          closeOnActivate: true,
+        ),
+    ]);
 
     if (_isFileTransferMode) {
       final task = _protocolTask;
@@ -422,28 +409,17 @@ class SessionSendBarState extends State<SessionSendBar> {
       return [
         modeSubmenu,
         if (task != null) ...[
-          const Divider(height: 6),
+          const FluentMenuDivider(),
           if (taskActive)
-            MenuItemButton(
-              requestFocusOnHover: false,
-              style: _toolbarMenuButtonStyle,
-              onPressed: () =>
-                  unawaited(session.runtime.protocolTasks.cancel(session.id)),
-              child: const Text('停止传输'),
+            sessionMenuCommand(
+              '停止传输',
+              () => unawaited(session.runtime.protocolTasks.cancel(session.id)),
             ),
-          MenuItemButton(
-            requestFocusOnHover: false,
-            style: _toolbarMenuButtonStyle,
-            onPressed: _showTransferTaskDetails,
-            child: const Text('查看传输详情'),
-          ),
+          sessionMenuCommand('查看传输详情', _showTransferTaskDetails),
           if (!taskActive)
-            MenuItemButton(
-              requestFocusOnHover: false,
-              style: _toolbarMenuButtonStyle,
-              onPressed: () =>
-                  session.runtime.protocolTasks.clearFinished(session.id),
-              child: const Text('清除任务状态'),
+            sessionMenuCommand(
+              '清除任务状态',
+              () => session.runtime.protocolTasks.clearFinished(session.id),
             ),
         ],
       ];
@@ -451,167 +427,106 @@ class SessionSendBarState extends State<SessionSendBar> {
 
     return [
       modeSubmenu,
-      const Divider(height: 6),
-      SubmenuButton(
-        style: _toolbarMenuButtonStyle,
-        menuChildren: [
+      const FluentMenuDivider(),
+      sessionSubmenu('发送格式 (${display.sendHex ? 'HEX' : '文本'})', [
+        sessionMenuCheck(
+          '文本',
+          !display.sendHex,
+          () {
+            if (display.sendHex) {
+              _controller.toggleSendFormat();
+              widget.saveDisplay();
+            }
+          },
+          closeOnActivate: true,
+        ),
+        sessionMenuCheck(
+          'HEX',
+          display.sendHex,
+          () {
+            if (!display.sendHex) {
+              _controller.toggleSendFormat();
+              widget.saveDisplay();
+            }
+          },
+          closeOnActivate: true,
+        ),
+        const FluentMenuDivider(),
+        sessionMenuCommand(
+          '格式化 HEX',
+          display.sendHex ? _controller.formatHexDraft : null,
+        ),
+      ]),
+      sessionSubmenu('行尾设置 ($_lineEndingLabel)', [
+        sessionMenuCheck(
+          '无行尾',
+          !display.appendCR && !display.appendLF,
+          () => setLineEnding(cr: false, lf: false),
+          closeOnActivate: true,
+        ),
+        sessionMenuCheck(
+          'CR (\\r)',
+          display.appendCR && !display.appendLF,
+          () => setLineEnding(cr: true, lf: false),
+          closeOnActivate: true,
+        ),
+        sessionMenuCheck(
+          'LF (\\n)',
+          !display.appendCR && display.appendLF,
+          () => setLineEnding(cr: false, lf: true),
+          closeOnActivate: true,
+        ),
+        sessionMenuCheck(
+          'CRLF (\\r\\n)',
+          display.appendCR && display.appendLF,
+          () => setLineEnding(cr: true, lf: true),
+          closeOnActivate: true,
+        ),
+      ]),
+      sessionSubmenu('自动校验 (${display.sendChecksum.label})', [
+        for (final cs in SessionSendChecksum.values)
           sessionMenuCheck(
-            '文本',
-            !display.sendHex,
+            cs.label,
+            display.sendChecksum == cs,
             () {
-              if (display.sendHex) {
-                _controller.toggleSendFormat();
-                widget.saveDisplay();
-              }
+              _controller.setChecksum(cs);
+              widget.saveDisplay();
             },
             closeOnActivate: true,
           ),
-          sessionMenuCheck(
-            'HEX',
-            display.sendHex,
-            () {
-              if (!display.sendHex) {
-                _controller.toggleSendFormat();
-                widget.saveDisplay();
-              }
-            },
-            closeOnActivate: true,
-          ),
-          const ExcludeSemantics(child: Divider(height: 6)),
-          ExcludeSemantics(
-            child: MenuItemButton(
-              requestFocusOnHover: false,
-              style: _toolbarMenuButtonStyle,
-              onPressed: display.sendHex ? _controller.formatHexDraft : null,
-              child: const Text('格式化 HEX'),
-            ),
-          ),
-        ],
-        child: Text('发送格式 (${display.sendHex ? 'HEX' : '文本'})'),
+      ]),
+      const FluentMenuDivider(),
+      sessionMenuCommand(
+        '协议构帧...',
+        () => unawaited(_openProtocolFrameBuilder()),
       ),
-      SubmenuButton(
-        style: _toolbarMenuButtonStyle,
-        menuChildren: [
-          sessionMenuCheck(
-            '无行尾',
-            !display.appendCR && !display.appendLF,
-            () => setLineEnding(cr: false, lf: false),
-            closeOnActivate: true,
-          ),
-          sessionMenuCheck(
-            'CR (\\r)',
-            display.appendCR && !display.appendLF,
-            () => setLineEnding(cr: true, lf: false),
-            closeOnActivate: true,
-          ),
-          sessionMenuCheck(
-            'LF (\\n)',
-            !display.appendCR && display.appendLF,
-            () => setLineEnding(cr: false, lf: true),
-            closeOnActivate: true,
-          ),
-          sessionMenuCheck(
-            'CRLF (\\r\\n)',
-            display.appendCR && display.appendLF,
-            () => setLineEnding(cr: true, lf: true),
-            closeOnActivate: true,
-          ),
-        ],
-        child: Text('行尾设置 ($_lineEndingLabel)'),
-      ),
-      SubmenuButton(
-        style: _toolbarMenuButtonStyle,
-        menuChildren: [
-          for (final cs in SessionSendChecksum.values)
-            sessionMenuCheck(
-              cs.label,
-              display.sendChecksum == cs,
-              () {
-                _controller.setChecksum(cs);
+      sessionSubmenu(_loop ? '循环发送 (运行中)' : '循环发送', [
+        sessionMenuCommand(
+          _loop ? '停止循环发送' : '开始循环发送',
+          (_canSend || _loop) ? _toggleLoop : null,
+        ),
+        sessionMenuCommand(
+          '循环间隔 · ${display.loopMs} ms',
+          () => unawaited(_editLoopInterval()),
+        ),
+      ]),
+      sessionSubmenu(history.isEmpty ? '发送历史' : '发送历史 (${history.length})', [
+        if (history.isEmpty)
+          const FluentMenuItem<void>(label: '暂无发送历史', enabled: false)
+        else
+          for (final item in history.take(15))
+            FluentMenuItem<void>(
+              label: '${item.hex ? "[HEX] " : ""}${item.draft}',
+              onTap: () {
+                _controller.applyHistory(item);
                 widget.saveDisplay();
               },
-              closeOnActivate: true,
             ),
-        ],
-        child: Text('自动校验 (${display.sendChecksum.label})'),
-      ),
-      const Divider(height: 6),
-      MenuItemButton(
-        requestFocusOnHover: false,
-        style: _toolbarMenuButtonStyle,
-        onPressed: () => unawaited(_openProtocolFrameBuilder()),
-        child: const Text('协议构帧...'),
-      ),
-      SubmenuButton(
-        style: _toolbarMenuButtonStyle,
-        menuChildren: [
-          ExcludeSemantics(
-            child: MenuItemButton(
-              requestFocusOnHover: false,
-              style: _toolbarMenuButtonStyle,
-              onPressed: (_canSend || _loop) ? _toggleLoop : null,
-              child: Text(_loop ? '停止循环发送' : '开始循环发送'),
-            ),
-          ),
-          ExcludeSemantics(
-            child: MenuItemButton(
-              requestFocusOnHover: false,
-              style: _toolbarMenuButtonStyle,
-              onPressed: () => unawaited(_editLoopInterval()),
-              child: Text('循环间隔 · ${display.loopMs} ms'),
-            ),
-          ),
-        ],
-        child: Text(_loop ? '循环发送 (运行中)' : '循环发送'),
-      ),
-      SubmenuButton(
-        style: _toolbarMenuButtonStyle,
-        menuChildren: history.isEmpty
-            ? [
-                const ExcludeSemantics(
-                  child: MenuItemButton(
-                    requestFocusOnHover: false,
-                    style: _toolbarMenuButtonStyle,
-                    onPressed: null,
-                    child: Text('暂无发送历史'),
-                  ),
-                ),
-              ]
-            : [
-                for (final item in history.take(15))
-                  ExcludeSemantics(
-                    child: MenuItemButton(
-                      requestFocusOnHover: false,
-                      style: _toolbarMenuButtonStyle,
-                      onPressed: () {
-                        _controller.applyHistory(item);
-                        widget.saveDisplay();
-                      },
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 260),
-                        child: Text(
-                          '${item.hex ? "[HEX] " : ""}${item.draft}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontFamily: DesktopTokens.monoFamily,
-                            fontSize: TraeWorkFontSizes.bodySm,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-        child: Text(
-          history.isEmpty ? '发送历史' : '发送历史 (${history.length})',
-        ),
-      ),
-      const Divider(height: 6),
-      MenuItemButton(
-        requestFocusOnHover: false,
-        style: _toolbarMenuButtonStyle,
-        onPressed: _draft.text.isEmpty ? null : _controller.clearDraft,
-        child: const Text('清空输入'),
+      ]),
+      const FluentMenuDivider(),
+      sessionMenuCommand(
+        '清空输入',
+        _draft.text.isEmpty ? null : _controller.clearDraft,
       ),
     ];
   }
@@ -622,7 +537,7 @@ class SessionSendBarState extends State<SessionSendBar> {
     required String? selectedProtocolId,
     required ProtocolTaskSnapshot? task,
   }) {
-    final tokens = context.tokens;
+    final tokens = context.fluentTokens;
     final kind = _transferKind;
     final taskActive = task?.isActive == true;
     final showSendPath =
@@ -635,7 +550,13 @@ class SessionSendBarState extends State<SessionSendBar> {
 
     if (widget.compact) {
       return Center(
-        child: TextButton.icon(
+        child: FluentButton(
+          label: kind == ProtocolTaskKind.fileReceive ? '选择目录' : '选择文件',
+          icon: kind == ProtocolTaskKind.fileReceive
+              ? FluentAppIcons.folderOpen
+              : FluentAppIcons.documentUpload,
+          variant: FluentButtonVariant.subtle,
+          size: FluentButtonSize.sm,
           onPressed: taskActive
               ? null
               : () => unawaited(
@@ -643,38 +564,19 @@ class SessionSendBarState extends State<SessionSendBar> {
                       ? _pickReceiveDirectory()
                       : _pickSendFile(),
                 ),
-          style: desktopActionStyle(
-            DesktopActionKind.text,
-            inline: true,
-            tokens: tokens,
-          ),
-          icon: Icon(
-            kind == ProtocolTaskKind.fileReceive
-                ? Icons.folder_open_outlined
-                : Icons.upload_file_outlined,
-            size: 16,
-          ),
-          label: Text(
-            kind == ProtocolTaskKind.fileReceive ? '选择目录' : '选择文件',
-            overflow: TextOverflow.ellipsis,
-          ),
         ),
       );
     }
 
     const labelWidth = 58.0;
-    const fieldHeight = AppControlHeight.md;
-    const dropdownContentPadding = EdgeInsets.symmetric(
-      horizontal: 10,
-      vertical: 0,
-    );
+    const fieldHeight = FluentControlHeight.md;
 
     Widget rowLabel(String text) => SizedBox(
       width: labelWidth,
       child: Text(
         text,
-        style: TextStyle(
-          fontSize: TraeWorkFontSizes.bodySm,
+        style: fluentText(
+          size: FluentFontSizes.bodySm,
           color: tokens.textSecondary,
         ),
       ),
@@ -694,73 +596,38 @@ class SessionSendBarState extends State<SessionSendBar> {
       return Row(
         children: [
           rowLabel(label),
-          const SizedBox(width: AppSpacing.s8),
+          const SizedBox(width: FluentSpacing.s8),
           Expanded(
-            child: TextField(
+            child: FluentTextBox(
               key: inputKey,
               controller: controller,
               enabled: !taskActive,
-              maxLines: 1,
-              textAlignVertical: TextAlignVertical.center,
-              style: TextStyle(
-                fontFamily: DesktopTokens.monoFamily,
-                fontSize: TraeWorkFontSizes.bodySm,
-                color: taskActive ? tokens.textDisabled : tokens.textPrimary,
-              ),
+              height: fieldHeight,
+              mono: true,
+              fontSize: FluentFontSizes.bodySm,
+              placeholder: hintText,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              suffix: !taskActive && hasText
+                  ? FluentButton.icon(
+                      tooltip: '清空路径',
+                      size: FluentButtonSize.sm,
+                      onPressed: () {
+                        controller.clear();
+                        onChanged('');
+                      },
+                      icon: FluentAppIcons.close,
+                    )
+                  : null,
               onChanged: onChanged,
               onSubmitted: (_) => unawaited(_startFileTransfer()),
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: hintText,
-                hintStyle: TextStyle(
-                  fontSize: TraeWorkFontSizes.bodySm,
-                  color: tokens.textMuted,
-                ),
-                constraints: const BoxConstraints.tightFor(height: fieldHeight),
-                prefixIcon: const SizedBox.shrink(),
-                prefixIconConstraints: const BoxConstraints.tightFor(
-                  width: 10,
-                  height: fieldHeight,
-                ),
-                suffixIcon: !taskActive && hasText
-                    ? IconButton(
-                        tooltip: '清空路径',
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 24,
-                          height: fieldHeight,
-                        ),
-                        onPressed: () {
-                          controller.clear();
-                          onChanged('');
-                        },
-                        icon: Icon(
-                          Icons.close,
-                          size: 13,
-                          color: tokens.textMuted,
-                        ),
-                      )
-                    : null,
-                suffixIconConstraints: const BoxConstraints.tightFor(
-                  width: 24,
-                  height: fieldHeight,
-                ),
-                contentPadding: const EdgeInsets.fromLTRB(0, 6, 8, 6),
-              ),
             ),
           ),
           const SizedBox(width: 6),
-          SizedBox(
-            height: fieldHeight,
-            child: OutlinedButton(
-              key: browseKey,
-              onPressed: taskActive ? null : onBrowse,
-              style: desktopActionStyle(
-                DesktopActionKind.secondary,
-                tokens: tokens,
-              ),
-              child: Text(buttonLabel),
-            ),
+          FluentButton(
+            key: browseKey,
+            label: buttonLabel,
+            size: FluentButtonSize.md,
+            onPressed: taskActive ? null : onBrowse,
           ),
         ],
       );
@@ -786,200 +653,197 @@ class SessionSendBarState extends State<SessionSendBar> {
             constraints.maxHeight < SessionSendBar._transferBodyHeightFor(kind);
         return ScrollConfiguration(
           behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-          child: Scrollbar(
+          child: FluentScrollbar(
             controller: _transferScrollController,
             thumbVisibility: needsScroll,
             child: SingleChildScrollView(
               key: ValueKey('session-file-transfer-panel-${session.id}'),
               controller: _transferScrollController,
+              primary: false,
               padding: needsScroll
                   ? const EdgeInsets.only(right: 14)
                   : EdgeInsets.zero,
               child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // 1. 文件传输类型（文件发送 / 文件接收 / 协议交互）+ 右侧日志按键
-          Row(
-            children: [
-              rowLabel('传输类型'),
-              const SizedBox(width: AppSpacing.s8),
-              Expanded(
-                child: Wrap(
-                  spacing: AppSpacing.s4,
-                  runSpacing: AppSpacing.s4,
-                  children: [
-                    for (final item in ProtocolTaskKind.values)
-                      DsTogglePill(
-                        key: ValueKey(
-                          'session-transfer-kind-${item.name}-${session.id}',
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // 1. 文件传输类型（文件发送 / 文件接收 / 协议交互）+ 右侧日志按键
+                  Row(
+                    children: [
+                      rowLabel('传输类型'),
+                      const SizedBox(width: FluentSpacing.s8),
+                      Expanded(
+                        child: Wrap(
+                          spacing: FluentSpacing.s4,
+                          runSpacing: FluentSpacing.s4,
+                          children: [
+                            for (final item in ProtocolTaskKind.values)
+                              FluentTogglePill(
+                                key: ValueKey(
+                                  'session-transfer-kind-${item.name}-${session.id}',
+                                ),
+                                label: _transferKindLabel(item),
+                                selected: kind == item,
+                                onTap: taskActive
+                                    ? null
+                                    : () => _controller.setTransferKind(item),
+                              ),
+                          ],
                         ),
-                        label: _transferKindLabel(item),
-                        selected: kind == item,
-                        onTap: taskActive
-                            ? null
-                            : () => _controller.setTransferKind(item),
                       ),
+                      if (widget.onToggleProtocolLog != null) ...[
+                        const SizedBox(width: FluentSpacing.s8),
+                        FluentTogglePill(
+                          key: ValueKey(
+                            'session-transfer-log-toggle-${session.id}',
+                          ),
+                          icon: FluentAppIcons.fileText,
+                          label: '日志',
+                          tooltip: widget.protocolLogOpen ? '收起协议日志' : '展开协议日志',
+                          selected: widget.protocolLogOpen,
+                          onTap: widget.onToggleProtocolLog,
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  // 2. 协议选择框
+                  Row(
+                    children: [
+                      rowLabel('传输协议'),
+                      const SizedBox(width: FluentSpacing.s8),
+                      Expanded(
+                        child: protocols.isEmpty
+                            ? Container(
+                                height: fieldHeight,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: tokens.bgInput,
+                                  borderRadius: FluentRadius.controlBorder,
+                                  border: Border.all(
+                                    color: tokens.borderSubtle,
+                                  ),
+                                ),
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  '协议库中暂无可用的「${_transferKindLabel(kind)}」交互协议',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: fluentText(
+                                    size: FluentFontSizes.bodySm,
+                                    color: tokens.textMuted,
+                                  ),
+                                ),
+                              )
+                            : FluentComboBox<String>(
+                                key: ValueKey(
+                                  'session-transfer-protocol-${session.id}',
+                                ),
+                                value: selectedProtocolId,
+                                height: fieldHeight,
+                                expand: true,
+                                enabled: !taskActive,
+                                items: [
+                                  for (final proto in protocols)
+                                    FluentComboItem<String>(
+                                      value: proto.id,
+                                      label: proto.name,
+                                    ),
+                                ],
+                                onChanged: taskActive
+                                    ? null
+                                    : (id) => _controller.setTransferProtocolId(
+                                        kind,
+                                        id,
+                                      ),
+                              ),
+                      ),
+                    ],
+                  ),
+                  // 3. 发送 / 接收文件路径选择框
+                  if (showSendPath) ...[
+                    const SizedBox(height: 6),
+                    pathPickerRow(
+                      label: '发送文件',
+                      inputKey: ValueKey(
+                        'session-transfer-send-path-${session.id}',
+                      ),
+                      browseKey: ValueKey(
+                        'session-transfer-send-browse-${session.id}',
+                      ),
+                      controller: _sendFilePath,
+                      hintText: isInteraction
+                          ? '选择或输入待发送文件路径（可选）'
+                          : '选择或输入待发送文件路径',
+                      buttonLabel: '选择文件',
+                      onChanged: _controller.setTransferFilePath,
+                      onBrowse: () => unawaited(_pickSendFile()),
+                    ),
                   ],
-                ),
-              ),
-              if (widget.onToggleProtocolLog != null) ...[
-                const SizedBox(width: AppSpacing.s8),
-                DsTogglePill(
-                  key: ValueKey('session-transfer-log-toggle-${session.id}'),
-                  icon: Icons.article_outlined,
-                  label: '日志',
-                  tooltip: widget.protocolLogOpen ? '收起协议日志' : '展开协议日志',
-                  selected: widget.protocolLogOpen,
-                  onTap: widget.onToggleProtocolLog,
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 6),
-          // 2. 协议选择框（与全应用 AppDropdownFormField 样式统一）
-          Row(
-            children: [
-              rowLabel('传输协议'),
-              const SizedBox(width: AppSpacing.s8),
-              Expanded(
-                child: protocols.isEmpty
-                    ? SizedBox(
-                        height: fieldHeight,
-                        child: InputDecorator(
-                          expands: true,
-                          decoration: const InputDecoration(
-                            enabled: false,
-                            isDense: true,
-                            contentPadding: dropdownContentPadding,
-                            constraints: BoxConstraints.tightFor(
-                              height: fieldHeight,
-                            ),
-                          ),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              '协议库中暂无可用的「${_transferKindLabel(kind)}」交互协议',
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: TraeWorkFontSizes.bodySm,
-                                color: tokens.textMuted,
-                              ),
-                            ),
-                          ),
-                        ),
-                      )
-                    : AppDropdownFormField<String>(
-                        key: ValueKey(
-                          'session-transfer-protocol-${session.id}',
-                        ),
-                        value: selectedProtocolId,
-                        style: TextStyle(
-                          fontSize: TraeWorkFontSizes.bodySm,
-                          color: tokens.textPrimary,
-                        ),
-                        iconEnabledColor: tokens.textSecondary,
-                        decoration: const InputDecoration(
-                          isDense: true,
-                          contentPadding: dropdownContentPadding,
-                          constraints: BoxConstraints.tightFor(
-                            height: fieldHeight,
-                          ),
-                        ),
-                        items: [
-                          for (final proto in protocols)
-                            DropdownMenuItem(
-                              value: proto.id,
-                              child: Text(
-                                proto.name,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: taskActive
-                            ? null
-                            : (id) =>
-                                _controller.setTransferProtocolId(kind, id),
+                  if (showReceivePath) ...[
+                    const SizedBox(height: 6),
+                    pathPickerRow(
+                      label: '接收路径',
+                      inputKey: ValueKey(
+                        'session-transfer-receive-path-${session.id}',
                       ),
-              ),
-            ],
-          ),
-          // 3. 发送 / 接收文件路径选择框（协议交互同时提供发送与接收路径）
-          if (showSendPath) ...[
-            const SizedBox(height: 6),
-            pathPickerRow(
-              label: '发送文件',
-              inputKey: ValueKey('session-transfer-send-path-${session.id}'),
-              browseKey: ValueKey('session-transfer-send-browse-${session.id}'),
-              controller: _sendFilePath,
-              hintText: isInteraction ? '选择或输入待发送文件路径（可选）' : '选择或输入待发送文件路径',
-              buttonLabel: '选择文件',
-              onChanged: _controller.setTransferFilePath,
-              onBrowse: () => unawaited(_pickSendFile()),
-            ),
-          ],
-          if (showReceivePath) ...[
-            const SizedBox(height: 6),
-            pathPickerRow(
-              label: '接收路径',
-              inputKey: ValueKey('session-transfer-receive-path-${session.id}'),
-              browseKey: ValueKey(
-                'session-transfer-receive-browse-${session.id}',
-              ),
-              controller: _receiveFilePath,
-              hintText: isInteraction
-                  ? '选择或输入接收文件保存目录（可选）'
-                  : '选择或输入接收文件保存目录',
-              buttonLabel: '选择目录',
-              onChanged: _controller.setTransferDirectory,
-              onBrowse: () => unawaited(_pickReceiveDirectory()),
-            ),
-          ],
-          // 4. 传输进度条（进度数值在进度条右侧水平对齐）
-          const SizedBox(height: 6),
-          SizedBox(
-            height: AppControlHeight.sm,
-            child: Row(
-              key: ValueKey('session-transfer-progress-${session.id}'),
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                rowLabel('传输进度'),
-                const SizedBox(width: AppSpacing.s8),
-                Expanded(
-                  child: ClipRRect(
-                    borderRadius: AppRadius.smBorder,
-                    child: LinearProgressIndicator(
-                      key: ValueKey(
-                        'session-transfer-progress-bar-${session.id}',
+                      browseKey: ValueKey(
+                        'session-transfer-receive-browse-${session.id}',
                       ),
-                      value: isIndeterminate ? null : progressValue,
-                      minHeight: 6,
-                      backgroundColor: tokens.bgActive,
-                      color: progressColor,
+                      controller: _receiveFilePath,
+                      hintText: isInteraction
+                          ? '选择或输入接收文件保存目录（可选）'
+                          : '选择或输入接收文件保存目录',
+                      buttonLabel: '选择目录',
+                      onChanged: _controller.setTransferDirectory,
+                      onBrowse: () => unawaited(_pickReceiveDirectory()),
+                    ),
+                  ],
+                  // 4. 传输进度条
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    height: FluentControlHeight.sm,
+                    child: Row(
+                      key: ValueKey('session-transfer-progress-${session.id}'),
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        rowLabel('传输进度'),
+                        const SizedBox(width: FluentSpacing.s8),
+                        Expanded(
+                          child: FluentProgressBar(
+                            key: ValueKey(
+                              'session-transfer-progress-bar-${session.id}',
+                            ),
+                            value: isIndeterminate ? null : progressValue,
+                            height: 6,
+                            backgroundColor: tokens.bgActive,
+                            color: progressColor,
+                          ),
+                        ),
+                        const SizedBox(width: FluentSpacing.s8),
+                        FluentTooltip(
+                          message: statusDetail,
+                          child: Text(
+                            progressText,
+                            key: ValueKey(
+                              'session-transfer-progress-status-${session.id}',
+                            ),
+                            style: fluentMono(
+                              size: FluentFontSizes.bodySm,
+                              color: tokens.textPrimary,
+                            ).copyWith(
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-                const SizedBox(width: AppSpacing.s8),
-                Tooltip(
-                  message: statusDetail,
-                  child: Text(
-                    progressText,
-                    key: ValueKey(
-                      'session-transfer-progress-status-${session.id}',
-                    ),
-                    style: TextStyle(
-                      fontFamily: DesktopTokens.monoFamily,
-                      fontSize: TraeWorkFontSizes.bodySm,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      color: tokens.textPrimary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+                ],
+              ),
             ),
           ),
         );
@@ -989,7 +853,7 @@ class SessionSendBarState extends State<SessionSendBar> {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
+    final tokens = context.fluentTokens;
     final preview = _controller.previewWire();
     final collapsed = widget.collapsed ?? display.sendBarCollapsed;
     final kind = _transferKind;
@@ -1002,28 +866,30 @@ class SessionSendBarState extends State<SessionSendBar> {
     final task = _protocolTask;
     final taskActive = task?.isActive == true;
 
-    Widget loopStopBadge({required String label}) => Tooltip(
+    Widget loopStopBadge({required String label}) => FluentTooltip(
       message: '点击停止循环发送',
-      child: InkWell(
-        borderRadius: AppRadius.mdBorder,
+      child: GestureDetector(
         onTap: _toggleLoop,
-        child: Container(
-          height: 20,
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          decoration: BoxDecoration(
-            color: tokens.statusErrorBg,
-            borderRadius: AppRadius.mdBorder,
-            border: Border.all(
-              color: tokens.statusError.withValues(alpha: 0.45),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: Container(
+            height: 20,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            decoration: BoxDecoration(
+              color: tokens.statusErrorBg,
+              borderRadius: FluentRadius.mdBorder,
+              border: Border.all(
+                color: tokens.statusError.withValues(alpha: 0.45),
+              ),
             ),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: TraeWorkFontSizes.bodySm,
-              fontWeight: FontWeight.w600,
-              color: tokens.statusError,
+            alignment: Alignment.center,
+            child: Text(
+              label,
+              style: fluentText(
+                size: FluentFontSizes.bodySm,
+                weight: FontWeight.w600,
+                color: tokens.statusError,
+              ),
             ),
           ),
         ),
@@ -1042,8 +908,8 @@ class SessionSendBarState extends State<SessionSendBar> {
             children: [
               Text(
                 _isFileTransferMode ? '文件传输区已折叠' : '发送区已折叠',
-                style: TextStyle(
-                  fontSize: TraeWorkFontSizes.bodySm,
+                style: fluentText(
+                  size: FluentFontSizes.bodySm,
                   color: tokens.textMuted,
                 ),
               ),
@@ -1057,23 +923,19 @@ class SessionSendBarState extends State<SessionSendBar> {
                   task.isIndeterminateProgress
                       ? '传输中 ${_formatByteCount(task.transferredBytes!)}'
                       : '传输中 ${(task.progress * 100).round()}%',
-                  style: TextStyle(
-                    fontSize: TraeWorkFontSizes.bodySm,
+                  style: fluentText(
+                    size: FluentFontSizes.bodySm,
                     color: tokens.accentPrimary,
                   ),
                 ),
               ],
               const Spacer(),
-              IconButton(
+              FluentButton.icon(
                 key: ValueKey('session-send-collapse-${session.id}'),
                 tooltip: '展开发送区',
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints.tightFor(
-                  width: 22,
-                  height: 22,
-                ),
+                size: FluentButtonSize.sm,
                 onPressed: widget.onToggleCollapse,
-                icon: const Icon(Icons.keyboard_arrow_up, size: 15),
+                icon: FluentAppIcons.chevronUp,
               ),
             ],
           ),
@@ -1101,9 +963,9 @@ class SessionSendBarState extends State<SessionSendBar> {
       ProtocolTaskKind.interaction => '执行协议',
     };
     final transferActionIcon = switch (kind) {
-      ProtocolTaskKind.fileSend => Icons.upload_rounded,
-      ProtocolTaskKind.fileReceive => Icons.download_rounded,
-      ProtocolTaskKind.interaction => Icons.play_arrow_rounded,
+      ProtocolTaskKind.fileSend => FluentAppIcons.upload,
+      ProtocolTaskKind.fileReceive => FluentAppIcons.download,
+      ProtocolTaskKind.interaction => FluentAppIcons.play,
     };
     final transferActionTooltip = taskActive
         ? '停止当前文件传输'
@@ -1135,10 +997,11 @@ class SessionSendBarState extends State<SessionSendBar> {
                         Positioned.fill(
                           child: widget.compact
                               ? Center(
-                                  child: IconButton(
+                                  child: FluentButton.icon(
                                     tooltip: '打开发送输入框',
+                                    size: FluentButtonSize.sm,
                                     onPressed: _openComposer,
-                                    icon: const Icon(Icons.edit, size: 16),
+                                    icon: FluentAppIcons.edit,
                                   ),
                                 )
                               : _input(),
@@ -1150,9 +1013,8 @@ class SessionSendBarState extends State<SessionSendBar> {
                             child: IgnorePointer(
                               child: Text(
                                 preview.error ?? '${preview.bytes ?? 0} B',
-                                style: TextStyle(
-                                  fontFamily: DesktopTokens.monoFamily,
-                                  fontSize: TraeWorkFontSizes.bodyXs,
+                                style: fluentMono(
+                                  size: FluentFontSizes.bodyXs,
                                   color: preview.error != null
                                       ? tokens.statusError
                                       : tokens.textMuted,
@@ -1165,40 +1027,22 @@ class SessionSendBarState extends State<SessionSendBar> {
             ),
             const SizedBox(height: 4),
             SizedBox(
-              height: AppControlHeight.sm,
+              height: FluentControlHeight.sm,
               child: Row(
                 children: [
-                  MenuAnchor(
-                    controller: _toolsMenu,
-                    menuChildren: [
-                      for (final item in _buildToolbarMenuChildren())
-                        ExcludeSemantics(child: item),
-                    ],
+                  FluentMenuButton<void>(
+                    key: ValueKey('session-send-menu-${session.id}'),
+                    tooltip: _toolbarMenuTooltip(),
+                    minWidth: 196,
+                    maxWidth: 300,
+                    maxHeight: 460,
+                    entries: _buildToolbarMenuEntries(),
                     child: SizedBox(
-                      width: AppControlHeight.sm,
-                      height: AppControlHeight.sm,
-                      child: IconButton(
-                        key: ValueKey('session-send-menu-${session.id}'),
-                        tooltip: _toolbarMenuTooltip(),
-                        onPressed: () {
-                          if (_toolsMenu.isOpen) {
-                            _toolsMenu.close();
-                          } else {
-                            _toolsMenu.open();
-                          }
-                        },
-                        style: desktopActionStyle(
-                          DesktopActionKind.icon,
-                          inline: true,
-                          tokens: tokens,
-                        ).copyWith(
-                          padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-                          minimumSize: const WidgetStatePropertyAll(
-                            Size(AppControlHeight.sm, AppControlHeight.sm),
-                          ),
-                        ),
-                        icon: Icon(
-                          Icons.widgets_outlined,
+                      width: FluentControlHeight.sm,
+                      height: FluentControlHeight.sm,
+                      child: Center(
+                        child: Icon(
+                          FluentAppIcons.widgets,
                           size: 14,
                           color: _loop
                               ? tokens.statusError
@@ -1214,78 +1058,56 @@ class SessionSendBarState extends State<SessionSendBar> {
                   const Spacer(),
                   if (!widget.compact) ...[
                     if (_isFileTransferMode)
-                      Tooltip(
+                      FluentTooltip(
                         message: transferActionTooltip,
-                        child: SizedBox(
-                          height: AppControlHeight.sm,
-                          child: taskActive
-                              ? FilledButton.icon(
-                                  key: ValueKey(
-                                    'session-transfer-stop-${session.id}',
-                                  ),
-                                  onPressed: () => unawaited(
-                                    session.runtime.protocolTasks.cancel(
-                                      session.id,
-                                    ),
-                                  ),
-                                  style: desktopActionStyle(
-                                    DesktopActionKind.danger,
-                                    inline: true,
-                                    tokens: tokens,
-                                  ),
-                                  icon: const Icon(
-                                    Icons.stop_rounded,
-                                    size: 13,
-                                  ),
-                                  label: const Text('停止传输'),
-                                )
-                              : FilledButton.icon(
-                                  key: ValueKey(
-                                    'session-transfer-action-${session.id}',
-                                  ),
-                                  onPressed: canStartTransfer
-                                      ? () => unawaited(_startFileTransfer())
-                                      : null,
-                                  style: desktopActionStyle(
-                                    DesktopActionKind.primary,
-                                    inline: true,
-                                    tokens: tokens,
-                                  ),
-                                  icon: Icon(transferActionIcon, size: 13),
-                                  label: Text(transferActionLabel),
+                        child: taskActive
+                            ? FluentButton(
+                                key: ValueKey(
+                                  'session-transfer-stop-${session.id}',
                                 ),
-                        ),
+                                label: '停止传输',
+                                icon: FluentAppIcons.stop,
+                                variant: FluentButtonVariant.danger,
+                                size: FluentButtonSize.sm,
+                                onPressed: () => unawaited(
+                                  session.runtime.protocolTasks.cancel(
+                                    session.id,
+                                  ),
+                                ),
+                              )
+                            : FluentButton(
+                                key: ValueKey(
+                                  'session-transfer-action-${session.id}',
+                                ),
+                                label: transferActionLabel,
+                                icon: transferActionIcon,
+                                variant: FluentButtonVariant.accent,
+                                size: FluentButtonSize.sm,
+                                onPressed: canStartTransfer
+                                    ? () => unawaited(_startFileTransfer())
+                                    : null,
+                              ),
                       )
                     else
-                      Tooltip(
+                      FluentTooltip(
                         message: _canSend ? '发送' : '请先连接接口',
-                        child: SizedBox(
-                          height: AppControlHeight.sm,
-                          child: FilledButton.icon(
-                            key: ValueKey('session-send-${session.id}'),
-                            onPressed: _canSend && !_sending ? sendNow : null,
-                            style: desktopActionStyle(
-                              DesktopActionKind.primary,
-                              inline: true,
-                              tokens: tokens,
-                            ),
-                            icon: const Icon(Icons.send_rounded, size: 13),
-                            label: const Text('发送'),
-                          ),
+                        child: FluentButton(
+                          key: ValueKey('session-send-${session.id}'),
+                          label: '发送',
+                          icon: FluentAppIcons.send,
+                          variant: FluentButtonVariant.accent,
+                          size: FluentButtonSize.sm,
+                          onPressed: _canSend && !_sending ? sendNow : null,
                         ),
                       ),
                   ],
                   const SizedBox(width: 4),
-                  IconButton(
+                  FluentButton.icon(
                     key: ValueKey('session-send-collapse-${session.id}'),
                     tooltip: '折叠发送区',
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints.tightFor(
-                      width: 22,
-                      height: 22,
-                    ),
+                    size: FluentButtonSize.sm,
                     onPressed: widget.onToggleCollapse,
-                    icon: const Icon(Icons.keyboard_arrow_down, size: 15),
+                    icon: FluentAppIcons.chevronDown,
                   ),
                 ],
               ),
@@ -1356,28 +1178,27 @@ class _ProtocolFrameBuilderDialogState
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.fluentTokens;
     final preview = _tryEncode();
-    return AlertDialog(
+    return FluentDialog(
+      maxWidth: 490,
       title: const Text('按解析协议构帧'),
-      content: SizedBox(
-        width: 460,
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 420),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              AppDropdownFormField<String>(
+              FluentComboBox<String>(
+                label: '解析协议',
                 value: _form.protocolId,
-                decoration: const InputDecoration(
-                  labelText: '解析协议',
-                  isDense: true,
-                ),
+                expand: true,
                 items: [
                   for (final p in widget.protocols)
-                    DropdownMenuItem(value: p.id, child: Text(p.name)),
+                    FluentComboItem<String>(value: p.id, label: p.name),
                 ],
                 onChanged: (id) {
-                  if (id == null) return;
                   setState(() {
                     _protocolId = id;
                     _form = widget.library.describeFrameForm(id);
@@ -1387,18 +1208,15 @@ class _ProtocolFrameBuilderDialogState
               ),
               if (_form.messageTypes.length > 1) ...[
                 const SizedBox(height: 10),
-                AppDropdownFormField<String>(
+                FluentComboBox<String>(
+                  label: '消息类型',
                   value: _form.messageTypeId,
-                  decoration: const InputDecoration(
-                    labelText: '消息类型',
-                    isDense: true,
-                  ),
+                  expand: true,
                   items: [
                     for (final m in _form.messageTypes)
-                      DropdownMenuItem(value: m.id, child: Text(m.name)),
+                      FluentComboItem<String>(value: m.id, label: m.name),
                   ],
                   onChanged: (id) {
-                    if (id == null) return;
                     setState(() {
                       _form = widget.library.describeFrameForm(
                         _protocolId,
@@ -1410,37 +1228,33 @@ class _ProtocolFrameBuilderDialogState
                 ),
               ],
               const SizedBox(height: 12),
-              for (final field in _form.fields) ...[
+              for (final field in _form.fields)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
-                  child: TextField(
+                  child: FluentTextBox(
                     controller: _fieldControllers[field.name],
+                    label: field.label,
+                    placeholder: field.hintText,
                     onChanged: (_) => setState(() {}),
-                    decoration: InputDecoration(
-                      labelText: field.label,
-                      hintText: field.hintText,
-                      isDense: true,
-                    ),
                   ),
                 ),
-              ],
               const SizedBox(height: 8),
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(6),
+                  color: tokens.bgControl,
+                  borderRadius: FluentRadius.mdBorder,
+                  border: Border.all(color: tokens.borderSubtle),
                 ),
                 child: Text(
                   preview.error != null
                       ? '构帧错误：${preview.error}'
                       : '预览 (${preview.bytes!.length}B)：${preview.hexPreview}',
-                  style: TextStyle(
-                    fontFamily: 'MapleMonoCN',
-                    fontSize: TraeWorkFontSizes.bodyMd,
+                  style: fluentMono(
+                    size: FluentFontSizes.bodyMd,
                     color: preview.error != null
-                        ? Theme.of(context).colorScheme.error
-                        : null,
+                        ? tokens.statusError
+                        : tokens.textPrimary,
                   ),
                 ),
               ),
@@ -1449,27 +1263,28 @@ class _ProtocolFrameBuilderDialogState
         ),
       ),
       actions: [
-        TextButton(
+        FluentButton(
+          label: '取消',
           onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
         ),
-        TextButton(
+        FluentButton(
+          label: '填入发送框',
           onPressed: preview.bytes == null
               ? null
               : () => Navigator.pop(context, (
                   bytes: preview.bytes!,
                   sendNow: false,
                 )),
-          child: const Text('填入发送框'),
         ),
-        FilledButton(
+        FluentButton(
+          label: '直接发送',
+          variant: FluentButtonVariant.accent,
           onPressed: preview.bytes == null
               ? null
               : () => Navigator.pop(context, (
                   bytes: preview.bytes!,
                   sendNow: true,
                 )),
-          child: const Text('直接发送'),
         ),
       ],
     );

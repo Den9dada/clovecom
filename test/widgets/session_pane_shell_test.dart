@@ -6,10 +6,11 @@ import 'package:clovecom/features/communication/presentation/session/session_con
 import 'package:clovecom/features/communication/presentation/session/session_pane_shell.dart';
 import 'package:clovecom/features/communication/presentation/session/session_search_bar.dart';
 import 'package:clovecom/features/communication/presentation/session/session_toolbar.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 
 import '../support/communication_transports.dart' show add, RecordingTransport;
 
@@ -39,7 +40,7 @@ void main() {
     );
 
     Future<void> showToolbar({required bool active}) => tester.pumpWidget(
-      MaterialApp(
+      FluentApp(
         home: TickerMode(enabled: active, child: toolbar),
       ),
     );
@@ -94,9 +95,8 @@ void main() {
     addTearDown(focusNode.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SessionPaneShell(
+      FluentApp(
+        home: SessionPaneShell(
             session: session,
             connection: runtime.connection('s1'),
             saveDisplay: () => saveCount++,
@@ -121,8 +121,7 @@ void main() {
             },
           ),
         ),
-      ),
-    );
+      );
     await tester.pump();
 
     // 精简工具栏仅含连接按钮、模式切换、统计文本，不含暂停/回到最新/告警文本
@@ -211,34 +210,34 @@ void main() {
       await runtime.dispose();
     });
 
-    final menuController = MenuController();
     var zoomDelta = 0.0;
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: MenuAnchor(
-            controller: menuController,
-            menuChildren: buildSessionContextMenu(
-              session: session,
-              clipboardAndSearchItems: [sessionMenuCommand('复制', () {})],
-              modeSpecificItems: [sessionMenuCommand('模式项', () {})],
-              includeDirectionMarks: true,
-              onMutateGutter: (fn) => fn(),
-              onZoomDelta: (d) => zoomDelta = d,
-              terminalExportItems: [
-                sessionMenuCommand('导出终端纯文本 (.txt)', () {}),
-              ],
-              onExportRawHistory: (_) {},
-              clearItems: [sessionMenuCommand('清空会话历史', () {})],
-              onRecoverHistory: () {},
-              layoutMenu: [sessionMenuCommand('合并会话组', () {})],
-            ),
-            child: const SizedBox(width: 200, height: 200),
+      FluentApp(
+        home: FluentMenuButton<void>(
+          entries: buildSessionContextMenu(
+            session: session,
+            clipboardAndSearchItems: [sessionMenuCommand('复制', () {})],
+            modeSpecificItems: [sessionMenuCommand('模式项', () {})],
+            includeDirectionMarks: true,
+            onMutateGutter: (fn) => fn(),
+            onZoomDelta: (d) => zoomDelta = d,
+            terminalExportItems: [
+              sessionMenuCommand('导出终端纯文本 (.txt)', () {}),
+            ],
+            onExportRawHistory: (_) {},
+            clearItems: [sessionMenuCommand('清空会话历史', () {})],
+            onRecoverHistory: () {},
+            layoutMenu: [sessionMenuCommand('合并会话组', () {})],
+          ),
+          child: const ColoredBox(
+            key: ValueKey('menu-trigger'),
+            color: Color(0x00000000),
+            child: SizedBox(width: 200, height: 200),
           ),
         ),
       ),
     );
-    menuController.open();
+    await tester.tap(find.byKey(const ValueKey('menu-trigger')));
     await tester.pumpAndSettle();
 
     expect(find.text('复制'), findsOneWidget);
@@ -271,30 +270,36 @@ void main() {
     var closed = 0;
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SessionSearchBar(
-            controller: controller,
-            focusNode: focusNode,
-            hintText: '查找...',
-            counterText: '1/3',
-            onChanged: (v) => changed = v,
-            onSubmitted: (_) => next++,
-            onPrevious: () => prev++,
-            onNext: () => next++,
-            onClose: () => closed++,
-          ),
+      FluentApp(
+        home: SessionSearchBar(
+          controller: controller,
+          focusNode: focusNode,
+          hintText: '查找...',
+          counterText: '1/3',
+          onChanged: (v) => changed = v,
+          onSubmitted: (_) => next++,
+          onPrevious: () => prev++,
+          onNext: () => next++,
+          onClose: () => closed++,
         ),
       ),
     );
 
-    await tester.enterText(find.byType(TextField), 'AT+OK');
+    await tester.enterText(find.byType(FluentTextBox), 'AT+OK');
     expect(changed, 'AT+OK');
     expect(find.text('1/3'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('上一处'));
-    await tester.tap(find.byTooltip('下一处'));
-    await tester.tap(find.byTooltip('关闭查找'));
+    await tester.tap(
+      find.byWidgetPredicate((w) => w is FluentTooltip && w.message == '上一处'),
+    );
+    await tester.tap(
+      find.byWidgetPredicate((w) => w is FluentTooltip && w.message == '下一处'),
+    );
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) => w is FluentTooltip && w.message == '关闭查找',
+      ),
+    );
     expect(prev, 1);
     expect(next, 1);
     expect(closed, 1);

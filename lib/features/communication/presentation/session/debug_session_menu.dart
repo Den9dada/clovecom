@@ -1,7 +1,8 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 
+import '../../../../shared/fluent/fluent.dart';
 import '../../application/communication_sessions.dart';
 import '../../application/debug_session_controller.dart';
 import 'session_context_menu.dart';
@@ -9,7 +10,7 @@ import 'session_shortcuts.dart';
 
 enum DebugDisplayToggle { wrap, hideReceive, follow }
 
-List<Widget> buildDebugSessionMenu({
+List<FluentMenuEntry<void>> buildDebugSessionMenu({
   required OpenCommunicationSession session,
   required DebugSessionController debug,
   required VoidCallback? copy,
@@ -25,7 +26,7 @@ List<Widget> buildDebugSessionMenu({
   required Future<void> Function() chooseFrameGap,
   required Future<void> Function() clearHistory,
   required bool Function() isMounted,
-  required List<Widget> layoutMenu,
+  required List<FluentMenuEntry<void>> layoutMenu,
   ValueChanged<SessionViewMode>? onModeChanged,
 }) {
   final display = session.display;
@@ -89,18 +90,16 @@ List<Widget> buildDebugSessionMenu({
               }
             },
           ),
-        const Divider(height: 6),
-        MenuItemButton(
+        const FluentMenuDivider(),
+        FluentMenuItem<void>(
           key: const ValueKey('session-framing-select-protocol'),
-          requestFocusOnHover: false,
-          onPressed: () => unawaited(chooseProtocol()),
-          child: const Text('选择解析协议...'),
+          label: '选择解析协议...',
+          onTap: () => unawaited(chooseProtocol()),
         ),
-        MenuItemButton(
+        FluentMenuItem<void>(
           key: const ValueKey('session-framing-custom-timeout'),
-          requestFocusOnHover: false,
-          onPressed: () => unawaited(chooseFrameGap()),
-          child: const Text('自定义超时时间...'),
+          label: '自定义超时时间...',
+          onTap: () => unawaited(chooseFrameGap()),
         ),
       ]),
       sessionSubmenu('视图选项', [

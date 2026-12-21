@@ -1,22 +1,26 @@
 import 'dart:io';
 
-import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
+import 'package:clovecom/features/communication/presentation/serial_port_view.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
+import 'package:clovecom/shared/platform/core_listenable_bridge.dart';
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
-import 'package:clovecom_core/features/communication/domain/interface_params.dart';
 import 'package:clovecom_core/features/communication/application/network/interface_scan.dart';
 import 'package:clovecom_core/features/communication/application/network/nic_scanner.dart';
-import 'package:clovecom/features/communication/presentation/serial_port_view.dart';
-import 'package:clovecom/shared/platform/core_listenable_bridge.dart';
-import 'package:clovecom/shared/design_system/theme/app_design_tokens.dart';
+import 'package:clovecom_core/features/communication/domain/interface_params.dart';
+import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:provider/provider.dart';
 
 import 'src/application/communication_runtime_test.dart' show FakeTransport;
 import 'support/communication_transports.dart' show add;
 
 Finder _key(String value) => find.byKey(ValueKey(value));
+
+Finder _tooltip(String message) => find.byWidgetPredicate(
+  (w) => w is FluentTooltip && w.message == message,
+  description: 'FluentTooltip "$message"',
+);
 
 Future<void> _mount(WidgetTester tester, CommunicationRuntime runtime) async {
   tester.view.physicalSize = const Size(1200, 800);
@@ -27,7 +31,7 @@ Future<void> _mount(WidgetTester tester, CommunicationRuntime runtime) async {
   await tester.pumpWidget(
     CoreChangeNotifierProvider<CommunicationRuntime>.value(
       value: runtime,
-      child: const MaterialApp(home: Scaffold(body: SerialPortView())),
+      child: const FluentApp(home: SerialPortView()),
     ),
   );
   await tester.pumpAndSettle();
@@ -71,28 +75,29 @@ void main() {
       find.descendant(of: list, matching: find.textContaining('COM7')),
       findsNothing,
     );
-    expect(find.byTooltip('打开连接会话'), findsNothing);
+    expect(_tooltip('打开连接会话'), findsNothing);
     await tester.drag(_key('session-list-resize'), const Offset(-65, 0));
     await tester.pumpAndSettle();
     final resizedWidth = tester.getSize(list).width;
     expect(resizedWidth, greaterThan(initialWidth));
-    await tester.tap(find.byTooltip('折叠会话列表'));
+    await tester.tap(_tooltip('折叠会话列表'));
     await tester.pumpAndSettle();
     expect(list, findsNothing);
-    await tester.tap(find.byTooltip('展开会话列表'));
+    await tester.tap(_tooltip('展开会话列表'));
     await tester.pumpAndSettle();
     expect(tester.getSize(list).width, resizedWidth);
 
     await _rightClick(tester, tester.getCenter(_key('session-list-body')));
-    expect(find.bySubtype<PopupMenuItem>(), findsOneWidget);
+    expect(find.text('新建会话'), findsOneWidget);
+    expect(find.text('打开会话'), findsNothing);
     await _choose(tester, '新建会话');
     final dialog = _key('session-configuration-dialog');
     expect(tester.getSize(dialog), const Size(620, 600));
     expect(
       ModalRoute.of(tester.element(dialog))!.barrierColor,
-      Colors.transparent,
+      const Color(0x00000000),
     );
-    expect(find.byType(TabBarView), findsOneWidget);
+    expect(_key('connection-mode-tabs'), findsOneWidget);
     await tester.tap(_key('connection-serial-interface'));
     await tester.pumpAndSettle();
     await _choose(tester, '串口 · COM7 - 调试接口');
@@ -122,7 +127,6 @@ void main() {
     expect(runtime.connection(original.id).completelyClosed, isTrue);
 
     await _rightClick(tester, tester.getCenter(listItem));
-    expect(find.bySubtype<PopupMenuItem>(), findsNWidgets(5));
     for (final label in ['打开会话', '复制会话', '删除会话', '新建会话', '会话配置']) {
       expect(find.text(label), findsOneWidget);
     }
@@ -130,7 +134,7 @@ void main() {
     expect(tab, findsOneWidget);
     expect(runtime.connection(original.id).connected, isTrue);
     final link = _key('session-link-${original.id}');
-    expect(tester.widget<IconButton>(link).onPressed, isNotNull);
+    expect(tester.widget<FluentInteraction>(link).onTap, isNotNull);
     await tester.runAsync(() async {
       await tester.tap(link);
       await Future<void>.delayed(Duration.zero);
@@ -157,7 +161,8 @@ void main() {
     final icon = _key('session-tab-label-${original.id}');
     final stripe = _key('session-tab-stripe-${original.id}');
     expect(tester.widget<Icon>(icon).color, customColor);
-    final decoration = tester.widget<Ink>(stripe).decoration! as BoxDecoration;
+    final decoration =
+        tester.widget<DecoratedBox>(stripe).decoration as BoxDecoration;
     expect((decoration.border! as Border).top.color, customColor);
     final swatch = _key('session-list-label-${original.id}');
     expect(tester.widget<ColoredBox>(swatch).color, customColor);
@@ -207,10 +212,13 @@ void main() {
     await _choose(tester, '网络');
     expect(find.text('自动重连').hitTestable(), findsOneWidget);
     await _choose(tester, '串口');
-    expect(tester.widget<TextFormField>(baud).controller!.text, '460800');
+    expect(
+      tester.widget<FluentTextBox>(baud).controller!.text,
+      '460800',
+    );
     await _choose(tester, '网络');
     expect(tester.getRect(dialog), serialBounds);
-    expect(_key('connection-baud'), findsNothing);
+    expect(_key('connection-baud').hitTestable(), findsNothing);
     await tester.tap(_key('connection-network-interface'));
     await tester.pumpAndSettle();
     await _choose(tester, '网卡 · 测试网卡 (192.0.2.10)');
@@ -231,7 +239,7 @@ void main() {
     await _choose(tester, '会话配置');
     expect(tester.getRect(dialog), serialBounds);
     expect(_key('connection-network-interface'), findsOneWidget);
-    expect(_key('connection-baud'), findsNothing);
+    expect(_key('connection-baud').hitTestable(), findsNothing);
     await _choose(tester, '取消');
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
@@ -245,7 +253,9 @@ void main() {
     add(runtime, 's2');
     await _mount(tester, runtime);
 
-    final tokens = tester.element(_key('communication-session-list')).tokens;
+    final tokens = tester
+        .element(_key('communication-session-list'))
+        .fluentTokens;
     final selectionColor = Color.alphaBlend(
       tokens.accentSubtle,
       tokens.bgSidebar,
@@ -254,25 +264,25 @@ void main() {
     await tester.tap(_key('session-list-s1'), kind: PointerDeviceKind.mouse);
     await tester.pump();
     expect(
-      tester.widget<Material>(_key('session-list-s1')).color,
+      tester.widget<ColoredBox>(_key('session-list-s1')).color,
       selectionColor,
     );
 
     await tester.tap(_key('session-list-s2'), kind: PointerDeviceKind.mouse);
     await tester.pump();
     expect(
-      tester.widget<Material>(_key('session-list-s2')).color,
+      tester.widget<ColoredBox>(_key('session-list-s2')).color,
       selectionColor,
     );
     expect(
-      tester.widget<Material>(_key('session-list-s1')).color,
+      tester.widget<ColoredBox>(_key('session-list-s1')).color,
       tokens.bgSidebar,
     );
 
     // 等待超过双击超时窗口后，选中状态不会回跳到 s1，也不会误触发打开。
     await tester.pump(const Duration(milliseconds: 350));
     expect(
-      tester.widget<Material>(_key('session-list-s2')).color,
+      tester.widget<ColoredBox>(_key('session-list-s2')).color,
       selectionColor,
     );
     expect(_key('session-tab-s1'), findsNothing);

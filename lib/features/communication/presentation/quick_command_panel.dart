@@ -1,22 +1,21 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
-import '../../../shared/design_system/theme/app_design_tokens.dart';
+import '../../../shared/fluent/fluent.dart';
 import '../../protocol_editor/protocol_editor.dart';
 import '../application/communication_sessions.dart';
 import '../application/quick_command_catalog.dart';
 import '../application/quick_command_runner.dart';
-import 'quick_command_file_actions.dart';
 import 'quick_command_checkbox.dart';
 import 'quick_command_editor.dart';
-import '../../../shared/design_system/desktop_theme.dart';
-import '../../../shared/design_system/widgets/app_dropdown.dart';
-import '../../../shared/design_system/widgets/ds_toast.dart';
+import 'quick_command_file_actions.dart';
 
 /// 右侧边栏「快捷指令」表格面板（支持 T/H/F 类型微标、启用复选框、延迟/重复配置、按序号批量发送与内嵌编辑区）。
 class QuickCommandPanel extends StatefulWidget {
@@ -44,16 +43,12 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
   final TextEditingController _filterController = TextEditingController();
   final FocusNode _filterFocusNode = FocusNode();
   final ScrollController _listScrollController = ScrollController();
-  final MenuController _menuController = MenuController();
-  final MenuController _targetMenuController = MenuController();
-  final GlobalKey _menuAnchorKey = GlobalKey();
   final GlobalKey _bodyKey = GlobalKey();
+  FluentContextMenuHandle? _contextMenuHandle;
   final ValueNotifier<Set<int>> _selectedIndices = ValueNotifier<Set<int>>(
     const <int>{},
   );
   String _filter = '';
-  int? _menuTargetIndex;
-  SessionQuickCommand? _menuTargetCommand;
 
   // 按住 Ctrl + 左键滑动多选状态
   int? _ctrlDragPointer;
@@ -133,7 +128,8 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
           widget.catalog ??
           context.read<QuickCommandCatalog?>() ??
           (_ownedCatalog ??= QuickCommandCatalog());
-      if (widget.runner == null && !identical(oldWidget.sessions, widget.sessions)) {
+      if (widget.runner == null &&
+          !identical(oldWidget.sessions, widget.sessions)) {
         _ownedRunner?.dispose();
         _ownedRunner = QuickCommandRunner(
           catalog: nextCatalog,
@@ -172,6 +168,8 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
 
   @override
   void dispose() {
+    _contextMenuHandle?.close();
+    _contextMenuHandle = null;
     if (_initializedDeps) {
       _catalog.removeListener(_onRunnerChanged);
       _runner.removeListener(_onRunnerChanged);
@@ -188,16 +186,14 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
   bool get _isMultiSelectModifierPressed {
     final keyboard = HardwareKeyboard.instance;
     if (keyboard.isControlPressed) return true;
-    return Theme.of(context).platform == TargetPlatform.macOS &&
+    return defaultTargetPlatform == TargetPlatform.macOS &&
         keyboard.isMetaPressed;
   }
 
   List<int> _validSelectedIndices() {
     final len = _catalog.commands.length;
-    final list = _selectedIndices.value
-        .where((i) => i >= 0 && i < len)
-        .toList()
-      ..sort();
+    final list =
+        _selectedIndices.value.where((i) => i >= 0 && i < len).toList()..sort();
     return list;
   }
 
@@ -208,9 +204,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
       if (i < 0 || i >= all.length) continue;
       final cmd = all[i];
       copies.add(
-        cmd.copyWith(
-          name: cmd.name.trim().isEmpty ? '' : '${cmd.name} 副本',
-        ),
+        cmd.copyWith(name: cmd.name.trim().isEmpty ? '' : '${cmd.name} 副本'),
       );
     }
     if (copies.isEmpty) return;
@@ -391,7 +385,9 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
 
   InteractionProtocol? _resolveProtocol(SessionQuickCommand cmd) =>
       _runner.resolveProtocol(cmd) ??
-      (cmd.protocolId == null ? null : _library?.savedInteraction(cmd.protocolId!));
+      (cmd.protocolId == null
+          ? null
+          : _library?.savedInteraction(cmd.protocolId!));
 
   Future<bool> _sendCommand(SessionQuickCommand cmd) =>
       _runner.sendCommand(cmd);
@@ -401,27 +397,27 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
   void _toggleAllEnabled(bool enable) {
     final all = _catalog.commands;
     if (all.isEmpty) return;
-    _catalog.replaceAll([
-      for (final cmd in all) cmd.copyWith(enabled: enable),
-    ]);
+    _catalog.replaceAll([for (final cmd in all) cmd.copyWith(enabled: enable)]);
   }
 
   Future<void> _confirmClear() async {
     if (_catalog.commands.isEmpty) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showFluentDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => FluentDialog(
         title: const Text('清空快捷指令'),
         content: Text('确定清空全部 ${_catalog.commands.length} 条快捷指令吗？'),
         actions: [
-          TextButton(
+          FluentButton(
+            label: '取消',
+            variant: FluentButtonVariant.subtle,
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
           ),
-          FilledButton(
+          FluentButton(
             key: const ValueKey('quick-command-clear-confirm'),
+            label: '清空',
+            variant: FluentButtonVariant.accent,
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('清空'),
           ),
         ],
       ),
@@ -437,9 +433,13 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
   Future<void> _saveNow() async {
     try {
       await _catalog.saveNow();
-      if (mounted) showDsToast('快捷指令配置已保存', kind: DsToastKind.success);
+      if (mounted) {
+        showFluentToast('快捷指令配置已保存', kind: FluentToastKind.success);
+      }
     } catch (error) {
-      if (mounted) showDsToast('保存快捷指令失败：$error', kind: DsToastKind.error);
+      if (mounted) {
+        showFluentToast('保存快捷指令失败：$error', kind: FluentToastKind.error);
+      }
     }
   }
 
@@ -470,20 +470,23 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
     int? index,
     SessionQuickCommand? cmd,
   }) {
-    setState(() {
-      _menuTargetIndex = index;
-      _menuTargetCommand = cmd;
-    });
-    final box = _menuAnchorKey.currentContext?.findRenderObject() as RenderBox?;
-    final local = box != null
-        ? box.globalToLocal(globalPosition)
-        : globalPosition;
-    _menuController.open(position: local);
+    _contextMenuHandle?.close();
+    final handle = openFluentContextMenu<void>(
+      context: context,
+      globalPosition: globalPosition,
+      entriesBuilder: () => _buildMenuEntries(targetIdx: index, targetCmd: cmd),
+      onClosed: () {
+        _contextMenuHandle = null;
+      },
+    );
+    _contextMenuHandle = handle;
   }
 
-  List<Widget> _buildMenuChildren() {
-    final targetIdx = _menuTargetIndex;
-    final targetCmd = _menuTargetCommand;
+  List<FluentMenuEntry<void>> _buildMenuEntries({
+    int? targetIdx,
+    SessionQuickCommand? targetCmd,
+  }) {
+    final tokens = context.fluentTokens;
     final hasItems = _catalog.commands.isNotEmpty;
     final selected = _validSelectedIndices();
     final batchTargets =
@@ -495,136 +498,159 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
     return [
       if (targetCmd != null && targetIdx != null) ...[
         if (!isMulti) ...[
-          MenuItemButton(
+          FluentMenuItem<void>(
             key: const ValueKey('quick-cmd-menu-send'),
-            requestFocusOnHover: false,
-            onPressed: () => unawaited(_sendCommand(targetCmd)),
-            child: const Text('发送'),
+            label: '发送',
+            onTap: () => unawaited(_sendCommand(targetCmd)),
           ),
-          MenuItemButton(
+          FluentMenuItem<void>(
             key: const ValueKey('quick-cmd-menu-edit'),
-            requestFocusOnHover: false,
-            onPressed: () => openEditor(index: targetIdx, initial: targetCmd),
-            child: const Text('编辑'),
+            label: '编辑',
+            onTap: () => openEditor(index: targetIdx, initial: targetCmd),
           ),
         ],
-        MenuItemButton(
+        FluentMenuItem<void>(
           key: const ValueKey('quick-cmd-menu-duplicate'),
-          requestFocusOnHover: false,
-          onPressed: () => _duplicateCommands(batchTargets),
-          child: Text(isMulti ? '复制 (${batchTargets.length}项)' : '复制'),
+          label: isMulti ? '复制 (${batchTargets.length}项)' : '复制',
+          onTap: () => _duplicateCommands(batchTargets),
         ),
-        MenuItemButton(
+        FluentMenuItem<void>(
           key: const ValueKey('quick-cmd-menu-delete'),
-          requestFocusOnHover: false,
-          onPressed: () => _deleteCommands(batchTargets),
-          child: Text(isMulti ? '删除 (${batchTargets.length}项)' : '删除'),
+          label: isMulti ? '删除 (${batchTargets.length}项)' : '删除',
+          danger: true,
+          onTap: () => _deleteCommands(batchTargets),
         ),
-        const Divider(height: 1),
+        const FluentMenuDivider<void>(),
       ],
-      SubmenuButton(
+      FluentMenuSubmenu<void>(
         key: const ValueKey('quick-cmd-menu-new'),
-        menuChildren: [
-          ExcludeSemantics(
-            child: MenuItemButton(
-              key: const ValueKey('quick-cmd-menu-new-text'),
-              requestFocusOnHover: false,
-              onPressed: () => openEditor(initialKind: QuickCommandKind.text),
-              child: const Text('字符串值...'),
-            ),
+        label: '新建(N)',
+        minWidth: 160,
+        children: [
+          FluentMenuItem<void>(
+            key: const ValueKey('quick-cmd-menu-new-text'),
+            label: '字符串值...',
+            onTap: () => openEditor(initialKind: QuickCommandKind.text),
           ),
-          ExcludeSemantics(
-            child: MenuItemButton(
-              key: const ValueKey('quick-cmd-menu-new-hex'),
-              requestFocusOnHover: false,
-              onPressed: () => openEditor(initialKind: QuickCommandKind.hex),
-              child: const Text('十六进制值...'),
-            ),
+          FluentMenuItem<void>(
+            key: const ValueKey('quick-cmd-menu-new-hex'),
+            label: '十六进制值...',
+            onTap: () => openEditor(initialKind: QuickCommandKind.hex),
           ),
-          ExcludeSemantics(
-            child: MenuItemButton(
-              key: const ValueKey('quick-cmd-menu-new-file'),
-              requestFocusOnHover: false,
-              onPressed: () => openEditor(initialKind: QuickCommandKind.file),
-              child: const Text('文件数据源...'),
-            ),
+          FluentMenuItem<void>(
+            key: const ValueKey('quick-cmd-menu-new-file'),
+            label: '文件数据源...',
+            onTap: () => openEditor(initialKind: QuickCommandKind.file),
           ),
         ],
-        child: const Text('新建(N)'),
       ),
-      MenuItemButton(
+      FluentMenuItem<void>(
         key: const ValueKey('quick-cmd-menu-find'),
-        requestFocusOnHover: false,
-        trailingIcon: Text(
+        label: '查找(F)...',
+        trailing: Text(
           'Ctrl+F',
-          style: Theme.of(context).textTheme.bodySmall
-              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+          style: fluentText(
+            size: FluentFontSizes.bodySm,
+            color: tokens.textSecondary,
+          ),
         ),
-        onPressed: _focusFilter,
-        child: const Text('查找(F)...'),
+        onTap: _focusFilter,
       ),
-      MenuItemButton(
+      FluentMenuItem<void>(
         key: const ValueKey('quick-cmd-menu-clear'),
-        requestFocusOnHover: false,
-        onPressed: hasItems ? () => unawaited(_confirmClear()) : null,
-        child: const Text('清空(E)'),
+        label: '清空(E)',
+        enabled: hasItems,
+        onTap: hasItems ? () => unawaited(_confirmClear()) : null,
       ),
-      const Divider(height: 1),
-      SubmenuButton(
+      const FluentMenuDivider<void>(),
+      FluentMenuSubmenu<void>(
         key: const ValueKey('quick-cmd-menu-sort'),
-        menuChildren: [
-          ExcludeSemantics(
-            child: MenuItemButton(
-              key: const ValueKey('quick-cmd-menu-sort-asc'),
-              requestFocusOnHover: false,
-              onPressed: hasItems
-                  ? () => _sortCommands(QuickCommandSortMode.nameAsc)
-                  : null,
-              child: const Text('按名称升序'),
-            ),
+        label: '排序(T)',
+        minWidth: 148,
+        children: [
+          FluentMenuItem<void>(
+            key: const ValueKey('quick-cmd-menu-sort-asc'),
+            label: '按名称升序',
+            enabled: hasItems,
+            onTap: hasItems
+                ? () => _sortCommands(QuickCommandSortMode.nameAsc)
+                : null,
           ),
-          ExcludeSemantics(
-            child: MenuItemButton(
-              key: const ValueKey('quick-cmd-menu-sort-desc'),
-              requestFocusOnHover: false,
-              onPressed: hasItems
-                  ? () => _sortCommands(QuickCommandSortMode.nameDesc)
-                  : null,
-              child: const Text('按名称降序'),
-            ),
+          FluentMenuItem<void>(
+            key: const ValueKey('quick-cmd-menu-sort-desc'),
+            label: '按名称降序',
+            enabled: hasItems,
+            onTap: hasItems
+                ? () => _sortCommands(QuickCommandSortMode.nameDesc)
+                : null,
           ),
-          ExcludeSemantics(
-            child: MenuItemButton(
-              key: const ValueKey('quick-cmd-menu-sort-kind'),
-              requestFocusOnHover: false,
-              onPressed: hasItems
-                  ? () => _sortCommands(QuickCommandSortMode.kind)
-                  : null,
-              child: const Text('按类型排序'),
-            ),
+          FluentMenuItem<void>(
+            key: const ValueKey('quick-cmd-menu-sort-kind'),
+            label: '按类型排序',
+            enabled: hasItems,
+            onTap: hasItems
+                ? () => _sortCommands(QuickCommandSortMode.kind)
+                : null,
           ),
         ],
-        child: const Text('排序(T)'),
       ),
-      const Divider(height: 1),
-      MenuItemButton(
+      const FluentMenuDivider<void>(),
+      FluentMenuItem<void>(
         key: const ValueKey('quick-cmd-menu-save'),
-        requestFocusOnHover: false,
-        onPressed: () => unawaited(_saveNow()),
-        child: const Text('保存(S)'),
+        label: '保存(S)',
+        onTap: () => unawaited(_saveNow()),
       ),
-      MenuItemButton(
+      FluentMenuItem<void>(
         key: const ValueKey('quick-cmd-menu-import'),
-        requestFocusOnHover: false,
-        onPressed: () => unawaited(_importCommands()),
-        child: const Text('导入(I)...'),
+        label: '导入(I)...',
+        onTap: () => unawaited(_importCommands()),
       ),
-      MenuItemButton(
+      FluentMenuItem<void>(
         key: const ValueKey('quick-cmd-menu-export'),
-        requestFocusOnHover: false,
-        onPressed: () => unawaited(_exportCommands()),
-        child: const Text('导出(E)...'),
+        label: '导出(E)...',
+        onTap: () => unawaited(_exportCommands()),
       ),
+    ];
+  }
+
+  List<FluentMenuEntry<void>> _buildTargetEntries() {
+    final availableTargets = _runner.availableTargets;
+    final selectedTargets = _runner.selectedTargets;
+    if (availableTargets.isEmpty) {
+      return const [
+        FluentMenuItem<void>(
+          label: '暂无可用接口（请先连接会话）',
+          enabled: false,
+        ),
+      ];
+    }
+    return [
+      if (availableTargets.length > 1) ...[
+        FluentMenuItem<void>(
+          label: '全部可用接口 (${availableTargets.length})',
+          closeOnActivate: false,
+          leading: QuickCommandCheckbox(
+            checked: selectedTargets.length == availableTargets.length,
+            indeterminate:
+                selectedTargets.isNotEmpty &&
+                selectedTargets.length < availableTargets.length,
+            onChanged: null,
+          ),
+          onTap: _runner.toggleAllAvailableTargets,
+        ),
+        const FluentMenuDivider<void>(),
+      ],
+      for (final conn in availableTargets)
+        FluentMenuItem<void>(
+          key: ValueKey('quick-command-target-${conn.id}'),
+          label: conn.name,
+          closeOnActivate: false,
+          leading: QuickCommandCheckbox(
+            checked: _runner.selectedTargetIds.contains(conn.id),
+            onChanged: null,
+          ),
+          onTap: () => _runner.toggleTarget(conn.id),
+        ),
     ];
   }
 
@@ -654,7 +680,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
     return '$title (${tags.join(' ')} | $batchInfo)\n${cmd.payload}';
   }
 
-  double _measureHeaderMinWidth(String label, TextStyle? style) {
+  double _measureHeaderMinWidth(String label, TextStyle style) {
     final painter = TextPainter(
       text: TextSpan(text: label, style: style),
       maxLines: 1,
@@ -663,13 +689,13 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
     return painter.width.ceilToDouble() + _headerHorizontalPadding;
   }
 
+  Widget _vDivider(Color color) => Container(width: 1, color: color);
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final borderColor = colors.outlineVariant.withValues(alpha: 0.5);
+    final tokens = context.fluentTokens;
+    final borderColor = tokens.borderSubtle.withValues(alpha: 0.7);
     final all = _catalog.commands;
-    final availableTargets = _runner.availableTargets;
     final selectedTargets = _runner.selectedTargets;
     final hasSelectedTarget = selectedTargets.isNotEmpty;
     final enabledCount = all.where((c) => c.enabled).length;
@@ -696,418 +722,373 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
       },
       child: Focus(
         canRequestFocus: false,
-        child: Stack(
-          key: _menuAnchorKey,
-          fit: StackFit.expand,
-          children: [
-            Material(
-              key: const ValueKey('quick-command-panel'),
-              color: colors.surfaceContainerLow,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final totalW = constraints.maxWidth;
-                final headerStyle = theme.textTheme.labelSmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                );
-                // 以表头（第一行）各列可完整容纳内容的最小宽度作为最小列宽
-                final minTypeW = _measureHeaderMinWidth('类型', headerStyle);
-                final minDelayW = _measureHeaderMinWidth('延迟', headerStyle);
-                final minRepeatW = _measureHeaderMinWidth('重复', headerStyle);
-                final minDataW = _measureHeaderMinWidth('数据', headerStyle);
-                final minSendW = _measureHeaderMinWidth('发送', headerStyle);
+        child: ColoredBox(
+          key: const ValueKey('quick-command-panel'),
+          color: tokens.bgSidebar,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final totalW = constraints.maxWidth;
+              final headerStyle = fluentText(
+                size: FluentFontSizes.bodySm,
+                color: tokens.textSecondary,
+              );
+              // 以表头（第一行）各列可完整容纳内容的最小宽度作为最小列宽
+              final minTypeW = _measureHeaderMinWidth('类型', headerStyle);
+              final minDelayW = _measureHeaderMinWidth('延迟', headerStyle);
+              final minRepeatW = _measureHeaderMinWidth('重复', headerStyle);
+              final minDataW = _measureHeaderMinWidth('数据', headerStyle);
+              final minSendW = _measureHeaderMinWidth('发送', headerStyle);
 
-                final minAllColsWidth =
-                    _checkColWidth +
-                    _scrollbarWidth +
-                    5 +
-                    minTypeW +
-                    minDelayW +
-                    minRepeatW +
-                    minDataW +
-                    minSendW;
-                final showBatchCols = totalW >= minAllColsWidth;
-                final dividerCount = showBatchCols ? 5 : 3;
-                final avail =
-                    totalW - _checkColWidth - _scrollbarWidth - dividerCount;
+              final minAllColsWidth =
+                  _checkColWidth +
+                  _scrollbarWidth +
+                  5 +
+                  minTypeW +
+                  minDelayW +
+                  minRepeatW +
+                  minDataW +
+                  minSendW;
+              final showBatchCols = totalW >= minAllColsWidth;
+              final dividerCount = showBatchCols ? 5 : 3;
+              final avail =
+                  totalW - _checkColWidth - _scrollbarWidth - dividerCount;
 
-                // 计算各列有效宽度（不设生硬上限，确保始终不小于表头最小宽度且不溢出）
-                var typeW = _typeColWidth < minTypeW ? minTypeW : _typeColWidth;
-                var delayW = showBatchCols
-                    ? (_delayColWidth < minDelayW ? minDelayW : _delayColWidth)
-                    : 0.0;
-                var repeatW = showBatchCols
-                    ? (_repeatColWidth < minRepeatW
-                          ? minRepeatW
-                          : _repeatColWidth)
-                    : 0.0;
-                var sendW = _sendColWidth < minSendW ? minSendW : _sendColWidth;
+              // 计算各列有效宽度（不设生硬上限，确保始终不小于表头最小宽度且不溢出）
+              var typeW = _typeColWidth < minTypeW ? minTypeW : _typeColWidth;
+              var delayW = showBatchCols
+                  ? (_delayColWidth < minDelayW ? minDelayW : _delayColWidth)
+                  : 0.0;
+              var repeatW = showBatchCols
+                  ? (_repeatColWidth < minRepeatW
+                        ? minRepeatW
+                        : _repeatColWidth)
+                  : 0.0;
+              var sendW = _sendColWidth < minSendW ? minSendW : _sendColWidth;
 
-                var overflow =
-                    typeW + delayW + repeatW + sendW + minDataW - avail;
-                if (overflow > 0) {
-                  double shrink(double cur, double min) {
-                    final take = (cur - min).clamp(0.0, overflow);
-                    overflow -= take;
-                    return cur - take;
-                  }
-
-                  sendW = shrink(sendW, minSendW);
-                  if (showBatchCols) {
-                    delayW = shrink(delayW, minDelayW);
-                    repeatW = shrink(repeatW, minRepeatW);
-                  }
-                  typeW = shrink(typeW, minTypeW);
-                }
-                final dataW = (avail - typeW - delayW - repeatW - sendW).clamp(
-                  minDataW,
-                  double.infinity,
-                );
-
-                // 各列分隔线 X 坐标（用于表头可拖拽拉伸手柄）
-                final typeDividerX = _checkColWidth + 1 + typeW;
-                final delayDividerX = typeDividerX + 1 + delayW;
-                final repeatDividerX = delayDividerX + 1 + repeatW;
-                final sendDividerX = totalW - _scrollbarWidth - sendW - 1;
-
-                void beginColumnDrag(
-                  DragStartDetails d, {
-                  required int dividerIndex,
-                }) {
-                  // 先将当前有效列宽同步回状态，防止窗口缩放后首次拖拽跳变
-                  _typeColWidth = typeW;
-                  if (showBatchCols) {
-                    _delayColWidth = delayW;
-                    _repeatColWidth = repeatW;
-                  }
-                  _sendColWidth = sendW;
-                  _dragStartGlobalX = d.globalPosition.dx;
-                  _dragDividerIndex = dividerIndex;
-                  _dragWithBatchCols = showBatchCols;
-                  _dragStartWidths = showBatchCols
-                      ? [typeW, delayW, repeatW, dataW, sendW]
-                      : [typeW, dataW, sendW];
-                  _dragMinWidths = showBatchCols
-                      ? [minTypeW, minDelayW, minRepeatW, minDataW, minSendW]
-                      : [minTypeW, minDataW, minSendW];
+              var overflow =
+                  typeW + delayW + repeatW + sendW + minDataW - avail;
+              if (overflow > 0) {
+                double shrink(double cur, double min) {
+                  final take = (cur - min).clamp(0.0, overflow);
+                  overflow -= take;
+                  return cur - take;
                 }
 
-                void updateColumnDrag(DragUpdateDetails d) {
-                  final startX = _dragStartGlobalX;
-                  if (startX == null || _dragStartWidths.isEmpty) return;
-                  final delta = d.globalPosition.dx - startX;
-                  final next = List<double>.of(_dragStartWidths);
-                  final mins = _dragMinWidths;
-                  final idx = _dragDividerIndex;
+                sendW = shrink(sendW, minSendW);
+                if (showBatchCols) {
+                  delayW = shrink(delayW, minDelayW);
+                  repeatW = shrink(repeatW, minRepeatW);
+                }
+                typeW = shrink(typeW, minTypeW);
+              }
+              final dataW = (avail - typeW - delayW - repeatW - sendW).clamp(
+                minDataW,
+                double.infinity,
+              );
 
-                  if (delta > 0) {
-                    // 向右拉：增大左侧列 idx，依次向右侧列（idx+1..末尾）借空间
-                    var maxRight = 0.0;
-                    for (var k = idx + 1; k < next.length; k++) {
-                      maxRight += (next[k] - mins[k]).clamp(
-                        0.0,
-                        double.infinity,
-                      );
-                    }
-                    var need = delta.clamp(0.0, maxRight);
-                    next[idx] += need;
-                    for (var k = idx + 1; k < next.length && need > 0; k++) {
-                      final availShrink = (next[k] - mins[k]).clamp(
-                        0.0,
-                        double.infinity,
-                      );
-                      final take = need < availShrink ? need : availShrink;
-                      next[k] -= take;
-                      need -= take;
-                    }
-                  } else if (delta < 0) {
-                    // 向左拉：增大右侧列 idx+1，依次向左侧列（idx..0）借空间
-                    var maxLeft = 0.0;
-                    for (var k = idx; k >= 0; k--) {
-                      maxLeft += (next[k] - mins[k]).clamp(
-                        0.0,
-                        double.infinity,
-                      );
-                    }
-                    var need = (-delta).clamp(0.0, maxLeft);
-                    next[idx + 1] += need;
-                    for (var k = idx; k >= 0 && need > 0; k--) {
-                      final availShrink = (next[k] - mins[k]).clamp(
-                        0.0,
-                        double.infinity,
-                      );
-                      final take = need < availShrink ? need : availShrink;
-                      next[k] -= take;
-                      need -= take;
-                    }
+              // 各列分隔线 X 坐标（用于表头可拖拽拉伸手柄）
+              final typeDividerX = _checkColWidth + 1 + typeW;
+              final delayDividerX = typeDividerX + 1 + delayW;
+              final repeatDividerX = delayDividerX + 1 + repeatW;
+              final sendDividerX = totalW - _scrollbarWidth - sendW - 1;
+
+              void beginColumnDrag(
+                DragStartDetails d, {
+                required int dividerIndex,
+              }) {
+                // 先将当前有效列宽同步回状态，防止窗口缩放后首次拖拽跳变
+                _typeColWidth = typeW;
+                if (showBatchCols) {
+                  _delayColWidth = delayW;
+                  _repeatColWidth = repeatW;
+                }
+                _sendColWidth = sendW;
+                _dragStartGlobalX = d.globalPosition.dx;
+                _dragDividerIndex = dividerIndex;
+                _dragWithBatchCols = showBatchCols;
+                _dragStartWidths = showBatchCols
+                    ? [typeW, delayW, repeatW, dataW, sendW]
+                    : [typeW, dataW, sendW];
+                _dragMinWidths = showBatchCols
+                    ? [minTypeW, minDelayW, minRepeatW, minDataW, minSendW]
+                    : [minTypeW, minDataW, minSendW];
+              }
+
+              void updateColumnDrag(DragUpdateDetails d) {
+                final startX = _dragStartGlobalX;
+                if (startX == null || _dragStartWidths.isEmpty) return;
+                final delta = d.globalPosition.dx - startX;
+                final next = List<double>.of(_dragStartWidths);
+                final mins = _dragMinWidths;
+                final idx = _dragDividerIndex;
+
+                if (delta > 0) {
+                  // 向右拉：增大左侧列 idx，依次向右侧列（idx+1..末尾）借空间
+                  var maxRight = 0.0;
+                  for (var k = idx + 1; k < next.length; k++) {
+                    maxRight += (next[k] - mins[k]).clamp(
+                      0.0,
+                      double.infinity,
+                    );
                   }
-
-                  setState(() {
-                    if (_dragWithBatchCols) {
-                      _typeColWidth = next[0];
-                      _delayColWidth = next[1];
-                      _repeatColWidth = next[2];
-                      _sendColWidth = next[4];
-                    } else {
-                      _typeColWidth = next[0];
-                      _sendColWidth = next[2];
-                    }
-                  });
+                  var need = delta.clamp(0.0, maxRight);
+                  next[idx] += need;
+                  for (var k = idx + 1; k < next.length && need > 0; k++) {
+                    final availShrink = (next[k] - mins[k]).clamp(
+                      0.0,
+                      double.infinity,
+                    );
+                    final take = need < availShrink ? need : availShrink;
+                    next[k] -= take;
+                    need -= take;
+                  }
+                } else if (delta < 0) {
+                  // 向左拉：增大右侧列 idx+1，依次向左侧列（idx..0）借空间
+                  var maxLeft = 0.0;
+                  for (var k = idx; k >= 0; k--) {
+                    maxLeft += (next[k] - mins[k]).clamp(
+                      0.0,
+                      double.infinity,
+                    );
+                  }
+                  var need = (-delta).clamp(0.0, maxLeft);
+                  next[idx + 1] += need;
+                  for (var k = idx; k >= 0 && need > 0; k--) {
+                    final availShrink = (next[k] - mins[k]).clamp(
+                      0.0,
+                      double.infinity,
+                    );
+                    final take = need < availShrink ? need : availShrink;
+                    next[k] -= take;
+                    need -= take;
+                  }
                 }
 
-                Widget resizeHandle({
-                  required Key key,
-                  required double centerX,
-                  required int dividerIndex,
-                }) => Positioned(
-                  left: centerX - 3.5,
-                  top: 0,
-                  bottom: 0,
-                  width: 7,
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.resizeColumn,
-                    child: GestureDetector(
-                      key: key,
-                      behavior: HitTestBehavior.opaque,
-                      onHorizontalDragStart: (d) =>
-                          beginColumnDrag(d, dividerIndex: dividerIndex),
-                      onHorizontalDragUpdate: updateColumnDrag,
-                      onHorizontalDragEnd: (_) => _dragStartGlobalX = null,
-                      onHorizontalDragCancel: () => _dragStartGlobalX = null,
+                setState(() {
+                  if (_dragWithBatchCols) {
+                    _typeColWidth = next[0];
+                    _delayColWidth = next[1];
+                    _repeatColWidth = next[2];
+                    _sendColWidth = next[4];
+                  } else {
+                    _typeColWidth = next[0];
+                    _sendColWidth = next[2];
+                  }
+                });
+              }
+
+              Widget resizeHandle({
+                required Key key,
+                required double centerX,
+                required int dividerIndex,
+              }) => Positioned(
+                left: centerX - 3.5,
+                top: 0,
+                bottom: 0,
+                width: 7,
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.resizeColumn,
+                  child: GestureDetector(
+                    key: key,
+                    behavior: HitTestBehavior.opaque,
+                    onHorizontalDragStart: (d) =>
+                        beginColumnDrag(d, dividerIndex: dividerIndex),
+                    onHorizontalDragUpdate: updateColumnDrag,
+                    onHorizontalDragEnd: (_) => _dragStartGlobalX = null,
+                    onHorizontalDragCancel: () => _dragStartGlobalX = null,
+                  ),
+                ),
+              );
+
+              final editorHeight = constraints.maxHeight < 280
+                  ? (constraints.maxHeight * 0.72).clamp(176.0, 224.0)
+                  : 224.0;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // 筛选栏
+                  Container(
+                    height: 28,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      border: Border(bottom: BorderSide(color: borderColor)),
+                    ),
+                    child: FluentTextBox(
+                      key: const ValueKey('quick-command-filter'),
+                      controller: _filterController,
+                      focusNode: _filterFocusNode,
+                      expand: true,
+                      height: 24,
+                      fontSize: FluentFontSizes.bodySm,
+                      placeholder: '筛选',
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      suffix: _filter.isNotEmpty
+                          ? MouseRegion(
+                              cursor: SystemMouseCursors.click,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () {
+                                  _filterController.clear();
+                                  setState(() => _filter = '');
+                                },
+                                child: Icon(
+                                  FluentAppIcons.close,
+                                  size: 12,
+                                  color: tokens.textSecondary,
+                                ),
+                              ),
+                            )
+                          : null,
+                      onChanged: (v) => setState(() => _filter = v),
                     ),
                   ),
-                );
 
-                final editorHeight = constraints.maxHeight < 280
-                    ? (constraints.maxHeight * 0.72).clamp(176.0, 224.0)
-                    : 224.0;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // 筛选栏
-                    Container(
-                      height: 28,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      decoration: BoxDecoration(
-                        border: Border(bottom: BorderSide(color: borderColor)),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              key: const ValueKey('quick-command-filter'),
-                              controller: _filterController,
-                              focusNode: _filterFocusNode,
-                              style: theme.textTheme.bodySmall,
-                              decoration: InputDecoration(
-                                hintText: '筛选',
-                                hintStyle: theme.textTheme.bodySmall?.copyWith(
-                                  color: colors.onSurfaceVariant.withValues(
-                                    alpha: 0.65,
-                                  ),
-                                ),
-                                border: InputBorder.none,
-                                isDense: true,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  vertical: 6,
-                                ),
-                              ),
-                              onChanged: (v) => setState(() => _filter = v),
-                            ),
-                          ),
-                          if (_filter.isNotEmpty)
-                            InkWell(
-                              onTap: () {
-                                _filterController.clear();
-                                setState(() => _filter = '');
-                              },
-                              child: Icon(
-                                Icons.close,
-                                size: 13,
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                        ],
-                      ),
+                  // 表头（启用 | 类型 | 延迟 | 重复 | 数据 | 发送，支持各列拖拽拉伸）
+                  Container(
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: tokens.bgControl,
+                      border: Border(bottom: BorderSide(color: borderColor)),
                     ),
-
-                    // 表头（启用 | 类型 | 延迟 | 重复 | 数据 | 发送，支持各列拖拽拉伸）
-                    Container(
-                      height: 24,
-                      decoration: BoxDecoration(
-                        color: colors.surfaceContainer,
-                        border: Border(bottom: BorderSide(color: borderColor)),
-                      ),
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Row(
-                            children: [
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Row(
+                          children: [
+                            SizedBox(
+                              width: _checkColWidth,
+                              child: Center(
+                                child: FluentTooltip(
+                                  message: allEnabled ? '全部取消启用' : '全部启用',
+                                  child: QuickCommandCheckbox(
+                                    key: const ValueKey(
+                                      'quick-command-enable-all',
+                                    ),
+                                    checked: allEnabled,
+                                    indeterminate: someEnabled,
+                                    onChanged: all.isEmpty
+                                        ? null
+                                        : () => _toggleAllEnabled(!allEnabled),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            _vDivider(borderColor),
+                            SizedBox(
+                              width: typeW,
+                              child: Center(
+                                child: Text(
+                                  '类型',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: headerStyle,
+                                ),
+                              ),
+                            ),
+                            if (showBatchCols) ...[
+                              _vDivider(borderColor),
                               SizedBox(
-                                width: _checkColWidth,
-                                child: Center(
-                                  child: Tooltip(
-                                    message: allEnabled ? '全部取消启用' : '全部启用',
-                                    child: QuickCommandCheckbox(
-                                      key: const ValueKey(
-                                        'quick-command-enable-all',
-                                      ),
-                                      checked: allEnabled,
-                                      indeterminate: someEnabled,
-                                      onChanged: all.isEmpty
-                                          ? null
-                                          : () =>
-                                                _toggleAllEnabled(!allEnabled),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              VerticalDivider(
-                                width: 1,
-                                thickness: 1,
-                                color: borderColor,
-                              ),
-                              SizedBox(
-                                width: typeW,
-                                child: Center(
-                                  child: Text(
-                                    '类型',
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              if (showBatchCols) ...[
-                                VerticalDivider(
-                                  width: 1,
-                                  thickness: 1,
-                                  color: borderColor,
-                                ),
-                                SizedBox(
-                                  width: delayW,
-                                  child: Center(
-                                    child: Text(
-                                      '延迟',
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                            color: colors.onSurfaceVariant,
-                                          ),
-                                    ),
-                                  ),
-                                ),
-                                VerticalDivider(
-                                  width: 1,
-                                  thickness: 1,
-                                  color: borderColor,
-                                ),
-                                SizedBox(
-                                  width: repeatW,
-                                  child: Center(
-                                    child: Text(
-                                      '重复',
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                            color: colors.onSurfaceVariant,
-                                          ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                              VerticalDivider(
-                                width: 1,
-                                thickness: 1,
-                                color: borderColor,
-                              ),
-                              Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                  ),
-                                  child: Text(
-                                    '数据',
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              VerticalDivider(
-                                width: 1,
-                                thickness: 1,
-                                color: borderColor,
-                              ),
-                              SizedBox(
-                                width: sendW,
+                                width: delayW,
                                 child: Center(
                                   child: Text(
-                                    '发送',
+                                    '延迟',
                                     overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: colors.onSurfaceVariant,
-                                    ),
+                                    style: headerStyle,
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: _scrollbarWidth),
+                              _vDivider(borderColor),
+                              SizedBox(
+                                width: repeatW,
+                                child: Center(
+                                  child: Text(
+                                    '重复',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: headerStyle,
+                                  ),
+                                ),
+                              ),
                             ],
-                          ),
-                          // 列宽拉伸手柄（相邻列联动，空间不足时依次向同侧更远列借空间）
-                          resizeHandle(
-                            key: const ValueKey('quick-cmd-col-resize-type'),
-                            centerX: typeDividerX,
-                            dividerIndex: 0,
-                          ),
-                          if (showBatchCols) ...[
-                            resizeHandle(
-                              key: const ValueKey('quick-cmd-col-resize-delay'),
-                              centerX: delayDividerX,
-                              dividerIndex: 1,
-                            ),
-                            resizeHandle(
-                              key: const ValueKey(
-                                'quick-cmd-col-resize-repeat',
+                            _vDivider(borderColor),
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                ),
+                                child: Text(
+                                  '数据',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: headerStyle,
+                                ),
                               ),
-                              centerX: repeatDividerX,
-                              dividerIndex: 2,
                             ),
+                            _vDivider(borderColor),
+                            SizedBox(
+                              width: sendW,
+                              child: Center(
+                                child: Text(
+                                  '发送',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: headerStyle,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: _scrollbarWidth),
                           ],
+                        ),
+                        // 列宽拉伸手柄（相邻列联动，空间不足时依次向同侧更远列借空间）
+                        resizeHandle(
+                          key: const ValueKey('quick-cmd-col-resize-type'),
+                          centerX: typeDividerX,
+                          dividerIndex: 0,
+                        ),
+                        if (showBatchCols) ...[
                           resizeHandle(
-                            key: const ValueKey('quick-cmd-col-resize-send'),
-                            centerX: sendDividerX,
-                            dividerIndex: showBatchCols ? 3 : 1,
+                            key: const ValueKey('quick-cmd-col-resize-delay'),
+                            centerX: delayDividerX,
+                            dividerIndex: 1,
+                          ),
+                          resizeHandle(
+                            key: const ValueKey('quick-cmd-col-resize-repeat'),
+                            centerX: repeatDividerX,
+                            dividerIndex: 2,
                           ),
                         ],
-                      ),
+                        resizeHandle(
+                          key: const ValueKey('quick-cmd-col-resize-send'),
+                          centerX: sendDividerX,
+                          dividerIndex: showBatchCols ? 3 : 1,
+                        ),
+                      ],
                     ),
+                  ),
 
-                    // 表格主体
-                    Expanded(
-                      child: Listener(
-                        key: _bodyKey,
+                  // 表格主体
+                  Expanded(
+                    child: Listener(
+                      key: _bodyKey,
+                      behavior: HitTestBehavior.opaque,
+                      onPointerMove: _handleBodyPointerMove,
+                      onPointerUp: _endCtrlDrag,
+                      onPointerCancel: _endCtrlDrag,
+                      child: GestureDetector(
+                        key: const ValueKey('quick-command-body'),
                         behavior: HitTestBehavior.opaque,
-                        onPointerMove: _handleBodyPointerMove,
-                        onPointerUp: _endCtrlDrag,
-                        onPointerCancel: _endCtrlDrag,
-                        child: GestureDetector(
-                          key: const ValueKey('quick-command-body'),
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () {
-                            if (_suppressNextBodyTap) {
-                              _suppressNextBodyTap = false;
-                              return;
-                            }
-                            if (!_isMultiSelectModifierPressed &&
-                                _selectedIndices.value.isNotEmpty) {
-                              _selectedIndices.value = const <int>{};
-                            }
-                          },
-                          onSecondaryTapUp: (e) =>
-                              _openContextMenu(e.globalPosition),
-                          child: filtered.isEmpty
+                        onTap: () {
+                          if (_suppressNextBodyTap) {
+                            _suppressNextBodyTap = false;
+                            return;
+                          }
+                          if (!_isMultiSelectModifierPressed &&
+                              _selectedIndices.value.isNotEmpty) {
+                            _selectedIndices.value = const <int>{};
+                          }
+                        },
+                        onSecondaryTapUp: (e) =>
+                            _openContextMenu(e.globalPosition),
+                        child: filtered.isEmpty
                             ? Center(
                                 child: Padding(
                                   padding: const EdgeInsets.all(16),
@@ -1116,27 +1097,28 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                     children: [
                                       Text(
                                         all.isEmpty ? '暂无快捷指令' : '无匹配指令',
-                                        style: theme.textTheme.bodySmall
-                                            ?.copyWith(
-                                              color: colors.onSurfaceVariant,
-                                            ),
+                                        style: fluentText(
+                                          size: FluentFontSizes.bodySm,
+                                          color: tokens.textSecondary,
+                                        ),
                                       ),
                                       if (all.isEmpty && !_editorOpen) ...[
                                         const SizedBox(height: 8),
-                                        OutlinedButton.icon(
+                                        FluentButton(
                                           key: const ValueKey(
                                             'quick-command-empty-add',
                                           ),
+                                          icon: FluentAppIcons.add,
+                                          label: '新建快捷指令',
+                                          size: FluentButtonSize.sm,
                                           onPressed: openEditor,
-                                          icon: const Icon(Icons.add, size: 14),
-                                          label: const Text('新建快捷指令'),
                                         ),
                                       ],
                                     ],
                                   ),
                                 ),
                               )
-                            : Scrollbar(
+                            : FluentScrollbar(
                                 controller: _listScrollController,
                                 child: ScrollConfiguration(
                                   behavior: ScrollConfiguration.of(context)
@@ -1159,8 +1141,6 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                           _activeBatchIndex == index;
                                       final isEditingRow =
                                           _editorOpen && _editingIndex == index;
-                                      final isDark =
-                                          theme.brightness == Brightness.dark;
                                       final trimmedName = cmd.name.trim();
                                       final rowContent = Row(
                                         children: [
@@ -1183,11 +1163,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                               ),
                                             ),
                                           ),
-                                          VerticalDivider(
-                                            width: 1,
-                                            thickness: 1,
-                                            color: borderColor,
-                                          ),
+                                          _vDivider(borderColor),
                                           // 类型 + 延迟 + 重复 + 数据（零延迟单击选中 / 双击内嵌编辑 / 右键菜单）
                                           Expanded(
                                             child: Listener(
@@ -1222,9 +1198,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                                     SizedBox(
                                                       width: typeW,
                                                       child: Center(
-                                                        child: Tooltip(
-                                                          excludeFromSemantics:
-                                                              true,
+                                                        child: FluentTooltip(
                                                           message:
                                                               '${cmd.kind.code} · ${cmd.kind.label}',
                                                           child:
@@ -1235,16 +1209,10 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                                       ),
                                                     ),
                                                     if (showBatchCols) ...[
-                                                      VerticalDivider(
-                                                        width: 1,
-                                                        thickness: 1,
-                                                        color: borderColor,
-                                                      ),
+                                                      _vDivider(borderColor),
                                                       SizedBox(
                                                         width: delayW,
-                                                        child: Tooltip(
-                                                          excludeFromSemantics:
-                                                              true,
+                                                        child: FluentTooltip(
                                                           message:
                                                               '发送后延迟 ${cmd.delayMs} ms（双击编辑）',
                                                           child: Center(
@@ -1253,30 +1221,20 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                                               overflow:
                                                                   TextOverflow
                                                                       .ellipsis,
-                                                              style: TextStyle(
-                                                                fontFamily:
-                                                                    DesktopTokens
-                                                                        .monoFamily,
-                                                                fontSize:
-                                                                    TraeWorkFontSizes
-                                                                        .bodySm,
-                                                                color: colors
-                                                                    .onSurfaceVariant,
+                                                              style: fluentMono(
+                                                                size: FluentFontSizes
+                                                                    .bodySm,
+                                                                color: tokens
+                                                                    .textSecondary,
                                                               ),
                                                             ),
                                                           ),
                                                         ),
                                                       ),
-                                                      VerticalDivider(
-                                                        width: 1,
-                                                        thickness: 1,
-                                                        color: borderColor,
-                                                      ),
+                                                      _vDivider(borderColor),
                                                       SizedBox(
                                                         width: repeatW,
-                                                        child: Tooltip(
-                                                          excludeFromSemantics:
-                                                              true,
+                                                        child: FluentTooltip(
                                                           message:
                                                               '重复 ${cmd.repeatCount} 次（双击编辑）',
                                                           child: Center(
@@ -1285,26 +1243,18 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                                               overflow:
                                                                   TextOverflow
                                                                       .ellipsis,
-                                                              style: TextStyle(
-                                                                fontFamily:
-                                                                    DesktopTokens
-                                                                        .monoFamily,
-                                                                fontSize:
-                                                                    TraeWorkFontSizes
-                                                                        .bodySm,
-                                                                color: colors
-                                                                    .onSurfaceVariant,
+                                                              style: fluentMono(
+                                                                size: FluentFontSizes
+                                                                    .bodySm,
+                                                                color: tokens
+                                                                    .textSecondary,
                                                               ),
                                                             ),
                                                           ),
                                                         ),
                                                       ),
                                                     ],
-                                                    VerticalDivider(
-                                                      width: 1,
-                                                      thickness: 1,
-                                                      color: borderColor,
-                                                    ),
+                                                    _vDivider(borderColor),
                                                     // 数据列
                                                     Expanded(
                                                       child: Padding(
@@ -1312,9 +1262,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                                             const EdgeInsets.symmetric(
                                                               horizontal: 5,
                                                             ),
-                                                        child: Tooltip(
-                                                          excludeFromSemantics:
-                                                              true,
+                                                        child: FluentTooltip(
                                                           message:
                                                               _formatTooltip(
                                                                 index,
@@ -1326,15 +1274,11 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                                             overflow:
                                                                 TextOverflow
                                                                     .ellipsis,
-                                                            style: TextStyle(
-                                                              fontFamily:
-                                                                  DesktopTokens
-                                                                      .monoFamily,
-                                                              fontSize:
-                                                                  TraeWorkFontSizes
-                                                                      .monoCompact,
-                                                              color: colors
-                                                                  .onSurface,
+                                                            style: fluentMono(
+                                                              size: FluentFontSizes
+                                                                  .monoCompact,
+                                                              color: tokens
+                                                                  .textPrimary,
                                                             ),
                                                           ),
                                                         ),
@@ -1345,12 +1289,8 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                               ),
                                             ),
                                           ),
-                                          VerticalDivider(
-                                            width: 1,
-                                            thickness: 1,
-                                            color: borderColor,
-                                          ),
-                                          // 一键发送按钮（宽度始终略小于列宽；有名称显示名称，留空显示发送图标；未选择接口时不可发送）
+                                          _vDivider(borderColor),
+                                          // 一键发送按钮（有名称显示名称，留空显示发送图标；未选择接口时不可发送）
                                           SizedBox(
                                             width: sendW,
                                             child: Padding(
@@ -1358,8 +1298,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                                   const EdgeInsets.symmetric(
                                                     horizontal: 3,
                                                   ),
-                                              child: Tooltip(
-                                                excludeFromSemantics: true,
+                                              child: FluentTooltip(
                                                 message: !hasSelectedTarget
                                                     ? '请先在底部选择至少一个可用接口'
                                                     : (trimmedName.isNotEmpty
@@ -1371,68 +1310,72 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                                   opacity: hasSelectedTarget
                                                       ? 1.0
                                                       : 0.45,
-                                                  child: InkWell(
-                                                    key: ValueKey(
-                                                      'quick-command-send-$index',
-                                                    ),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          4,
-                                                        ),
-                                                    onTap: hasSelectedTarget
-                                                        ? () => unawaited(
-                                                            _sendCommand(cmd),
-                                                          )
-                                                        : null,
-                                                    child: Container(
-                                                      height: 20,
-                                                      alignment:
-                                                          Alignment.center,
-                                                      padding:
-                                                          const EdgeInsets.symmetric(
-                                                            horizontal: 4,
-                                                          ),
-                                                      decoration: BoxDecoration(
-                                                        color: colors
-                                                            .surfaceContainerHigh,
-                                                        borderRadius:
-                                                            BorderRadius.circular(
-                                                              4,
-                                                            ),
-                                                        border: Border.all(
-                                                          color: colors
-                                                              .outlineVariant,
-                                                        ),
+                                                  child: MouseRegion(
+                                                    cursor: hasSelectedTarget
+                                                        ? SystemMouseCursors
+                                                              .click
+                                                        : SystemMouseCursors
+                                                              .basic,
+                                                    child: GestureDetector(
+                                                      key: ValueKey(
+                                                        'quick-command-send-$index',
                                                       ),
-                                                      child:
-                                                          trimmedName.isNotEmpty
-                                                          ? Text(
-                                                              trimmedName,
-                                                              maxLines: 1,
-                                                              overflow:
-                                                                  TextOverflow
-                                                                      .ellipsis,
-                                                              style: TextStyle(
-                                                                fontSize:
-                                                                    TraeWorkFontSizes
-                                                                        .bodySm,
-                                                                color: colors
-                                                                    .onSurface,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w500,
-                                                              ),
+                                                      behavior: HitTestBehavior
+                                                          .opaque,
+                                                      onTap: hasSelectedTarget
+                                                          ? () => unawaited(
+                                                              _sendCommand(cmd),
                                                             )
-                                                          : Icon(
-                                                              cmd.isFile
-                                                                  ? Icons
-                                                                        .upload_file_rounded
-                                                                  : Icons
-                                                                        .shortcut_rounded,
-                                                              size: 13.5,
-                                                              color: colors
-                                                                  .primary,
+                                                          : null,
+                                                      child: Container(
+                                                        height: 20,
+                                                        alignment:
+                                                            Alignment.center,
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              horizontal: 4,
                                                             ),
+                                                        decoration: BoxDecoration(
+                                                          color:
+                                                              tokens.bgControl,
+                                                          borderRadius:
+                                                              FluentRadius
+                                                                  .controlBorder,
+                                                          border: Border.all(
+                                                            color: tokens
+                                                                .borderSubtle,
+                                                          ),
+                                                        ),
+                                                        child:
+                                                            trimmedName
+                                                                .isNotEmpty
+                                                            ? Text(
+                                                                trimmedName,
+                                                                maxLines: 1,
+                                                                overflow:
+                                                                    TextOverflow
+                                                                        .ellipsis,
+                                                                style: fluentText(
+                                                                  size: FluentFontSizes
+                                                                      .bodySm,
+                                                                  weight:
+                                                                      FontWeight
+                                                                          .w500,
+                                                                  color: tokens
+                                                                      .textPrimary,
+                                                                ),
+                                                              )
+                                                            : Icon(
+                                                                cmd.isFile
+                                                                    ? FluentAppIcons
+                                                                          .documentUpload
+                                                                    : FluentAppIcons
+                                                                          .send,
+                                                                size: 13.5,
+                                                                color: tokens
+                                                                    .accentPrimary,
+                                                              ),
+                                                      ),
                                                     ),
                                                   ),
                                                 ),
@@ -1450,18 +1393,19 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                             index,
                                           );
                                           final rowColor = isBatchActive
-                                              ? colors.primary.withValues(
-                                                  alpha: isDark ? 0.28 : 0.18,
+                                              ? tokens.accentPrimary.withValues(
+                                                  alpha: tokens.isDark
+                                                      ? 0.28
+                                                      : 0.18,
                                                 )
                                               : (isEditingRow || selected)
-                                              ? colors.secondaryContainer
+                                              ? tokens.accentSubtle
                                               : (rowIdx.isOdd
-                                                    ? colors.surfaceContainer
+                                                    ? tokens.bgControl
                                                           .withValues(
                                                             alpha: 0.35,
                                                           )
-                                                    : colors
-                                                          .surfaceContainerLow);
+                                                    : tokens.bgSidebar);
                                           return Container(
                                             key: ValueKey(
                                               'quick-command-row-$index',
@@ -1483,326 +1427,195 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                   ),
                                 ),
                               ),
-                        ),
                       ),
                     ),
+                  ),
 
-                    // 底部区：展开内嵌编辑器时显示固定尺寸「添加/编辑数据项」，收起时显示批量发送控制栏
-                    if (_editorOpen)
-                      SizedBox(
-                        height: editorHeight,
-                        child: QuickCommandEditor(
-                          key: ValueKey('inline-editor-$_editorVersion'),
-                          initial: _editingInitial,
-                          initialKind: _editingInitialKind,
-                          sequenceHint:
-                              ((_editingIndex ??
-                                          _catalog.commands.length) +
-                                      1)
-                                  .toString()
-                                  .padLeft(2, '0'),
-                          onSave: _saveEditedCommand,
-                          onCancel: _closeEditor,
-                        ),
-                      )
-                    else
-                      Container(
-                        height: 32,
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainer,
-                          border: Border(top: BorderSide(color: borderColor)),
-                        ),
-                        child: Row(
-                          children: [
-                            // 循环模式（单次 / 循环，统一使用 AppPopupMenuButton）
-                            AppPopupMenuButton<QuickCommandBatchLoopMode>(
-                              key: const ValueKey('quick-command-batch-mode'),
-                              enabled: !_batchRunning,
-                              initialValue: _runner.loopMode,
-                              menuWidth: 96,
-                              onSelected: _runner.setLoopMode,
-                              itemBuilder: (_) => [
-                                for (final mode
-                                    in QuickCommandBatchLoopMode.values)
-                                  PopupMenuItem<QuickCommandBatchLoopMode>(
-                                    value: mode,
-                                    height: 30,
-                                    child: Text(
-                                      mode.label,
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                            fontSize: TraeWorkFontSizes.bodyMd,
-                                          ),
+                  // 底部区：展开内嵌编辑器时显示固定尺寸「添加/编辑数据项」，收起时显示批量发送控制栏
+                  if (_editorOpen)
+                    SizedBox(
+                      height: editorHeight,
+                      child: QuickCommandEditor(
+                        key: ValueKey('inline-editor-$_editorVersion'),
+                        initial: _editingInitial,
+                        initialKind: _editingInitialKind,
+                        sequenceHint:
+                            ((_editingIndex ?? _catalog.commands.length) + 1)
+                                .toString()
+                                .padLeft(2, '0'),
+                        onSave: _saveEditedCommand,
+                        onCancel: _closeEditor,
+                      ),
+                    )
+                  else
+                    Container(
+                      height: 32,
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      decoration: BoxDecoration(
+                        color: tokens.bgControl,
+                        border: Border(top: BorderSide(color: borderColor)),
+                      ),
+                      child: Row(
+                        children: [
+                          // 循环模式（单次 / 循环）
+                          FluentMenuButton<QuickCommandBatchLoopMode>(
+                            key: const ValueKey('quick-command-batch-mode'),
+                            enabled: !_batchRunning,
+                            minWidth: 96,
+                            maxWidth: 140,
+                            onSelected: _runner.setLoopMode,
+                            entries: [
+                              for (final mode
+                                  in QuickCommandBatchLoopMode.values)
+                                FluentMenuItem<QuickCommandBatchLoopMode>(
+                                  value: mode,
+                                  label: mode.label,
+                                  selected: mode == _runner.loopMode,
+                                ),
+                            ],
+                            child: Container(
+                              height: 24,
+                              padding: const EdgeInsets.only(left: 6, right: 3),
+                              decoration: BoxDecoration(
+                                color: tokens.bgSidebar,
+                                borderRadius: FluentRadius.controlBorder,
+                                border: Border.all(color: borderColor),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    _runner.loopMode ==
+                                            QuickCommandBatchLoopMode.once
+                                        ? '单次'
+                                        : '循环',
+                                    style: fluentText(
+                                      size: FluentFontSizes.bodySm,
+                                      color: _batchRunning
+                                          ? tokens.textDisabled
+                                          : tokens.textPrimary,
                                     ),
                                   ),
-                              ],
-                              anchorBuilder: (context, toggle, focusNode) {
-                                final tokens = context.tokens;
-                                return SizedBox(
-                                  height: 24,
-                                  child: InkWell(
-                                    focusNode: focusNode,
-                                    canRequestFocus: !_batchRunning,
-                                    borderRadius: BorderRadius.circular(4),
-                                    onTap: _batchRunning ? null : toggle,
-                                    child: Container(
-                                      padding: const EdgeInsets.only(
-                                        left: 6,
-                                        right: 3,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: colors.surfaceContainerLow,
-                                        borderRadius: BorderRadius.circular(4),
-                                        border: Border.all(color: borderColor),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(
-                                            _runner.loopMode ==
-                                                    QuickCommandBatchLoopMode
-                                                        .once
-                                                ? '单次'
-                                                : '循环',
-                                            style: theme.textTheme.labelSmall
-                                                ?.copyWith(
-                                                  color: _batchRunning
-                                                      ? tokens.textDisabled
-                                                      : colors.onSurface,
-                                                ),
-                                          ),
-                                          const SizedBox(width: 2),
-                                          Icon(
-                                            Icons.arrow_drop_down,
-                                            size: 14,
-                                            color: _batchRunning
-                                                ? tokens.textDisabled
-                                                : colors.onSurfaceVariant,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
+                                  const SizedBox(width: 2),
+                                  Icon(
+                                    FluentAppIcons.chevronDown,
+                                    size: 12,
+                                    color: _batchRunning
+                                        ? tokens.textDisabled
+                                        : tokens.textSecondary,
                                   ),
-                                );
-                              },
-                            ),
-                            const SizedBox(width: 4),
-
-                            // 接口多选下拉（常规显示已选择接口数量，点击弹出复选框 + 可用接口列表）
-                            MenuAnchor(
-                              controller: _targetMenuController,
-                              menuChildren: [
-                                if (availableTargets.isEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 8,
-                                    ),
-                                    child: Text(
-                                      '暂无可用接口（请先连接会话）',
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            color: colors.onSurfaceVariant,
-                                          ),
-                                    ),
-                                  )
-                                else ...[
-                                  if (availableTargets.length > 1) ...[
-                                    InkWell(
-                                      onTap: _runner.toggleAllAvailableTargets,
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 6,
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            QuickCommandCheckbox(
-                                              checked:
-                                                  selectedTargets.length ==
-                                                  availableTargets.length,
-                                              indeterminate:
-                                                  selectedTargets.isNotEmpty &&
-                                                  selectedTargets.length <
-                                                      availableTargets.length,
-                                              onChanged: null,
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Text(
-                                              '全部可用接口 (${availableTargets.length})',
-                                              style: theme.textTheme.labelSmall
-                                                  ?.copyWith(
-                                                    fontWeight: FontWeight.w600,
-                                                  ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                    const Divider(height: 1),
-                                  ],
-                                  for (final conn in availableTargets)
-                                    InkWell(
-                                      key: ValueKey(
-                                        'quick-command-target-${conn.id}',
-                                      ),
-                                      onTap: () =>
-                                          _runner.toggleTarget(conn.id),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 6,
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            QuickCommandCheckbox(
-                                              checked: _runner.selectedTargetIds
-                                                  .contains(conn.id),
-                                              onChanged: null,
-                                            ),
-                                            const SizedBox(width: 8),
-                                            ConstrainedBox(
-                                              constraints: const BoxConstraints(
-                                                maxWidth: 160,
-                                              ),
-                                              child: Text(
-                                                conn.name,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: theme.textTheme.bodySmall
-                                                    ?.copyWith(
-                                                      color: colors.onSurface,
-                                                    ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
                                 ],
-                              ],
-                              child: Tooltip(
-                                message: hasSelectedTarget
-                                    ? '已选接口：${selectedTargets.map((e) => e.name).join('、')}'
-                                    : '点击选择发送接口（未选择时不可发送）',
-                                child: SizedBox(
-                                  height: 24,
-                                  child: InkWell(
-                                    key: const ValueKey(
-                                      'quick-command-target-picker',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+
+                          // 接口多选下拉（常规显示已选择接口数量，点击弹出复选框 + 可用接口列表）
+                          FluentMenuButton<void>(
+                            key: const ValueKey('quick-command-target-picker'),
+                            enabled: !_batchRunning,
+                            tooltip: hasSelectedTarget
+                                ? '已选接口：${selectedTargets.map((e) => e.name).join('、')}'
+                                : '点击选择发送接口（未选择时不可发送）',
+                            minWidth: 180,
+                            maxWidth: 260,
+                            entriesBuilder: _buildTargetEntries,
+                            child: Container(
+                              height: 24,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: hasSelectedTarget
+                                    ? tokens.accentSubtle
+                                    : tokens.bgSidebar,
+                                borderRadius: FluentRadius.controlBorder,
+                                border: Border.all(
+                                  color: hasSelectedTarget
+                                      ? tokens.accentBorder
+                                      : borderColor,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    FluentAppIcons.cable,
+                                    size: 12.5,
+                                    color: hasSelectedTarget
+                                        ? tokens.accentPrimary
+                                        : tokens.textSecondary,
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    '接口 ${selectedTargets.length}',
+                                    style: fluentText(
+                                      size: FluentFontSizes.bodySm,
+                                      weight: hasSelectedTarget
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
+                                      color: hasSelectedTarget
+                                          ? tokens.textPrimary
+                                          : tokens.textSecondary,
                                     ),
-                                    borderRadius: BorderRadius.circular(4),
-                                    onTap: _batchRunning
-                                        ? null
-                                        : () {
-                                            if (_targetMenuController.isOpen) {
-                                              _targetMenuController.close();
-                                            } else {
-                                              _targetMenuController.open();
-                                            }
-                                          },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+
+                          // 启动 / 停止批量发送（未选择接口时不可发送）
+                          Expanded(
+                            child: FluentTooltip(
+                              message: (!hasSelectedTarget && !_batchRunning)
+                                  ? '请先选择至少一个可用接口'
+                                  : (_batchRunning ? '停止批量发送' : '启动批量发送'),
+                              child: Opacity(
+                                opacity: (hasSelectedTarget || _batchRunning)
+                                    ? 1.0
+                                    : 0.45,
+                                child: MouseRegion(
+                                  cursor: (hasSelectedTarget || _batchRunning)
+                                      ? SystemMouseCursors.click
+                                      : SystemMouseCursors.basic,
+                                  child: GestureDetector(
+                                    key: const ValueKey(
+                                      'quick-command-batch-toggle',
+                                    ),
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: (hasSelectedTarget || _batchRunning)
+                                        ? () => unawaited(_toggleBatchSend())
+                                        : null,
                                     child: Container(
+                                      height: 24,
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 6,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: hasSelectedTarget
-                                            ? colors.secondaryContainer
-                                            : colors.surfaceContainerLow,
-                                        borderRadius: BorderRadius.circular(4),
+                                        color: _batchRunning
+                                            ? tokens.statusErrorBg
+                                            : tokens.bgControl,
+                                        borderRadius:
+                                            FluentRadius.controlBorder,
                                         border: Border.all(
-                                          color: hasSelectedTarget
-                                              ? colors.primary.withValues(
-                                                  alpha: 0.45,
-                                                )
-                                              : borderColor,
-                                        ),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            Icons.cable_rounded,
-                                            size: 12.5,
-                                            color: hasSelectedTarget
-                                                ? colors.primary
-                                                : colors.onSurfaceVariant,
-                                          ),
-                                          const SizedBox(width: 3),
-                                          Text(
-                                            '接口 ${selectedTargets.length}',
-                                            style: theme.textTheme.labelSmall
-                                                ?.copyWith(
-                                                  color: hasSelectedTarget
-                                                      ? colors.onSurface
-                                                      : colors.onSurfaceVariant,
-                                                  fontWeight: hasSelectedTarget
-                                                      ? FontWeight.w600
-                                                      : FontWeight.w400,
-                                                ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-
-                            // 启动 / 停止批量发送（未选择接口时不可发送）
-                            Expanded(
-                              child: Tooltip(
-                                message: (!hasSelectedTarget && !_batchRunning)
-                                    ? '请先选择至少一个可用接口'
-                                    : (_batchRunning ? '停止批量发送' : '启动批量发送'),
-                                child: Opacity(
-                                  opacity: (hasSelectedTarget || _batchRunning)
-                                      ? 1.0
-                                      : 0.45,
-                                  child: SizedBox(
-                                    height: 24,
-                                    child: InkWell(
-                                      key: const ValueKey(
-                                        'quick-command-batch-toggle',
-                                      ),
-                                      borderRadius: BorderRadius.circular(4),
-                                      onTap:
-                                          (hasSelectedTarget || _batchRunning)
-                                          ? () => unawaited(_toggleBatchSend())
-                                          : null,
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                        ),
-                                        decoration: BoxDecoration(
                                           color: _batchRunning
-                                              ? colors.errorContainer
-                                              : colors.surfaceContainerHigh,
-                                          borderRadius: BorderRadius.circular(
-                                            4,
-                                          ),
-                                          border: Border.all(
-                                            color: _batchRunning
-                                                ? colors.error.withValues(
-                                                    alpha: 0.5,
-                                                  )
-                                                : colors.outlineVariant,
-                                          ),
+                                              ? tokens.statusError.withValues(
+                                                  alpha: 0.5,
+                                                )
+                                              : tokens.borderSubtle,
                                         ),
-                                        child: Center(
-                                          child: Text(
-                                            _batchRunning ? '停止' : '发送',
-                                            overflow: TextOverflow.ellipsis,
-                                            style: theme.textTheme.labelSmall
-                                                ?.copyWith(
-                                                  color: _batchRunning
-                                                      ? colors.onErrorContainer
-                                                      : colors.onSurface,
-                                                  fontWeight: FontWeight.w500,
-                                                ),
+                                      ),
+                                      child: Center(
+                                        child: Text(
+                                          _batchRunning ? '停止' : '发送',
+                                          overflow: TextOverflow.ellipsis,
+                                          style: fluentText(
+                                            size: FluentFontSizes.bodySm,
+                                            weight: FontWeight.w500,
+                                            color: _batchRunning
+                                                ? tokens.statusError
+                                                : tokens.textPrimary,
                                           ),
                                         ),
                                       ),
@@ -1811,29 +1624,14 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                 ),
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                  ],
-                );
-              },
-            ),
-          ),
-            Positioned(
-              left: 0,
-              top: 0,
-              width: 1,
-              height: 1,
-              child: MenuAnchor(
-                controller: _menuController,
-                menuChildren: [
-                  for (final item in _buildMenuChildren())
-                    ExcludeSemantics(child: item),
+                    ),
                 ],
-                child: const SizedBox.expand(),
-              ),
-            ),
-          ],
+              );
+            },
+          ),
         ),
       ),
     );
@@ -1847,11 +1645,11 @@ class _ModeMicroBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
     final fg = switch (kind) {
-      QuickCommandKind.text => colors.tertiary,
-      QuickCommandKind.hex => colors.primary,
-      QuickCommandKind.file => colors.secondary,
+      QuickCommandKind.text => tokens.statusSuccess,
+      QuickCommandKind.hex => tokens.accentPrimary,
+      QuickCommandKind.file => tokens.statusWarning,
     };
     return Container(
       width: 15,
@@ -1864,10 +1662,9 @@ class _ModeMicroBadge extends StatelessWidget {
       ),
       child: Text(
         kind.code,
-        style: TextStyle(
-          fontFamily: DesktopTokens.monoFamily,
-          fontSize: TraeWorkFontSizes.badgeCompact,
-          fontWeight: FontWeight.w700,
+        style: fluentMono(
+          size: FluentFontSizes.badgeCompact,
+          weight: FontWeight.w700,
           height: 1.0,
           color: fg,
         ),

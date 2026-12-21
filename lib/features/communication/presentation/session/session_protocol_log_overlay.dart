@@ -1,13 +1,11 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
-
-import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/theme/app_design_tokens.dart';
-import '../../../../shared/design_system/widgets/ds_toast.dart';
-import '../../../../shared/platform/core_listenable_bridge.dart';
 import 'package:clovecom_core/features/communication/application/communication_protocol_task.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/platform/core_listenable_bridge.dart';
 import '../../application/communication_sessions.dart';
 import 'session_gutter_kernel.dart';
 
@@ -35,10 +33,12 @@ class SessionProtocolLogOverlay extends StatefulWidget {
 
 class _SessionProtocolLogOverlayState extends State<SessionProtocolLogOverlay> {
   final ScrollController _scrollController = ScrollController();
+  final FocusNode _selectionFocus = FocusNode();
   int _lastLineCount = 0;
 
   @override
   void dispose() {
+    _selectionFocus.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -96,13 +96,13 @@ class _SessionProtocolLogOverlayState extends State<SessionProtocolLogOverlay> {
         .join('\n');
     await Clipboard.setData(ClipboardData(text: text));
     if (mounted) {
-      showDsToast('已复制协议日志', kind: DsToastKind.success);
+      showFluentToast('已复制协议日志', kind: FluentToastKind.success);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
+    final tokens = context.fluentTokens;
     return CoreListenableBuilder(
       listenable: widget.session.runtime.taskChangesFor(widget.session.id),
       builder: (context, _) {
@@ -132,9 +132,9 @@ class _SessionProtocolLogOverlayState extends State<SessionProtocolLogOverlay> {
                 children: [
                   // 顶部栏
                   Container(
-                    height: AppControlHeight.bar,
+                    height: FluentControlHeight.bar,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.s8,
+                      horizontal: FluentSpacing.s8,
                     ),
                     decoration: BoxDecoration(
                       color: tokens.bgSidebar,
@@ -145,65 +145,53 @@ class _SessionProtocolLogOverlayState extends State<SessionProtocolLogOverlay> {
                     child: Row(
                       children: [
                         Icon(
-                          Icons.article_outlined,
+                          FluentAppIcons.fileText,
                           size: 14,
                           color: tokens.textSecondary,
                         ),
                         const SizedBox(width: 6),
                         Text(
                           '协议日志',
-                          style: TextStyle(
-                            fontSize: TraeWorkFontSizes.bodySm,
-                            fontWeight: FontWeight.w600,
+                          style: fluentText(
+                            size: FluentFontSizes.bodySm,
+                            weight: FontWeight.w600,
                             color: tokens.textPrimary,
                           ),
                         ),
                         const Spacer(),
-                        IconButton(
+                        FluentButton.icon(
                           key: ValueKey(
                             'session-protocol-log-copy-${widget.session.id}',
                           ),
                           tooltip: '复制日志',
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints.tightFor(
-                            width: 24,
-                            height: 24,
-                          ),
+                          size: FluentButtonSize.sm,
                           onPressed: entries.isEmpty
                               ? null
                               : () => unawaited(_copyLogs(entries)),
-                          icon: const Icon(Icons.copy_outlined, size: 14),
+                          icon: FluentAppIcons.copy,
                         ),
                         if (task != null && !taskActive)
-                          IconButton(
+                          FluentButton.icon(
                             key: ValueKey(
                               'session-protocol-log-clear-${widget.session.id}',
                             ),
                             tooltip: '清除日志',
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints.tightFor(
-                              width: 24,
-                              height: 24,
-                            ),
+                            size: FluentButtonSize.sm,
                             onPressed: () => widget
                                 .session
                                 .runtime
                                 .protocolTasks
                                 .clearFinished(widget.session.id),
-                            icon: const Icon(Icons.delete_outline, size: 14),
+                            icon: FluentAppIcons.delete,
                           ),
-                        IconButton(
+                        FluentButton.icon(
                           key: ValueKey(
                             'session-protocol-log-close-${widget.session.id}',
                           ),
                           tooltip: '关闭协议日志',
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints.tightFor(
-                            width: 24,
-                            height: 24,
-                          ),
+                          size: FluentButtonSize.sm,
                           onPressed: widget.onClose,
-                          icon: const Icon(Icons.close, size: 15),
+                          icon: FluentAppIcons.close,
                         ),
                       ],
                     ),
@@ -216,18 +204,20 @@ class _SessionProtocolLogOverlayState extends State<SessionProtocolLogOverlay> {
                               task == null
                                   ? '暂无协议日志，启动传输后在此实时查看打印'
                                   : '当前任务暂无日志打印',
-                              style: TextStyle(
-                                fontSize: TraeWorkFontSizes.bodySm,
+                              style: fluentText(
+                                size: FluentFontSizes.bodySm,
                                 color: tokens.textMuted,
                               ),
                             ),
                           )
-                        : SelectionArea(
+                        : SelectableRegion(
+                            focusNode: _selectionFocus,
+                            selectionControls: emptyTextSelectionControls,
                             child: ListView.builder(
                               controller: _scrollController,
                               padding: const EdgeInsets.symmetric(
-                                horizontal: AppSpacing.s12,
-                                vertical: AppSpacing.s8,
+                                horizontal: FluentSpacing.s12,
+                                vertical: FluentSpacing.s8,
                               ),
                               itemCount: entries.length,
                               itemBuilder: (context, index) {
@@ -245,7 +235,7 @@ class _SessionProtocolLogOverlayState extends State<SessionProtocolLogOverlay> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       SelectionContainer.disabled(
-                                        child: Tooltip(
+                                        child: FluentTooltip(
                                           message: '双击定位数据区到该时间戳',
                                           child: MouseRegion(
                                             cursor:
@@ -260,18 +250,14 @@ class _SessionProtocolLogOverlayState extends State<SessionProtocolLogOverlay> {
                                                   widget.onJumpToTimestamp ==
                                                       null
                                                   ? null
-                                                  : () =>
-                                                        widget
-                                                            .onJumpToTimestamp!(
-                                                          entry.timestamp,
-                                                        ),
+                                                  : () => widget
+                                                        .onJumpToTimestamp!(
+                                                      entry.timestamp,
+                                                    ),
                                               child: Text(
                                                 tsLabel,
-                                                style: TextStyle(
-                                                  fontFamily:
-                                                      DesktopTokens.monoFamily,
-                                                  fontSize:
-                                                      TraeWorkFontSizes.bodySm,
+                                                style: fluentMono(
+                                                  size: FluentFontSizes.bodySm,
                                                   height: 1.4,
                                                   color: tokens.textMuted,
                                                 ),
@@ -284,10 +270,8 @@ class _SessionProtocolLogOverlayState extends State<SessionProtocolLogOverlay> {
                                       Expanded(
                                         child: Text(
                                           entry.message,
-                                          style: TextStyle(
-                                            fontFamily:
-                                                DesktopTokens.monoFamily,
-                                            fontSize: TraeWorkFontSizes.bodySm,
+                                          style: fluentMono(
+                                            size: FluentFontSizes.bodySm,
                                             height: 1.4,
                                             color: tokens.textPrimary,
                                           ),

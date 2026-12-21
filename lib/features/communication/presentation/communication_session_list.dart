@@ -3,17 +3,17 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart'
     show kDoubleTapSlop, kDoubleTapTimeout, kSecondaryMouseButton;
-import 'package:material_ui/material_ui.dart';
-
+import 'package:flutter/widgets.dart';
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
+
+import '../../../shared/fluent/fluent.dart';
 import '../application/communication_sessions.dart';
-import '../../../shared/design_system/desktop_theme.dart';
-import '../../../shared/design_system/widgets/ds_dialog.dart';
-import '../../../shared/design_system/widgets/ds_toast.dart';
 import 'connection_editor.dart';
 import 'session_tag_picker.dart';
 
 enum _SessionAction { open, duplicate, delete, create, configure }
+
+const Color _kTransparent = Color(0x00000000);
 
 /// 已保存的会话列表，包含尚未打开的会话。
 class CommunicationSessionList extends StatefulWidget {
@@ -84,15 +84,14 @@ class CommunicationSessionListState extends State<CommunicationSessionList> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final tokens = context.fluentTokens;
     final query = _filter.trim().toLowerCase();
     final savedSessions = sessions.connections.values
         .where((c) => query.isEmpty || c.name.toLowerCase().contains(query))
         .toList();
-    return Material(
+    return ColoredBox(
       key: const ValueKey('communication-session-list'),
-      color: colors.surfaceContainerLow,
+      color: tokens.bgSidebar,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -103,65 +102,74 @@ class CommunicationSessionListState extends State<CommunicationSessionList> {
                 children: [
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Text('会话', style: theme.textTheme.labelLarge),
+                    child: Text(
+                      '会话',
+                      style: fluentText(
+                        size: FluentFontSizes.bodyMd,
+                        weight: FontWeight.w600,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
                   ),
-                  IconButton(
+                  FluentButton.icon(
+                    icon: FluentAppIcons.add,
                     tooltip: '新建会话',
+                    size: FluentButtonSize.sm,
                     onPressed: () => _configure(context),
-                    icon: const Icon(Icons.add, size: 17),
                   ),
-                  IconButton(
+                  FluentButton.icon(
+                    icon: FluentAppIcons.chevronRight,
                     tooltip: '折叠会话列表',
+                    size: FluentButtonSize.sm,
                     onPressed: onCollapse,
-                    icon: const Icon(Icons.chevron_right, size: 18),
                   ),
                 ],
               ),
             ),
-            const Divider(height: 1),
+            Container(height: 1, color: tokens.borderSubtle),
           ],
-          // 筛选框（对齐图 1 风格）
+          // 筛选框
           Container(
             height: 28,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
             decoration: BoxDecoration(
               border: Border(
                 bottom: BorderSide(
-                  color: colors.outlineVariant.withValues(alpha: 0.5),
+                  color: tokens.borderSubtle.withValues(alpha: 0.7),
                 ),
               ),
             ),
             child: Row(
               children: [
                 Expanded(
-                  child: TextField(
+                  child: FluentTextBox(
                     key: const ValueKey('session-list-filter'),
                     controller: _filterController,
-                    style: theme.textTheme.bodySmall,
-                    decoration: InputDecoration(
-                      hintText: '筛选',
-                      hintStyle: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant.withValues(alpha: 0.65),
-                      ),
-                      border: InputBorder.none,
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 6),
-                    ),
+                    expand: true,
+                    height: 24,
+                    fontSize: FluentFontSizes.bodySm,
+                    placeholder: '筛选',
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    suffix: _filter.isNotEmpty
+                        ? MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                _filterController.clear();
+                                setState(() => _filter = '');
+                              },
+                              child: Icon(
+                                FluentAppIcons.close,
+                                size: 12,
+                                color: tokens.textSecondary,
+                              ),
+                            ),
+                          )
+                        : null,
                     onChanged: (v) => setState(() => _filter = v),
                   ),
                 ),
-                if (_filter.isNotEmpty)
-                  InkWell(
-                    onTap: () {
-                      _filterController.clear();
-                      setState(() => _filter = '');
-                    },
-                    child: Icon(
-                      Icons.close,
-                      size: 13,
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
               ],
             ),
           ),
@@ -171,11 +179,12 @@ class CommunicationSessionListState extends State<CommunicationSessionList> {
               behavior: HitTestBehavior.opaque,
               onSecondaryTapUp: (event) =>
                   _showMenu(context, event.globalPosition),
-              child: Scrollbar(
+              child: FluentScrollbar(
                 controller: _scrollController,
                 child: ScrollConfiguration(
-                  behavior: ScrollConfiguration.of(context)
-                      .copyWith(scrollbars: false),
+                  behavior: ScrollConfiguration.of(context).copyWith(
+                    scrollbars: false,
+                  ),
                   child: RepaintBoundary(
                     child: ListView.builder(
                       key: const PageStorageKey('session-list-scroll'),
@@ -217,7 +226,7 @@ class CommunicationSessionListState extends State<CommunicationSessionList> {
       await sessions.connect(id, sessions.layout.groups.first);
     } catch (error) {
       if (context.mounted) {
-        showDsToast(error.toString(), kind: DsToastKind.error);
+        showFluentToast(error.toString(), kind: FluentToastKind.error);
       }
     }
   }
@@ -227,32 +236,32 @@ class CommunicationSessionListState extends State<CommunicationSessionList> {
     Offset pointer, [
     ConnectionSnapshot? connection,
   ]) async {
-    final overlay =
-        Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
-    final anchor = overlay.globalToLocal(pointer);
-    // 令 right > left，确保菜单默认从鼠标右下角展开；贴边时仍由菜单布局自动钳位。
-    final action = await showMenu<_SessionAction>(
+    final action = await showFluentContextMenu<_SessionAction>(
       context: context,
-      position: RelativeRect.fromLTRB(anchor.dx, anchor.dy, anchor.dx + 1, 0),
-      items: [
-        const PopupMenuItem(value: _SessionAction.create, child: Text('新建会话')),
+      globalPosition: pointer,
+      entries: [
+        const FluentMenuItem<_SessionAction>(
+          value: _SessionAction.create,
+          label: '新建会话',
+        ),
         if (connection != null) ...[
-          const PopupMenuItem(value: _SessionAction.open, child: Text('打开会话')),
-          const PopupMenuItem(
+          const FluentMenuItem<_SessionAction>(
+            value: _SessionAction.open,
+            label: '打开会话',
+          ),
+          const FluentMenuItem<_SessionAction>(
             value: _SessionAction.duplicate,
-            child: Text('复制会话'),
+            label: '复制会话',
           ),
-          PopupMenuItem(
+          FluentMenuItem<_SessionAction>(
             value: _SessionAction.delete,
+            label: '删除会话',
             enabled: connection.completelyClosed,
-            child: Tooltip(
-              message: connection.completelyClosed ? '删除会话' : '请先断开连接',
-              child: const Text('删除会话'),
-            ),
+            danger: true,
           ),
-          const PopupMenuItem(
+          const FluentMenuItem<_SessionAction>(
             value: _SessionAction.configure,
-            child: Text('会话配置'),
+            label: '会话配置',
           ),
         ],
       ],
@@ -308,15 +317,14 @@ class CommunicationSessionListState extends State<CommunicationSessionList> {
     String? colorDraft;
     String iconDraft = initialIcon;
     String? error;
-    return showDialog<void>(
+    return showFluentDialog<void>(
       context: context,
-      barrierColor: Colors.transparent,
+      barrierColor: _kTransparent,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) {
           final definition = connection?.definition;
           final editable = connection?.completelyClosed ?? true;
-          final theme = Theme.of(context);
-          final colors = theme.colorScheme;
+          final tokens = context.fluentTokens;
           return ConnectionEditor(
             definition: definition,
             runtime: _runtime,
@@ -350,127 +358,149 @@ class CommunicationSessionListState extends State<CommunicationSessionList> {
               }
               Navigator.pop(context);
             },
-
-            builder: (save, fields) => Dialog(
-              insetPadding: const EdgeInsets.all(20),
-              child: SizedBox(
-                key: const ValueKey('session-configuration-dialog'),
-                width: 620,
-                height: 600,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 14, 12, 12),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              definition == null ? '新建会话' : '会话配置',
-                              style: theme.textTheme.titleLarge,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: '关闭',
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints.tightFor(
-                              width: 28,
-                              height: 28,
-                            ),
-                            onPressed: () => Navigator.pop(context),
-                            icon: const Icon(Icons.close, size: 16),
-                          ),
-                        ],
-                      ),
+            builder: (save, fields) => Center(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: ClipRRect(
+                  borderRadius: FluentRadius.overlayBorder,
+                  child: Container(
+                    key: const ValueKey('session-configuration-dialog'),
+                    width: 620,
+                    height: 600,
+                    decoration: BoxDecoration(
+                      color: tokens.bgElevated,
+                      borderRadius: FluentRadius.overlayBorder,
+                      border: Border.all(color: tokens.surfaceStrokeFlyout),
+                      boxShadow: [
+                        BoxShadow(
+                          color: tokens.shadowColor,
+                          blurRadius: 24,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
                     ),
-                    const Divider(height: 1),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (!editable)
-                              Container(
-                                margin: const EdgeInsets.only(bottom: 12),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 8,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: colors.surfaceContainerHigh,
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(
-                                    color: colors.outlineVariant,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 14, 12, 12),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  definition == null ? '新建会话' : '会话配置',
+                                  style: fluentText(
+                                    size: FluentFontSizes.headingSm,
+                                    weight: FontWeight.w600,
+                                    color: tokens.textPrimary,
                                   ),
                                 ),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      Icons.info_outline,
-                                      size: 14,
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        '请在会话中断开连接后再编辑。',
-                                        style: theme.textTheme.bodySmall,
-                                      ),
-                                    ),
-                                  ],
-                                ),
                               ),
-                            Expanded(
-                              child: AbsorbPointer(
-                                absorbing: !editable,
-                                child: ExcludeFocus(
-                                  excluding: !editable,
-                                  child: fields,
-                                ),
-                              ),
-                            ),
-                            if (error != null) ...[
-                              const SizedBox(height: 8),
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxHeight: 60,
-                                ),
-                                child: SingleChildScrollView(
-                                  child: DsErrorMessage(error!),
-                                ),
+                              FluentButton.icon(
+                                icon: FluentAppIcons.close,
+                                tooltip: '关闭',
+                                size: FluentButtonSize.sm,
+                                onPressed: () => Navigator.pop(context),
                               ),
                             ],
-                          ],
-                        ),
-                      ),
-                    ),
-                    const Divider(height: 1),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          OutlinedButton(
-                            onPressed: () => Navigator.pop(context),
-                            child: Text(editable ? '取消' : '关闭'),
                           ),
-                          if (editable) ...[
-                            const SizedBox(width: 8),
-                            FilledButton(
-                              onPressed: () {
-                                if (error != null) {
-                                  setDialogState(() => error = null);
-                                }
-                                save();
-                              },
-                              child: const Text('保存'),
+                        ),
+                        Container(height: 1, color: tokens.borderSubtle),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (!editable)
+                                  Container(
+                                    margin: const EdgeInsets.only(bottom: 12),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: tokens.bgControl,
+                                      borderRadius: FluentRadius.mdBorder,
+                                      border: Border.all(
+                                        color: tokens.borderSubtle,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          FluentAppIcons.info,
+                                          size: 14,
+                                          color: tokens.textSecondary,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            '请在会话中断开连接后再编辑。',
+                                            style: fluentText(
+                                              size: FluentFontSizes.bodySm,
+                                              color: tokens.textSecondary,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                Expanded(
+                                  child: AbsorbPointer(
+                                    absorbing: !editable,
+                                    child: ExcludeFocus(
+                                      excluding: !editable,
+                                      child: fields,
+                                    ),
+                                  ),
+                                ),
+                                if (error != null) ...[
+                                  const SizedBox(height: 8),
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxHeight: 60,
+                                    ),
+                                    child: SingleChildScrollView(
+                                      primary: false,
+                                      child: FluentErrorMessage(error!),
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
-                          ],
-                        ],
-                      ),
+                          ),
+                        ),
+                        Container(height: 1, color: tokens.borderSubtle),
+                        Container(
+                          color: tokens.bgSidebar,
+                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              FluentButton(
+                                label: editable ? '取消' : '关闭',
+                                onPressed: () => Navigator.pop(context),
+                              ),
+                              if (editable) ...[
+                                const SizedBox(width: 8),
+                                FluentButton(
+                                  label: '保存',
+                                  variant: FluentButtonVariant.accent,
+                                  onPressed: () {
+                                    if (error != null) {
+                                      setDialogState(() => error = null);
+                                    }
+                                    save();
+                                  },
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -485,7 +515,7 @@ class CommunicationSessionListState extends State<CommunicationSessionList> {
     try {
       _runtime.removeConnection(connection.id);
     } catch (error) {
-      showDsToast('$error', kind: DsToastKind.error);
+      showFluentToast('$error', kind: FluentToastKind.error);
     }
   }
 }
@@ -560,7 +590,7 @@ class _SessionListRowState extends State<_SessionListRow> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = context.fluentTokens;
     final connection = widget.connection;
     final sessions = widget.sessions;
     final tagIcon = sessions.tagIcon(connection.id);
@@ -576,20 +606,13 @@ class _SessionListRowState extends State<_SessionListRow> {
           },
         ),
       },
-      child: Material(
+      child: ColoredBox(
         key: ValueKey('session-list-${connection.id}'),
-        animationDuration: Duration.zero,
         color: _showFocus || _selected
-            ? Color.alphaBlend(
-                context.tokens.accentSubtle,
-                context.tokens.bgSidebar,
-              )
+            ? Color.alphaBlend(tokens.accentSubtle, tokens.bgSidebar)
             : _hovered
-            ? Color.alphaBlend(
-                context.tokens.bgHover,
-                context.tokens.bgSidebar,
-              )
-            : context.tokens.bgSidebar,
+            ? Color.alphaBlend(tokens.bgHover, tokens.bgSidebar)
+            : tokens.bgSidebar,
         child: Semantics(
           container: true,
           excludeSemantics: true,
@@ -648,7 +671,10 @@ class _SessionListRowState extends State<_SessionListRow> {
                           child: Text(
                             connection.name,
                             overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall,
+                            style: fluentText(
+                              size: FluentFontSizes.bodySm,
+                              color: tokens.textPrimary,
+                            ),
                           ),
                         ),
                       ],

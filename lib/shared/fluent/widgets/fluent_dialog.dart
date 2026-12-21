@@ -58,13 +58,14 @@ Future<T?> showFluentDialog<T>({
   required WidgetBuilder builder,
   bool barrierDismissible = true,
   String barrierLabel = '关闭对话框',
+  Color? barrierColor,
 }) {
   final tokens = context.fluentTokens;
   return showGeneralDialog<T>(
     context: context,
     barrierDismissible: barrierDismissible,
     barrierLabel: barrierLabel,
-    barrierColor: tokens.smokeFill,
+    barrierColor: barrierColor ?? tokens.smokeFill,
     transitionDuration: const Duration(milliseconds: 120),
     pageBuilder: (dialogContext, animation, secondaryAnimation) =>
         SafeArea(child: builder(dialogContext)),

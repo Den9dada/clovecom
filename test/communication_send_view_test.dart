@@ -42,7 +42,7 @@ Future<void> _mount(WidgetTester tester, CommunicationRuntime runtime) async {
   await tester.pumpWidget(
     CoreChangeNotifierProvider<CommunicationRuntime>.value(
       value: runtime,
-      child: const MaterialApp(home: Scaffold(body: SerialPortView())),
+      child: const FluentApp(mountToastHost: false, home: SerialPortView()),
     ),
   );
   await tester.pumpAndSettle();
@@ -131,9 +131,12 @@ void main() {
     expect(_input('b'), findsOneWidget);
 
     final context = tester.element(_input('b'));
-    final dialog = showDialog<void>(
+    final dialog = showFluentDialog<void>(
       context: context,
-      builder: (_) => const AlertDialog(content: TextField(autofocus: true)),
+      builder: (_) => const FluentDialog(
+        title: Text('测试'),
+        content: FluentTextBox(autofocus: true),
+      ),
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -199,7 +202,11 @@ void main() {
     final expandButton = find.byKey(
       const ValueKey('session-workspace-sidebar'),
     );
-    await tester.tap(find.byTooltip('折叠会话列表'));
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) => w is FluentTooltip && w.message == '折叠会话列表',
+      ),
+    );
     await tester.pumpAndSettle();
     expect(sidebar, findsNothing);
     expect(tester.getSize(data).width, greaterThan(width));
@@ -218,9 +225,7 @@ void main() {
     expect(collapsedBounds.top, dockedBounds.top);
     expect(collapsedBounds.bottom, dockedBounds.bottom);
     expect(collapsedBounds.left, tester.getTopRight(data).dx);
-    final dividerColor = Theme.of(tester.element(collapsedBar))
-        .colorScheme
-        .outlineVariant;
+    final dividerColor = tester.element(collapsedBar).fluentTokens.borderSubtle;
     expect((decoration.border as Border).left, BorderSide(color: dividerColor));
 
     for (final scale in [1.25, 1.5]) {
@@ -268,18 +273,28 @@ void main() {
     add(runtime, 'a');
     add(runtime, 'b');
     await _mount(tester, runtime);
-    expect(find.byTooltip('通信管理'), findsNothing);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is FluentTooltip && w.message == '通信管理',
+      ),
+      findsNothing,
+    );
     await openSessionFromList(tester, 'a');
     expect(_tab('a'), findsOneWidget);
     expect(runtime.connection('a').connected, isTrue);
-    final theme = Theme.of(tester.element(_tab('a')));
+    final tokens = tester.element(_tab('a')).fluentTokens;
     final label = tester.widget<Icon>(_tabLabel('a'));
-    expect(label.icon, Icons.square);
+    expect(label.icon, FluentAppIcons.squareFilled);
     expect(
       tester.widget<Text>(_tab('a')).style!.color,
-      theme.colorScheme.onSurface,
+      tokens.textPrimary,
     );
-    expect(find.byTooltip('已连接 · 点击断开'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is FluentTooltip && w.message == '已连接 · 点击断开',
+      ),
+      findsOneWidget,
+    );
     expect(find.text('已连接'), findsNothing);
 
     final toolbar = tester.getRect(
@@ -298,7 +313,7 @@ void main() {
     expect(tester.widget<Text>(statistics).data, 'RX 2 B · TX 0 B');
     await tester.enterText(_input('a'), 'CD');
     await tester.tap(_send('a'));
-    await tester.pumpAndSettle();
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(tester.widget<Text>(statistics).data, 'RX 2 B · TX 2 B');
     final semantics = tester.ensureSemantics();
@@ -318,7 +333,7 @@ void main() {
     }
 
     expect(runtime.connection('b').completelyClosed, isTrue);
-    expect(tester.widget<FilledButton>(_send('a')).onPressed, isNotNull);
+    expect(tester.widget<FluentButton>(_send('a')).onPressed, isNotNull);
     await tester.runAsync(() async {
       await tester.tap(find.byKey(const ValueKey('session-link-a')));
       await Future<void>.delayed(Duration.zero);
@@ -329,9 +344,9 @@ void main() {
     expect(tester.widget<Icon>(_tabLabel('a')).color, label.color);
     expect(
       tester.widget<Text>(_tab('a')).style!.color,
-      theme.colorScheme.error,
+      tokens.statusError,
     );
-    expect(tester.widget<FilledButton>(_send('a')).onPressed, isNull);
+    expect(tester.widget<FluentButton>(_send('a')).onPressed, isNull);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -375,13 +390,11 @@ void main() {
     }))!;
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: CommunicationSessionDataView(
-            session: session,
-            saveDisplay: () {},
-            layoutMenu: const [],
-          ),
+      FluentApp(
+        home: CommunicationSessionDataView(
+          session: session,
+          saveDisplay: () {},
+          layoutMenu: const [],
         ),
       ),
     );
@@ -474,21 +487,19 @@ void main() {
       return session;
     }))!;
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SessionPaneShell(
-            session: session,
-            connection: runtime.connection('a'),
-            saveDisplay: () {},
-            bodyBuilder: (_, commands, onZoomDelta, _) =>
-                CommunicationSessionDataView(
-                  session: session,
-                  saveDisplay: () {},
-                  layoutMenu: const [],
-                  commands: commands,
-                  onZoomDelta: onZoomDelta,
-                ),
-          ),
+      FluentApp(
+        home: SessionPaneShell(
+          session: session,
+          connection: runtime.connection('a'),
+          saveDisplay: () {},
+          bodyBuilder: (_, commands, onZoomDelta, _) =>
+              CommunicationSessionDataView(
+                session: session,
+                saveDisplay: () {},
+                layoutMenu: const [],
+                commands: commands,
+                onZoomDelta: onZoomDelta,
+              ),
         ),
       ),
     );
@@ -916,13 +927,11 @@ void main() {
       return session;
     }))!;
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: CommunicationSessionDataView(
-            session: session,
-            saveDisplay: () {},
-            layoutMenu: const [],
-          ),
+      FluentApp(
+        home: CommunicationSessionDataView(
+          session: session,
+          saveDisplay: () {},
+          layoutMenu: const [],
         ),
       ),
     );
@@ -1164,10 +1173,10 @@ void main() {
     await tester.tap(find.text('合并会话组'));
     await tester.pumpAndSettle();
     expect(find.byType(CommunicationSessionDataView), findsOneWidget);
-    expect(tester.widget<TextField>(_input('b')).controller!.text, 'BB');
+    expect(tester.widget<FluentTextBox>(_input('b')).controller!.text, 'BB');
     await tester.tap(_tab('a'));
     await tester.pumpAndSettle();
-    expect(tester.widget<TextField>(_input('a')).controller!.text, 'AA');
+    expect(tester.widget<FluentTextBox>(_input('a')).controller!.text, 'AA');
 
     final dataView = find.byType(CommunicationSessionDataView);
     final start = tester.getCenter(_tab('b'));
@@ -1611,7 +1620,7 @@ void main() {
     expect(_tab('a'), findsNothing);
     await openSessionFromList(tester, 'a');
     expect(_tab('a'), findsOneWidget);
-    expect(tester.widget<TextField>(_input('a')).controller!.text, isEmpty);
+    expect(tester.widget<FluentTextBox>(_input('a')).controller!.text, isEmpty);
     expect(runtime.loopFor('a') != null, isFalse);
     await tester.enterText(_input('a'), '保留草稿');
     await tester.runAsync(() async {
@@ -1621,16 +1630,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(_tab('a'), findsOneWidget);
     expect(find.text('未连接'), findsNothing);
-    expect(find.byTooltip('未连接 · 点击连接'), findsOneWidget);
-    expect(tester.widget<FilledButton>(_send('a')).onPressed, isNull);
-    expect(tester.widget<TextField>(_input('a')).controller!.text, '保留草稿');
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is FluentTooltip && w.message == '未连接 · 点击连接',
+      ),
+      findsOneWidget,
+    );
+    expect(tester.widget<FluentButton>(_send('a')).onPressed, isNull);
+    expect(tester.widget<FluentTextBox>(_input('a')).controller!.text, '保留草稿');
     await tester.runAsync(() async {
       await tester.tap(find.byKey(const ValueKey('session-link-a')));
       await Future<void>.delayed(Duration.zero);
     });
     await tester.pumpAndSettle();
-    expect(find.byTooltip('已连接 · 点击断开'), findsOneWidget);
-    expect(tester.widget<FilledButton>(_send('a')).onPressed, isNotNull);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is FluentTooltip && w.message == '已连接 · 点击断开',
+      ),
+      findsOneWidget,
+    );
+    expect(tester.widget<FluentButton>(_send('a')).onPressed, isNotNull);
     runtime.stopLoop('b');
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: 100));

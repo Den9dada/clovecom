@@ -5,16 +5,15 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/semantics.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 
 import '../../application/terminal/terminal_engine.dart';
-import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/theme/terminal_color_schemes.dart';
+import '../../../../shared/fluent/fluent.dart';
 import 'terminal_text_highlighter.dart';
 import '../session/session_gutter_kernel.dart';
 
 /// 终端等宽字体名（随应用打包，不依赖系统字体）。
-const kTerminalFontFamily = DesktopTokens.monoFamily;
+const kTerminalFontFamily = 'MapleMonoCN';
 
 /// 视口内的一组预排版渲染指令（可跨帧按行 ID 缓存复用）。
 class _CachedRowRender {
@@ -431,7 +430,12 @@ class RenderTerminalBox extends RenderBox {
     )..pushStyle(
         ui.TextStyle(
           fontFamily: kTerminalFontFamily,
-          fontFamilyFallback: DesktopTokens.monoFallback,
+          fontFamilyFallback: const [
+            'Consolas',
+            'Menlo',
+            'Courier New',
+            'Microsoft YaHei',
+          ],
           fontSize: _fontSize,
           height: 1.25,
         ),
@@ -576,8 +580,8 @@ class RenderTerminalBox extends RenderBox {
     final canvas = context.canvas;
     final dynamicColors = _engine.colors;
     final fallbackTokens = _scheme.isDark
-        ? AppDesignTokens.fallbackDark
-        : AppDesignTokens.fallbackLight;
+        ? FluentDesignTokens.fallbackDark
+        : FluentDesignTokens.fallbackLight;
     final defaultBg = dynamicColors != null
         ? Color(0xFF000000 | dynamicColors.backgroundRgb)
         : (_scheme.background ?? fallbackTokens.bgPanel);
@@ -865,8 +869,8 @@ class RenderTerminalBox extends RenderBox {
 
   void _paintSearchMatches(Canvas canvas, double originX, double originY) {
     final fallbackWarning = _scheme.isDark
-        ? AppDesignTokens.fallbackDark.statusWarning
-        : AppDesignTokens.fallbackLight.statusWarning;
+        ? FluentDesignTokens.fallbackDark.statusWarning
+        : FluentDesignTokens.fallbackLight.statusWarning;
     final normalColor = (_scheme.warning ?? fallbackWarning).withValues(
       alpha: 0.30,
     );

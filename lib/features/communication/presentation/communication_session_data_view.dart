@@ -28,22 +28,17 @@ import 'package:flutter/rendering.dart'
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart'
     show AttributedString, SemanticsConfiguration, SemanticsProperties;
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
-import '../../../shared/design_system/theme/app_design_tokens.dart';
-import '../../../shared/design_system/widgets/app_dropdown.dart';
+import '../../../shared/fluent/fluent.dart';
 import '../../protocol_editor/protocol_editor.dart';
 import '../application/communication_sessions.dart';
 import '../application/debug_session_controller.dart';
 import '../application/session_history.dart';
 import '../application/session_history_search.dart';
-import '../../../shared/design_system/desktop_theme.dart';
-import '../../../shared/design_system/theme/app_theme_controller.dart';
-import '../../../shared/design_system/theme/terminal_color_schemes.dart';
 import 'terminal/terminal_text_highlighter.dart';
-import '../../../shared/design_system/widgets/ds_toast.dart';
 import '../application/communication_session_rows.dart';
 import 'session/debug_session_menu.dart';
 import 'session/debug_session_selection.dart';
@@ -68,7 +63,7 @@ class CommunicationSessionDataView extends StatefulWidget {
   });
   final OpenCommunicationSession session;
   final VoidCallback saveDisplay;
-  final List<Widget> layoutMenu;
+  final List<FluentMenuEntry<void>> layoutMenu;
   final SessionPaneCommandBus? commands;
   final ValueChanged<double>? onZoomDelta;
 
@@ -173,6 +168,11 @@ class _DataViewState extends State<CommunicationSessionDataView>
   final FocusNode _hexSelectionFocus = FocusNode(
     debugLabel: 'HexAsciiSelectionFocus',
   );
+  final FocusNode _selectionFocus = FocusNode(
+    debugLabel: 'DataViewSelectionFocus',
+  );
+  final GlobalKey<SelectableRegionState> _selectableRegionKey =
+      GlobalKey<SelectableRegionState>();
   final _visibleTextLayouts = _VisibleTextLayouts();
   final _timestampLabel = SessionTimestampLabel();
   int get _generation => _debug.windowRevision;
@@ -282,6 +282,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
   }
 
   void _prepareScrollForSeek() {
+    _selectableRegionKey.currentState?.clearSelection();
     _scroll.cancelPendingWheel();
     _scroll.nextLayoutOffset = null;
     _wheelRemainder = 0;
@@ -302,7 +303,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final active = TickerMode.of(context);
+    final active = TickerMode.valuesOf(context).enabled;
     if (_active != active) {
       _active = active;
       if (!active) {
@@ -329,20 +330,36 @@ class _DataViewState extends State<CommunicationSessionDataView>
     final protocols = library?.savedProtocols ?? const <ProtocolDefinition>[];
     if (protocols.isEmpty) {
       if (mounted) {
-        showDsToast('协议库中暂无已保存的解析协议，请先在协议编辑页保存', kind: DsToastKind.warning);
+        showFluentToast('协议库中暂无已保存的解析协议，请先在协议编辑页保存', kind: FluentToastKind.warning);
       }
       return;
     }
-    final picked = await showDialog<ProtocolDefinition>(
+    final picked = await showFluentDialog<ProtocolDefinition>(
       context: context,
-      builder: (context) => SimpleDialog(
+      builder: (context) => FluentDialog(
+        maxWidth: 380,
         title: const Text('选择解析协议'),
-        children: [
-          for (final proto in protocols)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, proto),
-              child: Text(proto.name),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 320),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final proto in protocols)
+                  FluentListItem(
+                    onTap: () => Navigator.pop(context, proto),
+                    child: Text(proto.name),
+                  ),
+              ],
             ),
+          ),
+        ),
+        actions: [
+          FluentButton(
+            label: '取消',
+            onPressed: () => Navigator.pop(context),
+          ),
         ],
       ),
     );
@@ -366,6 +383,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
     _searchFocus.dispose();
     _selection.dispose();
     _hexSelectionFocus.dispose();
+    _selectionFocus.dispose();
     _chromeChanges.dispose();
     _scrollbarPreview.dispose();
     _scrollbarAnchor.dispose();
@@ -529,6 +547,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
   }
 
   void _returnToLatest() {
+    _selectableRegionKey.currentState?.clearSelection();
     _debug.returnToLatest();
     setState(() => _resetViewportShell(resetController: false));
     _scrollToTail(force: true);
@@ -662,7 +681,9 @@ class _DataViewState extends State<CommunicationSessionDataView>
       final row = entry.value.findRenderObject();
       if (row is! RenderBox || !row.attached || !row.hasSize) continue;
       final top = row.localToGlobal(Offset.zero, ancestor: viewport).dy;
-      if (top >= viewport.size.height || top + row.size.height <= 0) continue;
+      if (top >= viewport.size.height - 1e-6 || top + row.size.height <= 1e-6) {
+        continue;
+      }
       best = (sequence: key.$1, byteOffset: key.$2, offset: top);
     }
     return best;
@@ -788,7 +809,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
         if (outcome.anchorFound) {
           _recenter(anchor);
         } else if (outcome.fallbackSequence case final fallbackSeq?) {
-          if (outcome.expired) showDsToast('部分较早历史已轮换');
+          if (outcome.expired) showFluentToast('部分较早历史已轮换');
           _recenter((sequence: fallbackSeq, byteOffset: 0, offset: 0));
         }
       });
@@ -1122,7 +1143,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
       math.max(1.0, viewport / (display.fontSize * 1.4 + 2));
 
   Widget _historyScrollbar(
-    ColorScheme colors,
+    FluentDesignTokens tokens,
     TerminalColorScheme scheme,
   ) => ListenableBuilder(
     listenable: Listenable.merge([
@@ -1250,8 +1271,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
                   children: [
                     Positioned.fill(
                       child: ColoredBox(
-                        color:
-                            scheme.scrollbarTrack ?? colors.surfaceContainerLow,
+                        color: scheme.scrollbarTrack ?? tokens.bgControl,
                       ),
                     ),
                     Positioned(
@@ -1264,7 +1284,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
                         decoration: BoxDecoration(
                           color:
                               scheme.scrollbarThumb ??
-                              colors.onSurfaceVariant.withValues(alpha: 0.55),
+                              tokens.textSecondary.withValues(alpha: 0.55),
                           borderRadius: BorderRadius.circular(4),
                         ),
                       ),
@@ -1334,7 +1354,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
         }
         return;
       }
-      if (outcome.expired) showDsToast('部分较早历史已轮换');
+      if (outcome.expired) showFluentToast('部分较早历史已轮换');
       final center = _center;
       final tailMoved =
           _tailLayout && _window.last.sequence != outcome.previousLast;
@@ -1345,9 +1365,14 @@ class _DataViewState extends State<CommunicationSessionDataView>
             _debug.containsSequence(capturedAnchor.sequence)) {
           _recenter(capturedAnchor);
         } else {
+          final wasTail = _tailLayout;
           _tailLayout = false;
           _center = null;
-          _scroll.nextLayoutOffset = 0;
+          if (wasTail ||
+              older ||
+              (_scroll.hasClients && _scroll.position.pixels < 0)) {
+            _scroll.nextLayoutOffset = 0;
+          }
         }
       }
       advanced = outcome.advanced;
@@ -1390,7 +1415,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
   }
 
   void _reportReadError(Object error) {
-    showDsToast('读取历史失败：$error', kind: DsToastKind.error);
+    showFluentToast('读取历史失败：$error', kind: FluentToastKind.error);
   }
 
   void _changeRows(VoidCallback change) {
@@ -1494,7 +1519,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
       await owner.clear();
       if (mounted && session == owner) _returnToLatest();
     } catch (error) {
-      if (mounted) showDsToast('清空历史失败：$error', kind: DsToastKind.error);
+      if (mounted) showFluentToast('清空历史失败：$error', kind: FluentToastKind.error);
     }
   }
 
@@ -1551,7 +1576,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
   Future<void> _openCustomFrameGapDialog() async {
     final controller = TextEditingController(text: '${display.frameGapMs}');
     String? error;
-    final result = await showDialog<int>(
+    final result = await showFluentDialog<int>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) {
@@ -1569,39 +1594,56 @@ class _DataViewState extends State<CommunicationSessionDataView>
             Navigator.of(context).pop(parsed);
           }
 
-          return AlertDialog(
+          return FluentDialog(
+            maxWidth: 360,
+            error: error,
             title: const Text('自定义超时断帧时间'),
-            content: SizedBox(
-              width: 300,
-              child: TextField(
-                key: const ValueKey('session-framing-timeout-input'),
-                controller: controller,
-                autofocus: true,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: InputDecoration(
-                  labelText: '帧间超时阈值',
-                  suffixText: 'ms',
-                  helperText:
-                      '相邻接收数据间隔超过该时间则自动断帧（${SessionDisplay.minFrameGapMs} ~ ${SessionDisplay.maxFrameGapMs} ms）',
-                  errorText: error,
-                  isDense: true,
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FluentTextBox(
+                  key: const ValueKey('session-framing-timeout-input'),
+                  controller: controller,
+                  autofocus: true,
+                  label: '帧间超时阈值',
+                  suffix: Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Text(
+                      'ms',
+                      style: fluentText(
+                        size: FluentFontSizes.bodySm,
+                        color: context.fluentTokens.textSecondary,
+                      ),
+                    ),
+                  ),
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  onChanged: (_) {
+                    if (error != null) setDialogState(() => error = null);
+                  },
+                  onSubmitted: (_) => submit(),
                 ),
-                onChanged: (_) {
-                  if (error != null) setDialogState(() => error = null);
-                },
-                onSubmitted: (_) => submit(),
-              ),
+                const SizedBox(height: 6),
+                Text(
+                  '相邻接收数据间隔超过该时间则自动断帧（${SessionDisplay.minFrameGapMs} ~ ${SessionDisplay.maxFrameGapMs} ms）',
+                  style: fluentText(
+                    size: FluentFontSizes.bodySm,
+                    color: context.fluentTokens.textSecondary,
+                  ),
+                ),
+              ],
             ),
             actions: [
-              TextButton(
+              FluentButton(
+                label: '取消',
                 onPressed: () => Navigator.of(context).pop(),
-                child: const Text('取消'),
               ),
-              FilledButton(
+              FluentButton(
                 key: const ValueKey('session-framing-timeout-save'),
+                label: '应用',
+                variant: FluentButtonVariant.accent,
                 onPressed: submit,
-                child: const Text('应用'),
               ),
             ],
           );
@@ -1614,7 +1656,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
     }
   }
 
-  List<Widget> _dataActions() {
+  List<FluentMenuEntry<void>> _dataActions() {
     final hasHexSelection = display.hexAscii && _selection.hex.value != null;
     return buildDebugSessionMenu(
       session: session,
@@ -1750,12 +1792,8 @@ class _DataViewState extends State<CommunicationSessionDataView>
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final scheme =
-        theme.extension<TerminalThemeExtension>()?.scheme ??
-        AppThemeScope.maybeOf(context)?.scheme ??
-        defaultTerminalColorScheme;
+    final tokens = context.fluentTokens;
+    final scheme = context.terminalScheme;
     return LayoutBuilder(
       builder: (context, constraints) {
         final gutter = math.min(_gutterWidth, constraints.maxWidth * 0.55);
@@ -1804,7 +1842,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
                         listenable: _viewportChanges,
                         builder: (context, _) => _dataViewport(
                           context,
-                          colors,
+                          tokens,
                           scheme,
                           gutter,
                           constraints.maxWidth -
@@ -1825,7 +1863,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
                     behavior: HitTestBehavior.opaque,
                     onPointerSignal: _handleScrollbarPointerSignal,
                     child: RepaintBoundary(
-                      child: _historyScrollbar(colors, scheme),
+                      child: _historyScrollbar(tokens, scheme),
                     ),
                   ),
                 ),
@@ -1833,14 +1871,14 @@ class _DataViewState extends State<CommunicationSessionDataView>
                   Positioned(
                     right: _scrollbarWidth + 8,
                     top: 8,
-                    child: _buildSearchOverlay(colors),
+                    child: _buildSearchOverlay(tokens),
                   ),
                 Positioned(
                   right: _scrollbarWidth + 12,
                   bottom: 14,
                   child: ListenableBuilder(
                     listenable: _chromeChanges,
-                    builder: (_, _) => _floatingFollowCapsule(colors, scheme),
+                    builder: (_, _) => _floatingFollowCapsule(tokens, scheme),
                   ),
                 ),
                 sessionMenuAnchor(_dataActions),
@@ -1861,7 +1899,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
 
   Widget _dataViewport(
     BuildContext context,
-    ColorScheme colors,
+    FluentDesignTokens tokens,
     TerminalColorScheme scheme,
     double gutter,
     double contentWidth,
@@ -1869,11 +1907,9 @@ class _DataViewState extends State<CommunicationSessionDataView>
     final defaultText = DefaultTextStyle.of(context);
     final gutterStyle = (
       text: defaultText.style.merge(
-        TextStyle(
-          fontFamily: DesktopTokens.monoFamily,
-          fontFamilyFallback: DesktopTokens.monoFallback,
-          fontSize: display.fontSize,
-          color: scheme.gutterTimestamp ?? colors.onSurfaceVariant,
+        fluentMono(
+          size: display.fontSize,
+          color: scheme.gutterTimestamp ?? tokens.textSecondary,
         ),
       ),
       direction: Directionality.of(context),
@@ -1887,11 +1923,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
       final probe = TextPainter(
         text: TextSpan(
           text: '0123456789ABCDEF',
-          style: TextStyle(
-            fontFamily: DesktopTokens.monoFamily,
-            fontFamilyFallback: DesktopTokens.monoFallback,
-            fontSize: display.fontSize,
-          ),
+          style: fluentMono(size: display.fontSize),
         ),
         textDirection: gutterStyle.direction,
         textScaler: gutterStyle.scaler,
@@ -1950,9 +1982,9 @@ class _DataViewState extends State<CommunicationSessionDataView>
           : null,
       fontSize: display.fontSize,
       scheme: scheme,
-      timestampColor: scheme.gutterTimestamp ?? colors.onSurfaceVariant,
-      lineNumberColor: scheme.gutterLineNumber ?? colors.onSurfaceVariant,
-      noticeColor: scheme.notice ?? colors.error,
+      timestampColor: scheme.gutterTimestamp ?? tokens.textSecondary,
+      lineNumberColor: scheme.gutterLineNumber ?? tokens.textSecondary,
+      noticeColor: scheme.notice ?? tokens.statusError,
       txColor: scheme.tx,
       rxColor: scheme.rx,
       rxTextColor: scheme.foreground ?? scheme.rx,
@@ -2040,7 +2072,10 @@ class _DataViewState extends State<CommunicationSessionDataView>
             );
     }
 
-    final selectionArea = SelectionArea(
+    final selectionArea = SelectableRegion(
+      key: _selectableRegionKey,
+      focusNode: _selectionFocus,
+      selectionControls: emptyTextSelectionControls,
       contextMenuBuilder: (context, state) => const SizedBox.shrink(),
       onSelectionChanged: (selection) =>
           _selection.text = selection?.plainText ?? '',
@@ -2081,39 +2116,32 @@ class _DataViewState extends State<CommunicationSessionDataView>
       ),
     );
     if (scheme.selection == null) return selectionArea;
-    return Theme(
-      data: Theme.of(context).copyWith(
-        textSelectionTheme: TextSelectionThemeData(
-          selectionColor: scheme.selection,
-        ),
-      ),
+    return DefaultSelectionStyle.merge(
+      selectionColor: scheme.selection,
       child: selectionArea,
     );
   }
 
   Widget _floatingFollowCapsule(
-    ColorScheme colors,
+    FluentDesignTokens tokens,
     TerminalColorScheme scheme,
   ) {
     if (_debug.paused) {
       final pausedBacklog = _debug.pausedBacklog;
-      final tokens = context.tokens;
-      return FilledButton.icon(
+      return FluentButton(
         key: ValueKey('session-pause-${session.id}'),
+        label: pausedBacklog > 0 ? '已暂停 +$pausedBacklog' : '已暂停',
+        icon: FluentAppIcons.play,
+        variant: FluentButtonVariant.accent,
         onPressed: _togglePause,
-        style: FilledButton.styleFrom(
-          backgroundColor: scheme.warning ?? tokens.statusWarning,
-          foregroundColor: tokens.accentFg,
-        ),
-        icon: const Icon(Icons.play_arrow, size: 14),
-        label: Text(pausedBacklog > 0 ? '已暂停 +$pausedBacklog' : '已暂停'),
       );
     }
     if (!_following && _window.isNotEmpty) {
-      return FilledButton.icon(
+      return FluentButton(
+        label: '回到最新',
+        icon: FluentAppIcons.arrowDown,
+        variant: FluentButtonVariant.accent,
         onPressed: _returnToLatest,
-        icon: const Icon(Icons.arrow_downward, size: 14),
-        label: const Text('回到最新'),
       );
     }
     return const SizedBox.shrink();
@@ -2167,8 +2195,8 @@ class _DataViewState extends State<CommunicationSessionDataView>
     // 进入历史回看时仍复用已挂载的行，保留行内的文本选择状态。
     // 新建的历史行可单独缓存绘制，实时行由整个数据区隔离重绘。
     final fallbackTokens = style.scheme.isDark
-        ? AppDesignTokens.fallbackDark
-        : AppDesignTokens.fallbackLight;
+        ? FluentDesignTokens.fallbackDark
+        : FluentDesignTokens.fallbackLight;
     final highlightedContent = isSearchHit
         ? ColoredBox(
             color: (style.scheme.warning ?? fallbackTokens.statusWarning)
@@ -2185,7 +2213,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
     );
   }
 
-  Widget _buildSearchOverlay(ColorScheme colors) {
+  Widget _buildSearchOverlay(FluentDesignTokens tokens) {
     return SessionSearchBar(
       controller: _searchController,
       focusNode: _searchFocus,
@@ -2200,56 +2228,48 @@ class _DataViewState extends State<CommunicationSessionDataView>
       onNext: () => _debug.stepSearchHit(1),
       onClose: _toggleSearch,
       filters: [
-        AppPopupMenuButton<SessionSearchKind>(
+        FluentMenuButton<SessionSearchKind>(
           tooltip: '匹配模式',
-          initialValue: _debug.searchKind,
-          menuWidth: 112,
+          minWidth: 112,
           onSelected: _debug.setSearchKind,
-          itemBuilder: (_) => [
+          entries: [
             for (final k in SessionSearchKind.values)
-              PopupMenuItem<SessionSearchKind>(
+              FluentMenuItem<SessionSearchKind>(
                 value: k,
-                height: 30,
-                child: Text(
-                  k.label,
-                  style: TextStyle(fontSize: TraeWorkFontSizes.bodySm),
-                ),
+                label: k.label,
+                selected: _debug.searchKind == k,
               ),
           ],
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
             child: Text(
               _debug.searchKind.label,
-              style: TextStyle(
-                fontSize: TraeWorkFontSizes.bodySm,
-                color: colors.primary,
+              style: fluentText(
+                size: FluentFontSizes.bodySm,
+                color: tokens.accentPrimary,
               ),
             ),
           ),
         ),
-        AppPopupMenuButton<SessionSearchDirection>(
+        FluentMenuButton<SessionSearchDirection>(
           tooltip: '方向筛选',
-          initialValue: _debug.searchDirection,
-          menuWidth: 112,
+          minWidth: 112,
           onSelected: _debug.setSearchDirection,
-          itemBuilder: (_) => [
+          entries: [
             for (final d in SessionSearchDirection.values)
-              PopupMenuItem<SessionSearchDirection>(
+              FluentMenuItem<SessionSearchDirection>(
                 value: d,
-                height: 30,
-                child: Text(
-                  d.label,
-                  style: TextStyle(fontSize: TraeWorkFontSizes.bodySm),
-                ),
+                label: d.label,
+                selected: _debug.searchDirection == d,
               ),
           ],
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
             child: Text(
               _debug.searchDirection.label,
-              style: TextStyle(
-                fontSize: TraeWorkFontSizes.bodySm,
-                color: colors.onSurfaceVariant,
+              style: fluentText(
+                size: FluentFontSizes.bodySm,
+                color: tokens.textSecondary,
               ),
             ),
           ),
@@ -2263,9 +2283,9 @@ class _DataViewState extends State<CommunicationSessionDataView>
     if (copied == null) return;
     await Clipboard.setData(ClipboardData(text: copied.text));
     if (mounted) {
-      showDsToast(
+      showFluentToast(
         '已复制 ${copied.byteCount} 字节 (${copied.fromAscii ? "ASCII" : "HEX"})',
-        kind: DsToastKind.success,
+        kind: FluentToastKind.success,
       );
     }
   }

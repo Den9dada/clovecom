@@ -12,10 +12,11 @@ import 'package:clovecom_core/features/communication/application/network/interfa
 import 'package:clovecom/features/communication/presentation/quick_command_panel.dart';
 import 'package:clovecom/features/communication/presentation/serial_port_view.dart';
 import 'package:clovecom/shared/platform/core_listenable_bridge.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../src/application/communication_runtime_test.dart' show FakeTransport;
@@ -57,7 +58,7 @@ void main() {
     await tester.pumpWidget(
       CoreChangeNotifierProvider<CommunicationRuntime>.value(
         value: runtime,
-        child: const MaterialApp(home: Scaffold(body: SerialPortView())),
+        child: const FluentApp(home: SerialPortView()),
       ),
     );
     await tester.pumpAndSettle();
@@ -66,7 +67,11 @@ void main() {
     final gearRect = tester.getRect(
       find.byKey(const ValueKey('right-sidebar-gear-top')),
     );
-    final collapseRect = tester.getRect(find.byTooltip('折叠会话列表'));
+    final collapseRect = tester.getRect(
+      find.byWidgetPredicate(
+        (w) => w is FluentTooltip && w.message == '折叠会话列表',
+      ),
+    );
     expect(gearRect.right, lessThanOrEqualTo(collapseRect.left + 1));
     expect(gearRect.center.dy, closeTo(collapseRect.center.dy, 2));
 
@@ -161,7 +166,7 @@ void main() {
     // 3. 新建一条 HEX 快捷指令并点击发送（内嵌编辑器展开，无弹窗）
     await tester.tap(find.byKey(const ValueKey('quick-command-empty-add')));
     await tester.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(FluentDialog), findsNothing);
     expect(
       find.byKey(const ValueKey('quick-command-inline-editor')),
       findsOneWidget,
@@ -191,7 +196,12 @@ void main() {
     expect(delayRect.width, greaterThanOrEqualTo(60));
     expect(repeatRect.width, closeTo(delayRect.width, 0.5));
     expect(find.text('ms'), findsNothing);
-    expect(find.byTooltip('单位：ms'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is FluentTooltip && w.message == '单位：ms',
+      ),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('quick-command-close')), findsOneWidget);
     expect(find.byKey(const ValueKey('quick-command-cancel')), findsNothing);
     final saveRect = tester.getRect(
@@ -322,7 +332,7 @@ void main() {
     await tester.pumpWidget(
       CoreChangeNotifierProvider<CommunicationRuntime>.value(
         value: runtime,
-        child: const MaterialApp(home: Scaffold(body: SerialPortView())),
+        child: const FluentApp(home: SerialPortView()),
       ),
     );
     await tester.pumpAndSettle();
@@ -403,7 +413,13 @@ void main() {
     expect(find.text('01'), findsNothing);
     expect(find.text('02'), findsNothing);
     expect(find.text('03'), findsNothing);
-    expect(find.byIcon(Icons.shortcut_rounded), findsNWidgets(3));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('quick-command-panel')),
+        matching: find.byIcon(FluentAppIcons.send),
+      ),
+      findsNWidgets(3),
+    );
     expect(find.text('T'), findsNWidgets(3));
 
     // 单击不同行在单帧内立即切换选中背景，无双击 300ms 延迟
@@ -500,8 +516,8 @@ void main() {
         value: library,
         child: CoreChangeNotifierProvider<CommunicationRuntime>.value(
           value: runtime,
-          child: const MaterialApp(
-            home: Scaffold(body: SerialPortView()),
+          child: const FluentApp(
+            home: SerialPortView(),
           ),
         ),
       ),
@@ -564,7 +580,7 @@ void main() {
     await tester.pumpWidget(
       CoreChangeNotifierProvider<CommunicationRuntime>.value(
         value: runtime,
-        child: const MaterialApp(home: Scaffold(body: SerialPortView())),
+        child: const FluentApp(home: SerialPortView()),
       ),
     );
     await tester.pumpAndSettle();
@@ -583,7 +599,7 @@ void main() {
     await tester.pump();
     expect(
       tester
-          .widget<TextField>(find.byKey(const ValueKey('session-list-filter')))
+          .widget<FluentTextBox>(find.byKey(const ValueKey('session-list-filter')))
           .controller!
           .text,
       'COM9',
@@ -633,7 +649,7 @@ void main() {
     await tester.pumpWidget(
       CoreChangeNotifierProvider<CommunicationRuntime>.value(
         value: runtime,
-        child: const MaterialApp(home: Scaffold(body: SerialPortView())),
+        child: const FluentApp(home: SerialPortView()),
       ),
     );
     await tester.pumpAndSettle();
@@ -708,7 +724,7 @@ void main() {
     await tester.pumpWidget(
       CoreChangeNotifierProvider<CommunicationRuntime>.value(
         value: runtime,
-        child: const MaterialApp(home: Scaffold(body: SerialPortView())),
+        child: const FluentApp(home: SerialPortView()),
       ),
     );
     await tester.pumpAndSettle();
@@ -750,7 +766,7 @@ void main() {
     final context = tester.element(
       find.byKey(const ValueKey('quick-command-panel')),
     );
-    final selectedColor = Theme.of(context).colorScheme.secondaryContainer;
+    final selectedColor = context.fluentTokens.accentSubtle;
 
     // 1. 普通单击选中第 0 行
     await tester.tap(find.text('AT+A'));

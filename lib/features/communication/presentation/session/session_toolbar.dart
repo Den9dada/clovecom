@@ -1,11 +1,10 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
-
-import '../../../../shared/design_system/theme/app_design_tokens.dart';
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../../../shared/fluent/fluent.dart';
 import '../../application/communication_sessions.dart';
-import '../../../../shared/design_system/desktop_theme.dart';
 
 /// 通信会话顶部精简共享工具栏（双模式共用）。
 ///
@@ -53,7 +52,7 @@ class _SessionToolbarState extends State<SessionToolbar> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final active = TickerMode.of(context);
+    final active = TickerMode.valuesOf(context).enabled;
     if (active == _active) return;
     _active = active;
     _rateTimer?.cancel();
@@ -156,7 +155,7 @@ class _SessionToolbarState extends State<SessionToolbar> {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
+    final tokens = context.fluentTokens;
     final toolbarBg = tokens.bgPanel;
     final toolbarFg = tokens.textSecondary;
     final connection = widget.connection;
@@ -175,32 +174,42 @@ class _SessionToolbarState extends State<SessionToolbar> {
           child: Row(
             children: [
               const SizedBox(width: 8),
-              SizedBox(
-                width: 24,
-                height: 20,
-                child: IconButton(
-                  key: ValueKey('session-link-${session.id}'),
-                  tooltip: connected ? '已连接 · 点击断开' : '未连接 · 点击连接',
-                  onPressed: widget.onToggleConnection,
-                  style: IconButton.styleFrom(
-                    padding: EdgeInsets.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    backgroundColor: connected
-                        ? tokens.statusSuccessBg
-                        : tokens.bgElevated,
-                    foregroundColor: connected
-                        ? tokens.statusSuccess
-                        : tokens.textPrimary,
-                    shape: const RoundedRectangleBorder(
-                      borderRadius: AppRadius.smBorder,
-                    ),
-                    side: BorderSide(
+              FluentTooltip(
+                message: connected ? '已连接 · 点击断开' : '未连接 · 点击连接',
+                child: SizedBox(
+                  width: 24,
+                  height: 20,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
                       color: connected
-                          ? tokens.statusSuccess.withValues(alpha: 0.4)
-                          : tokens.borderDefault,
+                          ? tokens.statusSuccessBg
+                          : tokens.bgElevated,
+                      borderRadius: FluentRadius.smBorder,
+                      border: Border.all(
+                        color: connected
+                            ? tokens.statusSuccess.withValues(alpha: 0.4)
+                            : tokens.borderDefault,
+                      ),
+                    ),
+                    child: FluentInteraction(
+                      key: ValueKey('session-link-${session.id}'),
+                      semanticsButton: true,
+                      semanticsLabel: connected ? '已连接 · 点击断开' : '未连接 · 点击连接',
+                      onTap: widget.onToggleConnection,
+                      borderRadius: FluentRadius.smBorder,
+                      child: Center(
+                        child: Icon(
+                          connected
+                              ? FluentAppIcons.link
+                              : FluentAppIcons.linkOff,
+                          size: 13,
+                          color: connected
+                              ? tokens.statusSuccess
+                              : tokens.textPrimary,
+                        ),
+                      ),
                     ),
                   ),
-                  icon: Icon(connected ? Icons.link : Icons.link_off, size: 13),
                 ),
               ),
               Expanded(
@@ -208,7 +217,7 @@ class _SessionToolbarState extends State<SessionToolbar> {
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: Align(
                     alignment: Alignment.centerRight,
-                    child: Tooltip(
+                    child: FluentTooltip(
                       message:
                           '接收 ${session.receivedPackets} 次 · 发送 ${session.sentPackets} 次',
                       child: Text(
@@ -216,9 +225,8 @@ class _SessionToolbarState extends State<SessionToolbar> {
                         'TX ${session.sentBytes} B${_formatRate(_txRateBps)}',
                         key: ValueKey('session-statistics-${session.id}'),
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: DesktopTokens.monoFamily,
-                          fontSize: TraeWorkFontSizes.bodySm,
+                        style: fluentMono(
+                          size: FluentFontSizes.bodySm,
                           color: tokens.textSecondary,
                         ),
                       ),

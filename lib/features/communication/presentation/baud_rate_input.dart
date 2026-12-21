@@ -1,7 +1,7 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
-import '../../../shared/design_system/widgets/app_dropdown.dart';
+import '../../../shared/fluent/fluent.dart';
 
 /// 支持直接输入及常用值选择；有效输入立即同步至串口配置。
 class BaudRateInput extends StatefulWidget {
@@ -19,6 +19,7 @@ class BaudRateInput extends StatefulWidget {
 }
 
 class _BaudRateInputState extends State<BaudRateInput> {
+  final _anchorKey = GlobalKey();
   late final _controller = TextEditingController(text: '${widget.value}');
   final _focusNode = FocusNode();
   static const _presets = [
@@ -70,57 +71,63 @@ class _BaudRateInputState extends State<BaudRateInput> {
 
   @override
   Widget build(BuildContext context) {
+    final enabled = widget.onChanged != null;
+    final tokens = context.fluentTokens;
     return LayoutBuilder(
       builder: (context, constraints) {
-        return AppPopupMenuButton<int>(
-          enabled: widget.onChanged != null,
-          initialValue: widget.value,
-          menuWidth: constraints.hasBoundedWidth ? constraints.maxWidth : null,
-          menuMaxHeight: 280,
-          itemBuilder: (_) => _presets
-              .map((rate) => PopupMenuItem(value: rate, child: Text('$rate')))
-              .toList(),
-          onSelected: (rate) {
-            setState(() => _controller.text = '$rate');
-            widget.onChanged?.call(rate);
-          },
-          anchorBuilder: (context, toggle, menuFocusNode) => TextField(
-            controller: _controller,
-            focusNode: _focusNode,
-            enabled: widget.onChanged != null,
-            keyboardType: TextInputType.number,
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(10),
+        final menuWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : 180.0;
+        return FluentTextBox(
+          key: _anchorKey,
+          controller: _controller,
+          focusNode: _focusNode,
+          enabled: enabled,
+          expand: true,
+          keyboardType: TextInputType.number,
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(10),
+          ],
+          errorText: _parsed == null ? '请输入有效的正整数' : null,
+          padding: const EdgeInsets.only(left: 10, right: 2),
+          suffix: FluentMenuButton<int>(
+            anchorKey: _anchorKey,
+            enabled: enabled,
+            tooltip: '常用波特率',
+            minWidth: menuWidth,
+            maxWidth: menuWidth,
+            maxHeight: 280,
+            entries: [
+              for (final rate in _presets)
+                FluentMenuItem<int>(
+                  value: rate,
+                  label: '$rate',
+                  selected: rate == widget.value,
+                ),
             ],
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-            decoration: InputDecoration(
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 8,
-              ),
-              errorText: _parsed == null ? '请输入有效的正整数' : null,
-              suffixIconConstraints: const BoxConstraints.tightFor(
-                width: 32,
-                height: 32,
-              ),
-              suffixIcon: IconButton(
-                focusNode: menuFocusNode,
-                tooltip: '常用波特率',
-                icon: const Icon(Icons.arrow_drop_down, size: 20),
-                onPressed: widget.onChanged != null ? toggle : null,
+            onSelected: (rate) {
+              setState(() => _controller.text = '$rate');
+              widget.onChanged?.call(rate);
+            },
+            child: SizedBox(
+              width: 24,
+              height: 24,
+              child: Center(
+                child: Icon(
+                  FluentAppIcons.chevronDown,
+                  size: 13,
+                  color: enabled ? tokens.textSecondary : tokens.textDisabled,
+                ),
               ),
             ),
-            onChanged: (_) {
-              setState(() {});
-              final value = _parsed;
-              if (value != null) widget.onChanged?.call(value);
-            },
-            onSubmitted: (_) => _focusNode.unfocus(),
           ),
+          onChanged: (_) {
+            setState(() {});
+            final value = _parsed;
+            if (value != null) widget.onChanged?.call(value);
+          },
+          onSubmitted: (_) => _focusNode.unfocus(),
         );
       },
     );
