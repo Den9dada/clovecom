@@ -23,3 +23,4 @@ export 'widgets/fluent_text_box.dart';
 export 'widgets/fluent_theme_menu.dart';
 export 'widgets/fluent_toast.dart';
 export 'widgets/fluent_tooltip.dart';
+export 'widgets/hex_input_formatter.dart';

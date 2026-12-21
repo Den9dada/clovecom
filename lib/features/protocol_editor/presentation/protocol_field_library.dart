@@ -1,12 +1,8 @@
-import 'package:material_ui/material_ui.dart';
-
 import 'package:clovecom_core/features/protocol_editor/application/drafts.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../../shared/fluent/fluent.dart';
 import '../protocol_editor.dart';
-import '../../../shared/design_system/desktop_theme.dart';
-import '../../../shared/design_system/theme/app_design_tokens.dart';
-import '../../../shared/design_system/widgets/ds_toast.dart';
-import '../../../shared/design_system/widgets/ds_widgets.dart';
-import '../../../shared/design_system/widgets/desktop_scroll.dart';
 
 class ProtocolFieldLibrary extends StatefulWidget {
   const ProtocolFieldLibrary({
@@ -15,6 +11,7 @@ class ProtocolFieldLibrary extends StatefulWidget {
     required this.collapsed,
     required this.onToggle,
   });
+
   final ProtocolDraft? draft;
   final bool collapsed;
   final VoidCallback onToggle;
@@ -59,12 +56,12 @@ class _ProtocolFieldLibraryState extends State<ProtocolFieldLibrary> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.tokens;
     return Container(
       key: const ValueKey('protocol-field-library'),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        border: Border(bottom: BorderSide(color: colors.outlineVariant)),
+        color: tokens.bgSidebar,
+        border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
       ),
       child: Stack(
         children: [
@@ -81,8 +78,8 @@ class _ProtocolFieldLibraryState extends State<ProtocolFieldLibrary> {
                       children: [
                         Text(
                           '字段库',
-                          style: traeworkText(
-                            size: TraeWorkFontSizes.bodyMd,
+                          style: fluentText(
+                            size: FluentFontSizes.bodyMd,
                             weight: FontWeight.w600,
                           ),
                         ),
@@ -92,9 +89,9 @@ class _ProtocolFieldLibraryState extends State<ProtocolFieldLibrary> {
                             '点击字段添加到当前消息',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: traeworkText(
-                              size: TraeWorkFontSizes.bodySm,
-                              color: colors.onSurfaceVariant,
+                            style: fluentText(
+                              size: FluentFontSizes.bodySm,
+                              color: tokens.textSecondary,
                             ),
                           ),
                         ),
@@ -111,27 +108,39 @@ class _ProtocolFieldLibraryState extends State<ProtocolFieldLibrary> {
             bottom: 0,
             child: Center(
               child: Opacity(
-                opacity: 0.6,
-                child: Tooltip(
+                opacity: 0.72,
+                child: FluentTooltip(
                   message: widget.collapsed ? '展开字段库' : '折叠字段库',
                   child: SizedBox(
                     width: 56,
                     height: 16,
-                    child: Material(
-                      color: context.tokens.bgElevated,
-                      elevation: 2,
-                      shadowColor: context.tokens.shadowColor,
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(AppRadius.lg),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: tokens.bgElevated,
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(FluentRadius.overlay),
+                        ),
+                        border: Border.all(color: tokens.borderSubtle),
+                        boxShadow: [
+                          BoxShadow(
+                            color: tokens.shadowColor,
+                            blurRadius: 4,
+                            offset: const Offset(0, -1),
+                          ),
+                        ],
                       ),
-                      child: DsInteraction(
+                      child: FluentInteraction(
                         key: const ValueKey('field-library-toggle'),
+                        showBorder: false,
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(FluentRadius.overlay),
+                        ),
                         onTap: widget.onToggle,
                         child: Icon(
                           widget.collapsed
-                              ? Icons.expand_more
-                              : Icons.expand_less,
-                          size: 18,
+                              ? FluentAppIcons.chevronDown
+                              : FluentAppIcons.chevronUp,
+                          size: 14,
                         ),
                       ),
                     ),
@@ -161,8 +170,8 @@ class _ProtocolFieldLibraryState extends State<ProtocolFieldLibrary> {
                     alignment: Alignment.centerLeft,
                     child: Text(
                       title,
-                      style: traeworkText(
-                        size: TraeWorkFontSizes.bodySm,
+                      style: fluentText(
+                        size: FluentFontSizes.bodySm,
                         color: context.tokens.textMuted,
                       ),
                     ),
@@ -220,52 +229,59 @@ class _ProtocolFieldLibraryState extends State<ProtocolFieldLibrary> {
     ),
   );
 
-  Widget _overflowHint({required bool left}) => Positioned(
-    left: left ? 0 : null,
-    right: left ? null : 0,
-    top: 0,
-    bottom: 0,
-    child: IgnorePointer(
-      child: Container(
-        key: ValueKey(
-          left ? 'field-library-more-left' : 'field-library-more-right',
-        ),
-        width: 32,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: left ? Alignment.centerLeft : Alignment.centerRight,
-            end: left ? Alignment.centerRight : Alignment.centerLeft,
-            colors: [
-              Theme.of(context).colorScheme.surfaceContainerLow,
-              Theme.of(context).colorScheme.surfaceContainerLow
-                  .withValues(alpha: 0),
-            ],
+  Widget _overflowHint({required bool left}) {
+    final tokens = context.tokens;
+    return Positioned(
+      left: left ? 0 : null,
+      right: left ? null : 0,
+      top: 0,
+      bottom: 0,
+      child: IgnorePointer(
+        child: Container(
+          key: ValueKey(
+            left ? 'field-library-more-left' : 'field-library-more-right',
           ),
-        ),
-        child: Align(
-          alignment: left ? Alignment.centerLeft : Alignment.centerRight,
-          child: Icon(
-            left ? Icons.chevron_left : Icons.chevron_right,
-            color: Theme.of(context).colorScheme.primary,
-            size: 20,
+          width: 32,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: left ? Alignment.centerLeft : Alignment.centerRight,
+              end: left ? Alignment.centerRight : Alignment.centerLeft,
+              colors: [
+                tokens.bgSidebar,
+                tokens.bgSidebar.withValues(alpha: 0),
+              ],
+            ),
+          ),
+          child: Align(
+            alignment: left ? Alignment.centerLeft : Alignment.centerRight,
+            child: Icon(
+              left ? FluentAppIcons.chevronLeft : FluentAppIcons.chevronRight,
+              color: tokens.accentPrimary,
+              size: 16,
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _buildItem(_LibraryItem item) {
+    final tokens = context.tokens;
     return SizedBox(
       width: item.type == 'message-type' ? 160 : 128,
       height: 36,
-      child: Tooltip(
+      child: FluentTooltip(
         message: item.attributes,
         waitDuration: const Duration(milliseconds: 400),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          child: DsInteraction(
-            variant: DsInteractionVariant.secondary,
+          child: FluentInteraction(
+            variant: FluentInteractionVariant.standard,
             key: ValueKey('library-item-${item.type}'),
+            padding: const EdgeInsets.symmetric(
+              horizontal: FluentSpacing.s8,
+              vertical: FluentSpacing.s6,
+            ),
             onTap: widget.draft == null || widget.draft!.messageCount == 0
                 ? null
                 : () {
@@ -287,41 +303,33 @@ class _ProtocolFieldLibraryState extends State<ProtocolFieldLibrary> {
                         }),
                       );
                     } catch (error) {
-                      showDsToast('字段添加失败：$error');
+                      showFluentToast(
+                        '字段添加失败：$error',
+                        kind: FluentToastKind.error,
+                      );
                     }
                   },
-            child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: TraeWorkSpacers.s8,
-                vertical: TraeWorkSpacers.s6,
-              ),
-
-              child: Row(
-                children: [
-                  Icon(
-                    item.icon,
-                    size: 14,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: TraeWorkSpacers.s6),
-                  Expanded(
-                    child: Text(
-                      item.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: traeworkText(
-                        size: TraeWorkFontSizes.bodySm,
-                        color: Theme.of(context).colorScheme.onSurface,
-                      ),
+            child: Row(
+              children: [
+                Icon(item.icon, size: 14, color: tokens.textSecondary),
+                const SizedBox(width: FluentSpacing.s6),
+                Expanded(
+                  child: Text(
+                    item.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: fluentText(
+                      size: FluentFontSizes.bodySm,
+                      color: tokens.textPrimary,
                     ),
                   ),
-                  Icon(
-                    Icons.add,
-                    size: 12,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ],
-              ),
+                ),
+                Icon(
+                  FluentAppIcons.add,
+                  size: 12,
+                  color: tokens.textSecondary,
+                ),
+              ],
             ),
           ),
         ),
@@ -330,35 +338,55 @@ class _ProtocolFieldLibraryState extends State<ProtocolFieldLibrary> {
   }
 
   List<_LibraryItem> get _basicTypes => const [
-    _LibraryItem(label: 'Header', icon: Icons.first_page, type: 'header'),
-    _LibraryItem(label: 'Tail', icon: Icons.last_page, type: 'tail'),
-    _LibraryItem(label: 'U8', icon: Icons.data_array, type: 'u8'),
-    _LibraryItem(label: 'U16', icon: Icons.data_array, type: 'u16'),
-    _LibraryItem(label: 'U32', icon: Icons.data_array, type: 'u32'),
-    _LibraryItem(label: 'Float', icon: Icons.numbers, type: 'float'),
-    _LibraryItem(label: 'Double', icon: Icons.numbers, type: 'double'),
-    _LibraryItem(label: 'Length', icon: Icons.straighten, type: 'length'),
-    _LibraryItem(label: 'Checksum', icon: Icons.verified, type: 'checksum'),
-    _LibraryItem(label: 'Skip', icon: Icons.block, type: 'skip'),
+    _LibraryItem(
+      label: 'Header',
+      icon: FluentAppIcons.firstPage,
+      type: 'header',
+    ),
+    _LibraryItem(label: 'Tail', icon: FluentAppIcons.lastPage, type: 'tail'),
+    _LibraryItem(label: 'U8', icon: FluentAppIcons.dataArray, type: 'u8'),
+    _LibraryItem(label: 'U16', icon: FluentAppIcons.dataArray, type: 'u16'),
+    _LibraryItem(label: 'U32', icon: FluentAppIcons.dataArray, type: 'u32'),
+    _LibraryItem(label: 'Float', icon: FluentAppIcons.numbers, type: 'float'),
+    _LibraryItem(label: 'Double', icon: FluentAppIcons.numbers, type: 'double'),
+    _LibraryItem(label: 'Length', icon: FluentAppIcons.ruler, type: 'length'),
+    _LibraryItem(
+      label: 'Checksum',
+      icon: FluentAppIcons.verified,
+      type: 'checksum',
+    ),
+    _LibraryItem(label: 'Skip', icon: FluentAppIcons.block, type: 'skip'),
   ];
 
   List<_LibraryItem> get _protocolFields => const [
-    _LibraryItem(label: 'Tag ID', icon: Icons.tag, type: 'tag-id'),
+    _LibraryItem(label: 'Tag ID', icon: FluentAppIcons.tag, type: 'tag-id'),
     _LibraryItem(
       label: 'Anchor ID',
-      icon: Icons.access_time,
+      icon: FluentAppIcons.clock,
       type: 'anchor-id',
     ),
-    _LibraryItem(label: 'X', icon: Icons.align_horizontal_left, type: 'x'),
-    _LibraryItem(label: 'Y', icon: Icons.align_horizontal_right, type: 'y'),
-    _LibraryItem(label: 'Z', icon: Icons.height, type: 'z'),
-    _LibraryItem(label: 'Angle', icon: Icons.rotate_right, type: 'angle'),
-    _LibraryItem(label: 'Distance', icon: Icons.straighten, type: 'distance'),
-    _LibraryItem(label: 'Timestamp', icon: Icons.schedule, type: 'timestamp'),
-    _LibraryItem(label: 'Slot', icon: Icons.grid_on, type: 'slot'),
+    _LibraryItem(label: 'X', icon: FluentAppIcons.alignLeft, type: 'x'),
+    _LibraryItem(label: 'Y', icon: FluentAppIcons.alignRight, type: 'y'),
+    _LibraryItem(label: 'Z', icon: FluentAppIcons.height, type: 'z'),
+    _LibraryItem(
+      label: 'Angle',
+      icon: FluentAppIcons.rotateRight,
+      type: 'angle',
+    ),
+    _LibraryItem(
+      label: 'Distance',
+      icon: FluentAppIcons.ruler,
+      type: 'distance',
+    ),
+    _LibraryItem(
+      label: 'Timestamp',
+      icon: FluentAppIcons.history,
+      type: 'timestamp',
+    ),
+    _LibraryItem(label: 'Slot', icon: FluentAppIcons.grid, type: 'slot'),
     _LibraryItem(
       label: 'Message Type',
-      icon: Icons.category,
+      icon: FluentAppIcons.shapes,
       type: 'message-type',
     ),
   ];

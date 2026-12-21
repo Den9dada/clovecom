@@ -1,11 +1,8 @@
 import 'package:flutter/gestures.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
-import '../../../shared/design_system/desktop_theme.dart';
-import '../../../shared/design_system/theme/app_design_tokens.dart';
-import '../../../shared/design_system/widgets/ds_toast.dart';
-import '../../../shared/design_system/widgets/ds_widgets.dart';
+import '../../../shared/fluent/fluent.dart';
 
 /// 与开发文档共用接口正文，避免应用内说明与实际接口清单分别维护。
 class LuaApiPanel extends StatefulWidget {
@@ -19,6 +16,7 @@ class LuaApiPanel extends StatefulWidget {
 
 class _LuaApiPanelState extends State<LuaApiPanel> {
   final _scroll = ScrollController();
+  final _selectionFocus = FocusNode();
   late final _documents = Future.wait([
     rootBundle.loadString('docs/development/lua-host-api.md'),
     rootBundle.loadString('docs/development/lua-script-guide.md'),
@@ -34,6 +32,7 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
 
   @override
   void dispose() {
+    _selectionFocus.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -41,237 +40,248 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    return Material(
+    return DecoratedBox(
       key: const ValueKey('lua-api-panel'),
-      color: tokens.bgElevated.withValues(alpha: 1 - _transparency),
-      elevation: 6,
-      shadowColor: tokens.shadowColor,
-      shape: RoundedRectangleBorder(
-        borderRadius: AppRadius.lgBorder,
-        side: BorderSide(color: tokens.borderDefault),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          SizedBox(
-            height: 44,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s12),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.menu_book_outlined,
-                    size: 16,
-                    color: tokens.accentPrimary,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Lua说明',
-                      style: traeworkText(
-                        weight: FontWeight.w600,
-                        color: tokens.textPrimary,
-                      ),
-                    ),
-                  ),
-                DsButton(
-                  key: const ValueKey('lua-api-tab'),
-                  label: 'API说明',
-                  active: _tab == 0,
-                  size: DsButtonSize.sm,
-                  onPressed: () => _selectTab(0),
-                ),
-                const SizedBox(width: 6),
-                DsButton(
-                  key: const ValueKey('lua-usage-tab'),
-                  label: '使用说明',
-                  active: _tab == 1,
-                  size: DsButtonSize.sm,
-                  onPressed: () => _selectTab(1),
-                ),
-                const SizedBox(width: 6),
-                DsButton(
-                  key: const ValueKey('lua-ai-prompt-tab'),
-                  label: 'Lua编辑提示词',
-                  active: _tab == 2,
-                  size: DsButtonSize.sm,
-                  onPressed: () => _selectTab(2),
-                ),
-                const SizedBox(width: 12),
-                DsButton.icon(
-                  key: const ValueKey('lua-api-close'),
-                  icon: Icons.close,
-                  tooltip: '关闭面板',
-                  size: DsButtonSize.sm,
-                  onPressed: widget.onClose,
-                ),
-              ],
-            ),
+      decoration: BoxDecoration(
+        color: tokens.bgElevated.withValues(alpha: 1 - _transparency),
+        borderRadius: FluentRadius.overlayBorder,
+        border: Border.all(color: tokens.surfaceStrokeFlyout),
+        boxShadow: [
+          BoxShadow(
+            color: tokens.shadowColor,
+            blurRadius: 16,
+            offset: const Offset(0, 6),
           ),
-        ),
-        const Divider(height: 1),
-        Expanded(
-          child: FutureBuilder<List<String>>(
-            future: _documents,
-            builder: (context, snapshot) {
-              if (snapshot.hasError) {
-                return const Center(child: Text('Lua说明载入失败，请重新打开面板'));
-              }
-              if (!snapshot.hasData) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              final docIndex = _tab == 2 ? (2 + _promptKind) : _tab;
-              final currentDocument = snapshot.data![docIndex];
-              final chapters = _chapters(currentDocument);
-              return Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: LayoutBuilder(
-                      builder: (context, bounds) => Row(
-                        children: [
-                          Expanded(
-                            child: DsSelect<String>(
-                              key: const ValueKey('lua-api-chapters'),
-                              expand: true,
-                              value: _chapter,
-                              items: [
-                                DropdownMenuItem(
-                                  value: '',
-                                  child: Text(_allChapterLabel),
-                                ),
-                                for (final chapter in chapters)
-                                  DropdownMenuItem(
-                                    value: chapter.title,
-                                    child: Text(chapter.title),
-                                  ),
-                              ],
-                              onChanged: (value) {
-                                if (value == null) return;
-                                setState(() => _chapter = value);
-                                if (_scroll.hasClients) _scroll.jumpTo(0);
-                              },
-                            ),
-                          ),
-                          if (_tab == 2) ...[
-                            const SizedBox(width: 8),
-                            DsButton(
-                              key: const ValueKey('lua-prompt-interaction'),
-                              label: '交互协议',
-                              active: _promptKind == 0,
-                              size: DsButtonSize.sm,
-                              onPressed: () => _selectPromptKind(0),
-                            ),
-                            const SizedBox(width: 4),
-                            DsButton(
-                              key: const ValueKey('lua-prompt-general'),
-                              label: '通用脚本',
-                              active: _promptKind == 1,
-                              size: DsButtonSize.sm,
-                              onPressed: () => _selectPromptKind(1),
-                            ),
-                            const SizedBox(width: 8),
-                            DsButton(
-                              key: const ValueKey('lua-ai-prompt-copy'),
-                              label: '复制',
-                              tooltip: _promptKind == 0
-                                  ? '复制交互协议 Lua 编辑提示词'
-                                  : '复制通用脚本 Lua 编辑提示词',
-                              icon: Icons.copy_outlined,
-                              size: DsButtonSize.md,
-                              onPressed: () => _copyPrompt(currentDocument),
-                            ),
-                          ],
-                          if (bounds.maxWidth >= 420) ...[
-                            const SizedBox(width: 8),
-                            _buildTransparencyControl(tokens),
-                          ],
-                        ],
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: FluentRadius.overlayBorder,
+        child: Column(
+          children: [
+            SizedBox(
+              height: 44,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: FluentSpacing.s12),
+                child: Row(
+                  children: [
+                    Icon(
+                      FluentAppIcons.book,
+                      size: 16,
+                      color: tokens.accentPrimary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Lua说明',
+                        style: fluentText(
+                          weight: FontWeight.w600,
+                          color: tokens.textPrimary,
+                        ),
                       ),
                     ),
-                  ),
-                  Expanded(
-                    child: SelectionArea(
-                      key: ValueKey(
-                        'lua-api-selection-$_tab-$_promptKind-$_chapter',
-                      ),
-                      contextMenuBuilder: _buildContextMenu,
-                      child: Scrollbar(
-                        controller: _scroll,
-                        thumbVisibility: true,
-                        scrollbarOrientation: ScrollbarOrientation.right,
-                        child: SingleChildScrollView(
-                          key: const ValueKey('lua-api-content'),
-                          controller: _scroll,
-                          padding: const EdgeInsets.fromLTRB(16, 0, 28, 16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                    FluentButton(
+                      key: const ValueKey('lua-api-tab'),
+                      label: 'API说明',
+                      active: _tab == 0,
+                      size: FluentButtonSize.sm,
+                      onPressed: () => _selectTab(0),
+                    ),
+                    const SizedBox(width: 6),
+                    FluentButton(
+                      key: const ValueKey('lua-usage-tab'),
+                      label: '使用说明',
+                      active: _tab == 1,
+                      size: FluentButtonSize.sm,
+                      onPressed: () => _selectTab(1),
+                    ),
+                    const SizedBox(width: 6),
+                    FluentButton(
+                      key: const ValueKey('lua-ai-prompt-tab'),
+                      label: 'Lua编辑提示词',
+                      active: _tab == 2,
+                      size: FluentButtonSize.sm,
+                      onPressed: () => _selectTab(2),
+                    ),
+                    const SizedBox(width: 12),
+                    FluentButton.icon(
+                      key: const ValueKey('lua-api-close'),
+                      icon: FluentAppIcons.close,
+                      tooltip: '关闭面板',
+                      size: FluentButtonSize.sm,
+                      onPressed: widget.onClose,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const FluentDivider(),
+            Expanded(
+              child: FutureBuilder<List<String>>(
+                future: _documents,
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return const Center(child: Text('Lua说明载入失败，请重新打开面板'));
+                  }
+                  if (!snapshot.hasData) {
+                    return const Center(child: FluentProgressRing());
+                  }
+                  final docIndex = _tab == 2 ? (2 + _promptKind) : _tab;
+                  final currentDocument = snapshot.data![docIndex];
+                  final chapters = _chapters(currentDocument);
+                  return Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: LayoutBuilder(
+                          builder: (context, bounds) => Row(
                             children: [
-                              for (final chapter in chapters)
-                                if (_chapter.isEmpty ||
-                                    chapter.title == _chapter) ...[
-                                  Padding(
-                                    padding: const EdgeInsets.only(
-                                      top: 8,
-                                      bottom: 12,
+                              Expanded(
+                                child: FluentComboBox<String>(
+                                  key: const ValueKey('lua-api-chapters'),
+                                  expand: true,
+                                  value: _chapter,
+                                  items: [
+                                    FluentComboItem(
+                                      value: '',
+                                      label: _allChapterLabel,
                                     ),
-                                    child: Text(
-                                      chapter.title,
-                                      style: traeworkText(
-                                        size: TraeWorkFontSizes.headingCompact,
-                                        weight: FontWeight.w600,
+                                    for (final chapter in chapters)
+                                      FluentComboItem(
+                                        value: chapter.title,
+                                        label: chapter.title,
                                       ),
-                                    ),
-                                  ),
-                                  ..._body(chapter.lines),
-                                  const Divider(height: 24),
-                                ],
+                                  ],
+                                  onChanged: (value) {
+                                    setState(() => _chapter = value);
+                                    if (_scroll.hasClients) _scroll.jumpTo(0);
+                                  },
+                                ),
+                              ),
+                              if (_tab == 2) ...[
+                                const SizedBox(width: 8),
+                                FluentButton(
+                                  key: const ValueKey('lua-prompt-interaction'),
+                                  label: '交互协议',
+                                  active: _promptKind == 0,
+                                  size: FluentButtonSize.sm,
+                                  onPressed: () => _selectPromptKind(0),
+                                ),
+                                const SizedBox(width: 4),
+                                FluentButton(
+                                  key: const ValueKey('lua-prompt-general'),
+                                  label: '通用脚本',
+                                  active: _promptKind == 1,
+                                  size: FluentButtonSize.sm,
+                                  onPressed: () => _selectPromptKind(1),
+                                ),
+                                const SizedBox(width: 8),
+                                FluentButton(
+                                  key: const ValueKey('lua-ai-prompt-copy'),
+                                  label: '复制',
+                                  tooltip: _promptKind == 0
+                                      ? '复制交互协议 Lua 编辑提示词'
+                                      : '复制通用脚本 Lua 编辑提示词',
+                                  icon: FluentAppIcons.copy,
+                                  size: FluentButtonSize.md,
+                                  onPressed: () => _copyPrompt(currentDocument),
+                                ),
+                              ],
+                              if (bounds.maxWidth >= 420) ...[
+                                const SizedBox(width: 8),
+                                _buildTransparencyControl(tokens),
+                              ],
                             ],
                           ),
                         ),
                       ),
+                      Expanded(
+                        child: SelectableRegion(
+                          key: ValueKey(
+                            'lua-api-selection-$_tab-$_promptKind-$_chapter',
+                          ),
+                          focusNode: _selectionFocus,
+                          selectionControls: emptyTextSelectionControls,
+                          contextMenuBuilder: _buildContextMenu,
+                          child: FluentScrollbar(
+                            controller: _scroll,
+                            thumbVisibility: true,
+                            child: SingleChildScrollView(
+                              key: const ValueKey('lua-api-content'),
+                              controller: _scroll,
+                              padding: const EdgeInsets.fromLTRB(16, 0, 28, 16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (final chapter in chapters)
+                                    if (_chapter.isEmpty ||
+                                        chapter.title == _chapter) ...[
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          top: 8,
+                                          bottom: 12,
+                                        ),
+                                        child: Text(
+                                          chapter.title,
+                                          style: fluentText(
+                                            size: FluentFontSizes.headingCompact,
+                                            weight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                      ..._body(chapter.lines),
+                                      const FluentDivider(
+                                        margin: EdgeInsets.symmetric(
+                                          vertical: 12,
+                                        ),
+                                      ),
+                                    ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+            MouseRegion(
+              cursor: SystemMouseCursors.resizeUpDown,
+              child: GestureDetector(
+                key: const ValueKey('lua-api-resize'),
+                behavior: HitTestBehavior.opaque,
+                onVerticalDragStart: (details) {
+                  _lastResizeGlobalY = details.globalPosition.dy;
+                },
+                onVerticalDragUpdate: (details) {
+                  final currentY = details.globalPosition.dy;
+                  final previousY = _lastResizeGlobalY;
+                  _lastResizeGlobalY = currentY;
+                  if (previousY != null) {
+                    widget.onResize(currentY - previousY);
+                  }
+                },
+                onVerticalDragEnd: (_) => _lastResizeGlobalY = null,
+                onVerticalDragCancel: () => _lastResizeGlobalY = null,
+                child: SizedBox(
+                  height: 14,
+                  child: Center(
+                    child: Container(
+                      width: 36,
+                      height: 3,
+                      decoration: BoxDecoration(
+                        color: tokens.borderDefault,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
                     ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
-        MouseRegion(
-          cursor: SystemMouseCursors.resizeUpDown,
-          child: GestureDetector(
-            key: const ValueKey('lua-api-resize'),
-            behavior: HitTestBehavior.opaque,
-            onVerticalDragStart: (details) {
-              _lastResizeGlobalY = details.globalPosition.dy;
-            },
-            onVerticalDragUpdate: (details) {
-              final currentY = details.globalPosition.dy;
-              final previousY = _lastResizeGlobalY;
-              _lastResizeGlobalY = currentY;
-              if (previousY != null) {
-                widget.onResize(currentY - previousY);
-              }
-            },
-            onVerticalDragEnd: (_) => _lastResizeGlobalY = null,
-            onVerticalDragCancel: () => _lastResizeGlobalY = null,
-            child: SizedBox(
-              height: 14,
-              child: Center(
-                child: Container(
-                  width: 36,
-                  height: 3,
-                  decoration: BoxDecoration(
-                    color: tokens.borderDefault,
-                    borderRadius: BorderRadius.circular(2),
                   ),
                 ),
               ),
             ),
-          ),
+          ],
         ),
-      ],
-    ),
+      ),
     );
   }
 
@@ -300,7 +310,7 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
     await Clipboard.setData(ClipboardData(text: prompt));
     if (mounted) {
       final label = _promptKind == 0 ? '交互协议' : '通用脚本';
-      showDsToast('已复制$label Lua 编辑提示词', kind: DsToastKind.success);
+      showFluentToast('已复制$label Lua 编辑提示词', kind: FluentToastKind.success);
     }
   }
 
@@ -310,7 +320,7 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
     setState(() => _transparency = clamped);
   }
 
-  Widget _buildTransparencyControl(AppDesignTokens tokens) {
+  Widget _buildTransparencyControl(FluentDesignTokens tokens) {
     final percent = (_transparency * 100).round();
     return Listener(
       onPointerSignal: (event) {
@@ -319,15 +329,15 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
           _setTransparency(_transparency + step);
         }
       },
-      child: Tooltip(
+      child: FluentTooltip(
         message: '拖动或滚轮调节面板透明度，点击“透明度”归零',
         child: Container(
           key: const ValueKey('lua-api-transparency'),
-          height: AppControlHeight.md,
+          height: FluentControlHeight.md,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           decoration: BoxDecoration(
             color: tokens.bgCanvas,
-            borderRadius: AppRadius.mdBorder,
+            borderRadius: FluentRadius.controlBorder,
             border: Border.all(color: tokens.borderDefault),
           ),
           child: Row(
@@ -342,8 +352,8 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
                   onTap: _transparency > 0 ? () => _setTransparency(0) : null,
                   child: Text(
                     '透明度',
-                    style: traeworkText(
-                      size: TraeWorkFontSizes.bodySm,
+                    style: fluentText(
+                      size: FluentFontSizes.bodySm,
                       color: tokens.textSecondary,
                     ),
                   ),
@@ -352,30 +362,11 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
               const SizedBox(width: 4),
               SizedBox(
                 width: 84,
-                child: SliderTheme(
-                  data: SliderTheme.of(context).copyWith(
-                    trackHeight: 3,
-                    activeTrackColor: tokens.accentPrimary,
-                    inactiveTrackColor: tokens.borderDefault,
-                    thumbColor: tokens.accentPrimary,
-                    overlayColor: tokens.accentSubtle,
-                    thumbShape: const RoundSliderThumbShape(
-                      enabledThumbRadius: 5.5,
-                      elevation: 1,
-                      pressedElevation: 2,
-                    ),
-                    overlayShape: const RoundSliderOverlayShape(
-                      overlayRadius: 11,
-                    ),
-                    trackShape: const RoundedRectSliderTrackShape(),
-                    showValueIndicator: ShowValueIndicator.never,
-                  ),
-                  child: Slider(
-                    value: _transparency,
-                    min: 0,
-                    max: _maxTransparency,
-                    onChanged: _setTransparency,
-                  ),
+                child: FluentSlider(
+                  value: _transparency,
+                  min: 0,
+                  max: _maxTransparency,
+                  onChanged: _setTransparency,
                 ),
               ),
               const SizedBox(width: 4),
@@ -384,8 +375,8 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
                 child: Text(
                   '$percent%',
                   textAlign: TextAlign.right,
-                  style: traeworkText(
-                    size: TraeWorkFontSizes.bodySm,
+                  style: fluentText(
+                    size: FluentFontSizes.bodySm,
                     color: _transparency > 0
                         ? tokens.accentPrimary
                         : tokens.textMuted,
@@ -410,14 +401,14 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
           for (final item in selectableRegionState.contextMenuButtonItems)
             if (item.type == ContextMenuButtonType.copy)
               (
-                icon: Icons.copy_outlined,
+                icon: FluentAppIcons.copy,
                 label: '复制',
                 shortcut: 'Ctrl+C',
                 onTap: item.onPressed,
               )
             else if (item.type == ContextMenuButtonType.selectAll)
               (
-                icon: Icons.select_all_outlined,
+                icon: FluentAppIcons.selectAll,
                 label: '全选',
                 shortcut: 'Ctrl+A',
                 onTap: item.onPressed,
@@ -429,17 +420,20 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
       delegate: DesktopTextSelectionToolbarLayoutDelegate(
         anchor: selectableRegionState.contextMenuAnchors.primaryAnchor,
       ),
-      child: Material(
+      child: DecoratedBox(
         key: const ValueKey('lua-api-context-menu'),
-        color: tokens.bgElevated,
-        elevation: 6,
-        shadowColor: tokens.shadowColor,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: AppRadius.lgBorder,
-          side: BorderSide(color: tokens.borderDefault),
+        decoration: BoxDecoration(
+          color: tokens.bgElevated,
+          borderRadius: FluentRadius.overlayBorder,
+          border: Border.all(color: tokens.surfaceStrokeFlyout),
+          boxShadow: [
+            BoxShadow(
+              color: tokens.shadowColor,
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
         ),
-        clipBehavior: Clip.antiAlias,
         child: IntrinsicWidth(
           child: ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 156),
@@ -450,44 +444,40 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final entry in entries)
-                    InkWell(
+                    FluentInteraction(
+                      showBorder: false,
+                      borderRadius: FluentRadius.smBorder,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
                       onTap: entry.onTap,
-                      borderRadius: AppRadius.smBorder,
-                      hoverColor: tokens.bgHover,
-                      highlightColor: tokens.bgActive,
-                      splashColor: Colors.transparent,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              entry.icon,
-                              size: 15,
-                              color: tokens.textSecondary,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                entry.label,
-                                style: traeworkText(
-                                  size: TraeWorkFontSizes.bodyMd,
-                                  color: tokens.textPrimary,
-                                ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            entry.icon,
+                            size: 14,
+                            color: tokens.textSecondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              entry.label,
+                              style: fluentText(
+                                size: FluentFontSizes.bodyMd,
+                                color: tokens.textPrimary,
                               ),
                             ),
-                            const SizedBox(width: 16),
-                            Text(
-                              entry.shortcut,
-                              style: traeworkText(
-                                size: TraeWorkFontSizes.bodySm,
-                                color: tokens.textMuted,
-                              ),
+                          ),
+                          const SizedBox(width: 16),
+                          Text(
+                            entry.shortcut,
+                            style: fluentText(
+                              size: FluentFontSizes.bodySm,
+                              color: tokens.textMuted,
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
                 ],
@@ -522,9 +512,8 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
-  // 正文仅使用说明文档已有的标题、段落、列表、表格和代码块格式。
   Iterable<Widget> _body(List<String> lines) sync* {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.tokens;
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i];
       if (line.trim().isEmpty) continue;
@@ -537,17 +526,17 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLowest,
-            border: Border.all(color: colors.outlineVariant),
-            borderRadius: BorderRadius.circular(6),
+            color: tokens.code.background,
+            border: Border.all(color: tokens.borderSubtle),
+            borderRadius: FluentRadius.mdBorder,
           ),
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Text(
               code.join('\n'),
-              style: const TextStyle(
-                fontFamily: 'Consolas',
-                fontSize: TraeWorkFontSizes.bodyMd,
+              style: fluentMono(
+                size: FluentFontSizes.bodyMd,
+                color: tokens.code.plain,
                 height: 1.6,
               ),
             ),
@@ -565,8 +554,8 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
             margin: const EdgeInsets.only(bottom: 8),
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: colors.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(6),
+              color: tokens.bgControl,
+              borderRadius: FluentRadius.mdBorder,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -585,8 +574,8 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
           padding: const EdgeInsets.only(top: 6, bottom: 8),
           child: Text(
             line.substring(4).trim(),
-            style: traeworkText(
-              size: TraeWorkFontSizes.bodyBase,
+            style: fluentText(
+              size: FluentFontSizes.bodyBase,
               weight: FontWeight.w600,
             ),
           ),
@@ -603,6 +592,7 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
   }
 
   Widget _paragraph(String text, {bool strong = false}) {
+    final tokens = context.tokens;
     final content = text.replaceAllMapped(
       RegExp(r'\[([^\]]+)\]\([^)]+\)'),
       (match) => match[1]!,
@@ -619,9 +609,9 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
         TextSpan(
           text: match[1] ?? match[2],
           style: match[1] != null
-              ? TextStyle(
-                  fontFamily: 'Consolas',
-                  color: Theme.of(context).colorScheme.primary,
+              ? fluentMono(
+                  size: FluentFontSizes.bodyMd,
+                  color: tokens.accentPrimary,
                 )
               : const TextStyle(fontWeight: FontWeight.w600),
         ),
@@ -631,10 +621,11 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
     if (end < content.length) spans.add(TextSpan(text: content.substring(end)));
     return Text.rich(
       TextSpan(children: spans),
-      style: traeworkText(
-        size: TraeWorkFontSizes.bodyMd,
+      style: fluentText(
+        size: FluentFontSizes.bodyMd,
         weight: strong ? FontWeight.w600 : FontWeight.w400,
-      ).copyWith(height: 1.7),
+        height: 1.7,
+      ),
     );
   }
 }

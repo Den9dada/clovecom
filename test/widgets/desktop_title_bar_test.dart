@@ -3,12 +3,10 @@ import 'dart:io';
 
 import 'package:clovecom/app/application/app_update.dart';
 import 'package:clovecom/app/presentation/desktop_title_bar.dart';
-import 'package:clovecom/shared/design_system/desktop_theme.dart';
-import 'package:clovecom/shared/design_system/theme/app_theme_controller.dart';
-import 'package:clovecom/shared/design_system/widgets/ds_toast.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 
 import '../support/material_ui_finders.dart';
 
@@ -69,7 +67,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final themeController = AppThemeController();
+    final themeController = FluentThemeController();
     final updateController = AppUpdateController(
       service: AppUpdateService(host: _FakeUpdateHost(), loadFeed: () async => null),
     );
@@ -77,16 +75,14 @@ void main() {
     addTearDown(updateController.dispose);
 
     await tester.pumpWidget(
-      AppThemeScope(
+      FluentThemeScope(
         controller: themeController,
-        child: MaterialApp(
-          theme: buildDesktopTheme(wincTheme: themeController.activeTheme),
-          home: Scaffold(
-            body: DesktopTitleBar(
-              navigationExpanded: true,
-              onMenu: () {},
-              updateController: updateController,
-            ),
+        child: FluentApp(
+          theme: themeController.buildThemeData(),
+          home: DesktopTitleBar(
+            navigationExpanded: true,
+            onMenu: () {},
+            updateController: updateController,
           ),
         ),
       ),
@@ -172,7 +168,7 @@ void main() {
         return downloadCompleter.future;
       },
     );
-    final themeController = AppThemeController();
+    final themeController = FluentThemeController();
     final updateController = AppUpdateController(
       service: AppUpdateService(
         host: host,
@@ -187,18 +183,14 @@ void main() {
     addTearDown(updateController.dispose);
 
     await tester.pumpWidget(
-      AppThemeScope(
+      FluentThemeScope(
         controller: themeController,
-        child: MaterialApp(
-          theme: buildDesktopTheme(wincTheme: themeController.activeTheme),
-          builder: (context, child) =>
-              DsToastHost(key: DsToastHostState.rootKey, child: child!),
-          home: Scaffold(
-            body: DesktopTitleBar(
-              navigationExpanded: true,
-              onMenu: () {},
-              updateController: updateController,
-            ),
+        child: FluentApp(
+          theme: themeController.buildThemeData(),
+          home: DesktopTitleBar(
+            navigationExpanded: true,
+            onMenu: () {},
+            updateController: updateController,
           ),
         ),
       ),
@@ -215,8 +207,8 @@ void main() {
     );
     expect(versionItemFinder, findsOneWidget);
     expect(find.text('当前版本：1.0.0.1'), findsOneWidget);
-    final versionButton = tester.widget<MenuItemButton>(versionItemFinder);
-    expect(versionButton.onPressed, isNull);
+    final versionGesture = tester.widget<GestureDetector>(versionItemFinder);
+    expect(versionGesture.onTap, isNull);
 
     // 存在检测更新间隔子列表和检测更新项
     expect(
@@ -247,7 +239,7 @@ void main() {
     await updateController.check();
     await tester.pumpAndSettle();
     expect(updateController.phase, AppUpdatePhase.available);
-    expect(find.byIcon(Icons.download_rounded), findsOneWidget);
+    expect(find.byIcon(FluentAppIcons.download), findsOneWidget);
 
     // 4. 点击更新按键开始下载，显示紧凑圆形进度条（中间不显示百分比，悬停提示含百分比）
     await tester.tap(find.byKey(const ValueKey('app-update-check-button')));
@@ -261,10 +253,10 @@ void main() {
     reportProgress?.call(const AppUpdateProgress(42, 100));
     await tester.pump();
     expect(find.text('42%'), findsNothing);
-    final ring = tester.widget<CircularProgressIndicator>(ringFinder);
+    final ring = tester.widget<FluentProgressRing>(ringFinder);
     expect(ring.value, closeTo(0.42, 0.001));
-    final tooltip = tester.widget<Tooltip>(
-      find.ancestor(of: ringFinder, matching: find.byType(Tooltip)),
+    final tooltip = tester.widget<FluentTooltip>(
+      find.ancestor(of: ringFinder, matching: find.byType(FluentTooltip)),
     );
     expect(tooltip.message, contains('42%'));
 
@@ -279,6 +271,6 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(updateController.phase, AppUpdatePhase.ready);
-    expect(find.byIcon(Icons.restart_alt), findsOneWidget);
+    expect(find.byIcon(FluentAppIcons.refresh), findsOneWidget);
   });
 }

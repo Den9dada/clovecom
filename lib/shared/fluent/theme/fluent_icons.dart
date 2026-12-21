@@ -113,4 +113,26 @@ abstract final class FluentAppIcons {
   static const IconData eyeOff = FluentIcons.eye_off_16_regular;
   static const IconData link = FluentIcons.link_16_regular;
   static const IconData update = FluentIcons.arrow_circle_down_16_regular;
+  static const IconData book = FluentIcons.book_open_16_regular;
+  static const IconData verified = FluentIcons.shield_checkmark_16_regular;
+  static const IconData copyAll = FluentIcons.copy_select_20_regular;
+  static const IconData playCircleFilled = FluentIcons.play_circle_16_filled;
+  static const IconData firstPage = FluentIcons.arrow_previous_16_regular;
+  static const IconData lastPage = FluentIcons.arrow_next_16_regular;
+  static const IconData numbers = FluentIcons.number_symbol_16_regular;
+  static const IconData ruler = FluentIcons.ruler_16_regular;
+  static const IconData clock = FluentIcons.clock_16_regular;
+  static const IconData grid = FluentIcons.grid_16_regular;
+  static const IconData layers = FluentIcons.layer_20_regular;
+  static const IconData list = FluentIcons.text_bullet_list_16_regular;
+  static const IconData block = FluentIcons.prohibited_16_regular;
+  static const IconData tag = FluentIcons.tag_16_regular;
+  static const IconData shapes = FluentIcons.shapes_16_regular;
+  static const IconData alignLeft = FluentIcons.text_align_left_16_regular;
+  static const IconData alignRight = FluentIcons.text_align_right_16_regular;
+  static const IconData height = FluentIcons.arrow_autofit_height_20_regular;
+  static const IconData rotateRight =
+      FluentIcons.arrow_rotate_clockwise_16_regular;
+  static const IconData childArrow = FluentIcons.arrow_enter_16_regular;
+  static const IconData inbox = FluentIcons.box_16_regular;
 }

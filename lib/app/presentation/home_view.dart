@@ -3,19 +3,16 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 
-import '../../shared/design_system/desktop_theme.dart';
-import '../../shared/design_system/theme/app_design_tokens.dart';
-import '../../shared/design_system/widgets/ds_widgets.dart';
+import '../../shared/fluent/fluent.dart';
+import '../../shared/workbench/page_module_id.dart';
 import '../../shared/workbench/status_bar_service.dart';
 import '../application/app_update.dart';
-import '../../shared/workbench/page_module_id.dart';
-import '../../shared/design_system/layout/responsive.dart';
-import 'desktop_title_bar.dart';
 import 'app_module_registry.dart';
+import 'desktop_title_bar.dart';
 
 class HomeView extends StatefulWidget {
   const HomeView({
@@ -112,7 +109,6 @@ class _HomeViewState extends State<HomeView> with WindowListener {
   KeyEventResult _handleModuleShortcut(KeyEvent event) {
     for (final module in _modules) {
       if (module.shortcut.accepts(event, HardwareKeyboard.instance)) {
-        // 模态页面打开时，保留对话框的按键行为。
         if (ModalRoute.of(context)?.isCurrent == false) {
           return KeyEventResult.ignored;
         }
@@ -163,8 +159,44 @@ class _HomeViewState extends State<HomeView> with WindowListener {
 
   @override
   Widget build(BuildContext context) {
-    final content = Scaffold(
-      body: Column(
+    final fluent = context.fluent;
+    final tokens = fluent.tokens;
+    final micaActive = fluent.micaActive;
+
+    final workspacePane = Container(
+      key: const ValueKey('home-content'),
+      decoration: micaActive
+          ? BoxDecoration(
+              color: tokens.bgPanel,
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(8),
+              ),
+              border: Border(
+                top: BorderSide(color: tokens.borderSubtle),
+                left: BorderSide(color: tokens.borderSubtle),
+              ),
+            )
+          : BoxDecoration(color: tokens.bgPanel),
+      clipBehavior: micaActive ? Clip.antiAlias : Clip.none,
+      child: IndexedStack(
+        index: _modules.indexWhere((module) => module.id == _activeModule),
+        children: [
+          for (final module in _modules)
+            TickerMode(
+              key: ValueKey(module.id),
+              enabled: module.id == _activeModule,
+              child: ExcludeFocus(
+                excluding: module.id != _activeModule,
+                child: Builder(builder: module.builder),
+              ),
+            ),
+        ],
+      ),
+    );
+
+    final content = ColoredBox(
+      color: tokens.micaChromeSurface(micaActive),
+      child: Column(
         children: [
           DesktopTitleBar(
             navigationExpanded: _navigationExpanded,
@@ -186,25 +218,7 @@ class _HomeViewState extends State<HomeView> with WindowListener {
                     onResizeEnd: _endNavigationResize,
                     onResetWidth: _resetNavigationWidth,
                   ),
-                Expanded(
-                  key: const ValueKey('home-content'),
-                  child: IndexedStack(
-                    index: _modules.indexWhere(
-                      (module) => module.id == _activeModule,
-                    ),
-                    children: [
-                      for (final module in _modules)
-                        TickerMode(
-                          key: ValueKey(module.id),
-                          enabled: module.id == _activeModule,
-                          child: ExcludeFocus(
-                            excluding: module.id != _activeModule,
-                            child: Builder(builder: module.builder),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
+                Expanded(child: workspacePane),
               ],
             ),
           ),
@@ -212,21 +226,20 @@ class _HomeViewState extends State<HomeView> with WindowListener {
         ],
       ),
     );
+
     if (!_isWindows10Desktop) return content;
     return ValueListenableBuilder<({bool maximized, bool focused})>(
       valueListenable: _win10WindowState,
       child: content,
       builder: (context, winState, child) {
-        final tokens = context.tokens;
+        final t = context.tokens;
         return DecoratedBox(
           position: DecorationPosition.foreground,
           decoration: winState.maximized
               ? const BoxDecoration()
               : BoxDecoration(
                   border: Border.all(
-                    color: winState.focused
-                        ? tokens.borderDefault
-                        : tokens.borderSubtle,
+                    color: winState.focused ? t.borderDefault : t.borderSubtle,
                     width: 1,
                   ),
                 ),
@@ -257,7 +270,8 @@ class _ModuleNavigation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
+    final fluent = context.fluent;
+    final tokens = fluent.tokens;
     final children = <Widget>[];
     String? previousGroup;
     for (final module in AppModuleRegistry.modules) {
@@ -272,9 +286,9 @@ class _ModuleNavigation extends StatelessWidget {
             ),
             child: Text(
               module.group,
-              style: TextStyle(
-                fontSize: TraeWorkFontSizes.sectionLabel,
-                fontWeight: FontWeight.w600,
+              style: fluentText(
+                size: FluentFontSizes.sectionLabel,
+                weight: FontWeight.w600,
                 letterSpacing: 0.6,
                 color: tokens.textMuted,
               ),
@@ -285,17 +299,17 @@ class _ModuleNavigation extends StatelessWidget {
       previousGroup = module.group;
       final selected = module.id == activeModule;
       children.add(
-        DsListItem(
+        FluentListItem(
           key: ValueKey('navigate-${module.id.name}'),
           selected: selected,
           height: 34,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
           onTap: () => onSelected(module.id),
           child: Row(
             children: [
               Icon(
-                module.icon,
+                selected ? module.activeIcon : module.icon,
                 size: 17,
                 color: selected ? tokens.accentPrimary : tokens.textSecondary,
               ),
@@ -305,10 +319,10 @@ class _ModuleNavigation extends StatelessWidget {
                   module.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: TraeWorkFontSizes.bodyMd,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                    color: selected ? tokens.accentPrimary : tokens.textPrimary,
+                  style: fluentText(
+                    size: FluentFontSizes.bodyMd,
+                    weight: selected ? FontWeight.w600 : FontWeight.w400,
+                    color: selected ? tokens.textPrimary : tokens.textPrimary,
                   ),
                 ),
               ),
@@ -324,8 +338,12 @@ class _ModuleNavigation extends StatelessWidget {
         children: [
           Container(
             decoration: BoxDecoration(
-              color: tokens.bgSidebar,
-              border: Border(right: BorderSide(color: tokens.borderSubtle)),
+              color: fluent.micaActive
+                  ? const Color(0x00000000)
+                  : tokens.bgSidebar,
+              border: fluent.micaActive
+                  ? null
+                  : Border(right: BorderSide(color: tokens.borderSubtle)),
             ),
             child: ListView(padding: EdgeInsets.zero, children: children),
           ),
@@ -358,8 +376,7 @@ class _ModuleNavigation extends StatelessWidget {
   }
 }
 
-/// 状态栏 — StatefulWidget 自行管理对 [StatusBarService.version] 的监听，
-/// 确保监听器生命周期不依赖外层重建频率。
+/// 状态栏 — 自行管理对 [StatusBarService.version] 的监听。
 class _StatusBarWidget extends StatefulWidget {
   const _StatusBarWidget({required this.moduleId});
 
@@ -380,7 +397,6 @@ class _StatusBarWidgetState extends State<_StatusBarWidget> {
       setState(() {});
       return;
     }
-    // 页模块可能在构建时产生状态，延后刷新同级的状态栏。
     _refreshScheduled = true;
     scheduler.addPostFrameCallback((_) {
       _refreshScheduled = false;
@@ -406,14 +422,15 @@ class _StatusBarWidgetState extends State<_StatusBarWidget> {
 
   @override
   Widget build(BuildContext context) {
+    final fluent = context.fluent;
+    final tokens = fluent.tokens;
     final info = _statusBar?.statusFor(widget.moduleId) ?? StatusBarInfo.empty;
-    final tokens = context.tokens;
 
     return Container(
       height: 28,
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s12),
+      padding: const EdgeInsets.symmetric(horizontal: FluentSpacing.s12),
       decoration: BoxDecoration(
-        color: tokens.bgSidebar,
+        color: fluent.micaActive ? const Color(0x00000000) : tokens.bgSidebar,
         border: Border(top: BorderSide(color: tokens.borderSubtle, width: 1)),
       ),
       child: Row(
@@ -429,7 +446,7 @@ class _StatusBarWidgetState extends State<_StatusBarWidget> {
           Expanded(
             child: Text(
               info.text,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              style: context.typography.caption.copyWith(
                 color: info.color ?? tokens.textSecondary,
               ),
               overflow: TextOverflow.ellipsis,

@@ -3,26 +3,19 @@ import 'dart:convert';
 
 import 'package:cross_file/cross_file.dart';
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 import 'package:re_editor/re_editor.dart';
 
-import '../../../shared/design_system/desktop_theme.dart';
-import '../../../shared/design_system/layout/responsive.dart';
-import '../../../shared/design_system/theme/app_design_tokens.dart';
-import '../../../shared/design_system/widgets/ds_toast.dart';
-import '../../../shared/design_system/widgets/ds_widgets.dart';
-import '../../../shared/design_system/widgets/list_delete_menu.dart';
+import '../../../shared/fluent/fluent.dart';
+import '../../../shared/platform/core_listenable_bridge.dart';
 import '../../../shared/platform/file_dialogs.dart';
 import '../../../shared/workbench/page_module_id.dart';
 import '../../../shared/workbench/status_bar_service.dart';
-import '../../../shared/platform/core_listenable_bridge.dart';
 import '../lua.dart';
 import 'lua_api_panel.dart';
 import 'lua_code_editor_view.dart';
 
-/// 独立的「Lua」开发工具页：
-/// 左侧双分组脚本列表（交互协议 + 通用），右侧 `re_editor` 代码编辑区、
-/// 工具栏（交互协议校验 / 通用脚本运行停止）、底部控制台输出与诊断面板及接口说明浮层。
+/// 独立的「Lua」开发工具页（纯 Fluent 2）。
 class LuaPage extends StatefulWidget {
   const LuaPage({
     super.key,
@@ -59,7 +52,8 @@ class _LuaPageState extends State<LuaPage> {
     _codeController,
   );
   final FocusNode _editorFocus = FocusNode();
-  final _action = DsDialogAction();
+  final FocusNode _consoleFocus = FocusNode();
+  final _action = FluentDialogAction();
 
   Timer? _validationTimer;
   bool _syncingEditor = false;
@@ -102,7 +96,7 @@ class _LuaPageState extends State<LuaPage> {
       StatusBarInfo(
         text:
             'Lua 脚本：${interactions.length} 个交互协议 · ${generals.length} 个通用脚本${widget.workspaceService.isRunning ? ' · 运行中' : ''}',
-        icon: Icons.code_rounded,
+        icon: FluentAppIcons.code,
       ),
     );
   }
@@ -140,11 +134,7 @@ class _LuaPageState extends State<LuaPage> {
     _validationTimer?.cancel();
     _selectedCategory = category;
     _selectedId = id;
-    if (category == LuaScriptCategory.interaction) {
-      _bottomTab = 1;
-    } else {
-      _bottomTab = 0;
-    }
+    _bottomTab = category == LuaScriptCategory.interaction ? 1 : 0;
     final source = category == LuaScriptCategory.interaction
         ? _selectedInteraction?.source ?? ''
         : _selectedGeneral?.source ?? '';
@@ -196,7 +186,7 @@ class _LuaPageState extends State<LuaPage> {
 
   Future<void> _perform(Future<void> Function() action) => _action.run(
     action,
-    onFailed: (error) => showDsToast('$error', kind: DsToastKind.error),
+    onFailed: (error) => showFluentToast('$error', kind: FluentToastKind.error),
   );
 
   Future<void> _saveCurrent() async {
@@ -205,13 +195,13 @@ class _LuaPageState extends State<LuaPage> {
       await _perform(
         () => widget.workspaceService.saveInteraction(_selectedInteraction!.id),
       );
-      if (mounted) showDsToast('交互协议已保存', kind: DsToastKind.success);
+      if (mounted) showFluentToast('交互协议已保存', kind: FluentToastKind.success);
     } else if (_selectedCategory == LuaScriptCategory.general &&
         _selectedGeneral != null) {
       await _perform(
         () => widget.workspaceService.saveGeneralScript(_selectedGeneral!.id),
       );
-      if (mounted) showDsToast('通用脚本已保存', kind: DsToastKind.success);
+      if (mounted) showFluentToast('通用脚本已保存', kind: FluentToastKind.success);
     }
   }
 
@@ -222,21 +212,29 @@ class _LuaPageState extends State<LuaPage> {
       if (!mounted || _selectedId != draft.id) return;
       switch (result.status) {
         case InteractionValidationStatus.superseded:
-          showDsToast('本次校验已失效，请查看当前脚本的校验状态', kind: DsToastKind.warning);
+          showFluentToast(
+            '本次校验已失效，请查看当前脚本的校验状态',
+            kind: FluentToastKind.warning,
+          );
         case InteractionValidationStatus.passed:
-          showDsToast('校验通过：Lua 语法和脚本头部配置检查通过', kind: DsToastKind.success);
+          showFluentToast(
+            '校验通过：Lua 语法和脚本头部配置检查通过',
+            kind: FluentToastKind.success,
+          );
         case InteractionValidationStatus.failed:
           setState(() {
             _bottomCollapsed = false;
             _bottomTab = 1;
           });
-          showDsToast(
+          showFluentToast(
             '校验未通过：发现 ${result.diagnostics.length} 项问题，详见下方诊断',
-            kind: DsToastKind.error,
+            kind: FluentToastKind.error,
           );
       }
     } catch (error) {
-      if (mounted) showDsToast('无法校验脚本：$error', kind: DsToastKind.error);
+      if (mounted) {
+        showFluentToast('无法校验脚本：$error', kind: FluentToastKind.error);
+      }
     }
   }
 
@@ -267,14 +265,14 @@ class _LuaPageState extends State<LuaPage> {
         source: source,
       );
       _selectScript(LuaScriptCategory.interaction, created.id);
-      showDsToast('已识别为交互协议并导入草稿', kind: DsToastKind.success);
+      showFluentToast('已识别为交互协议并导入草稿', kind: FluentToastKind.success);
     } else {
       final created = widget.workspaceService.createGeneralScript(
         name,
         source: source,
       );
       _selectScript(LuaScriptCategory.general, created.id);
-      showDsToast('已导入为通用脚本草稿', kind: DsToastKind.success);
+      showFluentToast('已导入为通用脚本草稿', kind: FluentToastKind.success);
     }
   });
 
@@ -299,7 +297,7 @@ class _LuaPageState extends State<LuaPage> {
     );
     if (target != null) {
       await XFile.fromData(utf8.encode(source)).saveTo(target);
-      if (mounted) showDsToast('脚本导出成功', kind: DsToastKind.success);
+      if (mounted) showFluentToast('脚本导出成功', kind: FluentToastKind.success);
     }
   });
 
@@ -334,9 +332,9 @@ class _LuaPageState extends State<LuaPage> {
   }
 
   void _renameInteraction(InteractionDraft target) {
-    showDialog<void>(
+    showFluentDialog<void>(
       context: context,
-      builder: (_) => DsNameDialog(
+      builder: (_) => FluentNameDialog(
         title: '交互协议名称',
         initialName: target.name,
         onConfirm: target.rename,
@@ -345,9 +343,9 @@ class _LuaPageState extends State<LuaPage> {
   }
 
   void _renameGeneral(LuaGeneralDraft target) {
-    showDialog<void>(
+    showFluentDialog<void>(
       context: context,
-      builder: (_) => DsNameDialog(
+      builder: (_) => FluentNameDialog(
         title: '通用脚本名称',
         initialName: target.name,
         onConfirm: target.rename,
@@ -361,21 +359,21 @@ class _LuaPageState extends State<LuaPage> {
       return;
     }
     if (widget.workspaceService.isInteractionReferenced(draft.id)) {
-      final confirmed = await showDialog<bool>(
+      final confirmed = await showFluentDialog<bool>(
         context: context,
-        builder: (context) => DsDialog(
+        builder: (context) => FluentDialog(
           title: const Text('确认删除交互协议'),
           content: Text(
             '交互协议「${draft.name}」正在被引用，删除后引用方将同步清空绑定并提示重新选择，是否继续删除？',
           ),
           actions: [
-            DsButton(
+            FluentButton(
               label: '取消',
               onPressed: () => Navigator.pop(context, false),
             ),
-            DsButton(
+            FluentButton(
               label: '确认删除',
-              variant: DsButtonVariant.danger,
+              variant: FluentButtonVariant.danger,
               onPressed: () => Navigator.pop(context, true),
             ),
           ],
@@ -425,20 +423,17 @@ class _LuaPageState extends State<LuaPage> {
     _findController.dispose();
     _codeController.dispose();
     _editorFocus.dispose();
+    _consoleFocus.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: mergeListenables([
-        widget.workspaceService,
-        _action,
-      ]),
+      listenable: mergeListenables([widget.workspaceService, _action]),
       builder: (context, _) {
         final interactions = widget.workspaceService.interactionDrafts;
         final generals = widget.workspaceService.generalDrafts;
-
         final hasSelection =
             _selectedInteraction != null || _selectedGeneral != null;
 
@@ -472,15 +467,14 @@ class _LuaPageState extends State<LuaPage> {
     final width = Responsive.densityOf(context) == AppLayoutDensity.compact
         ? 220.0
         : 260.0;
-    final colors = Theme.of(context).colorScheme;
     final tokens = context.tokens;
 
     return Container(
       key: const ValueKey('lua-script-sidebar'),
       width: width,
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        border: Border(right: BorderSide(color: colors.outlineVariant)),
+        color: tokens.bgSidebar,
+        border: Border(right: BorderSide(color: tokens.borderSubtle)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -492,35 +486,50 @@ class _LuaPageState extends State<LuaPage> {
                 Expanded(
                   child: Text(
                     'Lua 脚本',
-                    style: traeworkText(
-                      size: TraeWorkFontSizes.bodyCompact,
+                    style: fluentText(
+                      size: FluentFontSizes.bodyCompact,
                       weight: FontWeight.w600,
                     ),
                   ),
                 ),
-                DsMenuButton<_CreateScriptChoice>(
+                FluentMenuButton<_CreateScriptChoice>(
                   key: const ValueKey('lua-create-menu'),
                   enabled: !_busy,
                   tooltip: '新建脚本',
-                  itemBuilder: (_) => [
+                  alignEnd: true,
+                  entries: [
                     for (final choice in _CreateScriptChoice.values)
-                      PopupMenuItem(value: choice, child: Text(choice.label)),
+                      FluentMenuItem(value: choice, label: choice.label),
                   ],
                   onSelected: _handleCreateChoice,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: SizedBox(
-                      height: 24,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.add, size: 14),
-                          const SizedBox(width: 4),
-                          Text(
-                            '新建脚本',
-                            style: traeworkText(size: TraeWorkFontSizes.bodyMd),
-                          ),
-                        ],
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: tokens.controlFillDefault,
+                      borderRadius: FluentRadius.controlBorder,
+                      border: Border.all(color: tokens.controlStrokeDefault),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: SizedBox(
+                        height: 24,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              FluentAppIcons.add,
+                              size: 14,
+                              color: tokens.textPrimary,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              '新建脚本',
+                              style: fluentText(
+                                size: FluentFontSizes.bodyMd,
+                                color: tokens.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -533,23 +542,23 @@ class _LuaPageState extends State<LuaPage> {
             child: Row(
               children: [
                 Expanded(
-                  child: DsButton(
+                  child: FluentButton(
                     key: const ValueKey('lua-import-btn'),
                     label: '导入脚本',
                     tooltip: '导入 .lua（自动按头部归类）',
-                    icon: Icons.file_upload_outlined,
-                    size: DsButtonSize.sm,
+                    icon: FluentAppIcons.upload,
+                    size: FluentButtonSize.sm,
                     onPressed: _busy ? null : _importScript,
                   ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: DsButton(
+                  child: FluentButton(
                     key: const ValueKey('lua-export-btn'),
                     label: '导出脚本',
                     tooltip: '导出当前脚本',
-                    icon: Icons.file_download_outlined,
-                    size: DsButtonSize.sm,
+                    icon: FluentAppIcons.download,
+                    size: FluentButtonSize.sm,
                     onPressed: _busy || !hasSelection ? null : _exportScript,
                   ),
                 ),
@@ -576,8 +585,8 @@ class _LuaPageState extends State<LuaPage> {
                       padding: const EdgeInsets.fromLTRB(22, 4, 8, 8),
                       child: Text(
                         '暂无交互协议',
-                        style: traeworkText(
-                          size: TraeWorkFontSizes.bodySm,
+                        style: fluentText(
+                          size: FluentFontSizes.bodySm,
                           color: tokens.textMuted,
                         ),
                       ),
@@ -600,8 +609,8 @@ class _LuaPageState extends State<LuaPage> {
                       padding: const EdgeInsets.fromLTRB(22, 4, 8, 8),
                       child: Text(
                         '暂无通用脚本',
-                        style: traeworkText(
-                          size: TraeWorkFontSizes.bodySm,
+                        style: fluentText(
+                          size: FluentFontSizes.bodySm,
                           color: tokens.textMuted,
                         ),
                       ),
@@ -624,39 +633,40 @@ class _LuaPageState extends State<LuaPage> {
     required VoidCallback onToggle,
   }) {
     final tokens = context.tokens;
-    return InkWell(
+    return FluentInteraction(
       key: key,
+      showBorder: false,
+      borderRadius: FluentRadius.smBorder,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
       onTap: onToggle,
-      borderRadius: AppRadius.smBorder,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-        child: Row(
-          children: [
-            Icon(
-              expanded ? Icons.expand_more : Icons.chevron_right,
-              size: 16,
-              color: tokens.textSecondary,
-            ),
-            const SizedBox(width: 4),
-            Expanded(
-              child: Text(
-                title,
-                style: traeworkText(
-                  size: TraeWorkFontSizes.bodySm,
-                  weight: FontWeight.w600,
-                  color: tokens.textSecondary,
-                ),
+      child: Row(
+        children: [
+          Icon(
+            expanded
+                ? FluentAppIcons.chevronDown
+                : FluentAppIcons.chevronRight,
+            size: 14,
+            color: tokens.textSecondary,
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              title,
+              style: fluentText(
+                size: FluentFontSizes.bodySm,
+                weight: FontWeight.w600,
+                color: tokens.textSecondary,
               ),
             ),
-            Text(
-              '$count',
-              style: traeworkText(
-                size: TraeWorkFontSizes.bodySm,
-                color: tokens.textMuted,
-              ),
+          ),
+          Text(
+            '$count',
+            style: fluentText(
+              size: FluentFontSizes.bodySm,
+              color: tokens.textMuted,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -669,18 +679,18 @@ class _LuaPageState extends State<LuaPage> {
     final referenced = widget.workspaceService.isInteractionReferenced(d.id);
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
-      child: ListDeleteMenu(
+      child: FluentListDeleteMenu(
         onDelete: () => _deleteInteraction(d),
-        child: DsListItem(
+        child: FluentListItem(
           key: ValueKey('lua-interaction-item-${d.id}'),
           selected: selected,
           onTap: () => _selectScript(LuaScriptCategory.interaction, d.id),
           margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
           child: Row(
             children: [
               Icon(
-                d.runnable ? Icons.code : Icons.warning_amber,
+                d.runnable ? FluentAppIcons.code : FluentAppIcons.warning,
                 size: 15,
                 color: d.runnable
                     ? (selected ? tokens.accentPrimary : tokens.textSecondary)
@@ -695,12 +705,10 @@ class _LuaPageState extends State<LuaPage> {
                       '${d.name}${d.isDirty ? ' *' : ''}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: traeworkText(
-                        size: TraeWorkFontSizes.bodyCompact,
+                      style: fluentText(
+                        size: FluentFontSizes.bodyCompact,
                         weight: selected ? FontWeight.w600 : FontWeight.w500,
-                        color: selected
-                            ? tokens.accentPrimary
-                            : tokens.textPrimary,
+                        color: tokens.textPrimary,
                       ),
                     ),
                     Text(
@@ -709,18 +717,18 @@ class _LuaPageState extends State<LuaPage> {
                           : d.runnable
                           ? '可运行'
                           : '待校验 / 不可运行'}${referenced ? ' · 已引用' : ''}',
-                      style: traeworkText(
-                        size: TraeWorkFontSizes.bodySm,
+                      style: fluentText(
+                        size: FluentFontSizes.bodySm,
                         color: tokens.textMuted,
                       ),
                     ),
                   ],
                 ),
               ),
-              DsButton.icon(
-                icon: Icons.edit_outlined,
+              FluentButton.icon(
+                icon: FluentAppIcons.edit,
                 tooltip: '重命名',
-                size: DsButtonSize.sm,
+                size: FluentButtonSize.sm,
                 onPressed: _busy ? null : () => _renameInteraction(d),
               ),
             ],
@@ -737,22 +745,22 @@ class _LuaPageState extends State<LuaPage> {
     final runningThis = widget.workspaceService.runningScriptId == d.id;
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
-      child: ListDeleteMenu(
+      child: FluentListDeleteMenu(
         onDelete: () => _deleteGeneral(d),
-        child: DsListItem(
+        child: FluentListItem(
           key: ValueKey('lua-general-item-${d.id}'),
           selected: selected,
           onTap: () => _selectScript(LuaScriptCategory.general, d.id),
           margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
           child: Row(
             children: [
               Icon(
                 runningThis
-                    ? Icons.play_circle_filled
+                    ? FluentAppIcons.playCircleFilled
                     : (d.hasSyntaxErrors
-                          ? Icons.error_outline
-                          : Icons.description_outlined),
+                          ? FluentAppIcons.error
+                          : FluentAppIcons.fileText),
                 size: 15,
                 color: runningThis
                     ? tokens.statusSuccess
@@ -771,12 +779,10 @@ class _LuaPageState extends State<LuaPage> {
                       '${d.name}${d.isDirty ? ' *' : ''}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: traeworkText(
-                        size: TraeWorkFontSizes.bodyCompact,
+                      style: fluentText(
+                        size: FluentFontSizes.bodyCompact,
                         weight: selected ? FontWeight.w600 : FontWeight.w500,
-                        color: selected
-                            ? tokens.accentPrimary
-                            : tokens.textPrimary,
+                        color: tokens.textPrimary,
                       ),
                     ),
                     Text(
@@ -785,18 +791,18 @@ class _LuaPageState extends State<LuaPage> {
                           : (d.hasSyntaxErrors
                                 ? '语法错误 (${d.diagnostics.length})'
                                 : '通用脚本'),
-                      style: traeworkText(
-                        size: TraeWorkFontSizes.bodySm,
+                      style: fluentText(
+                        size: FluentFontSizes.bodySm,
                         color: tokens.textMuted,
                       ),
                     ),
                   ],
                 ),
               ),
-              DsButton.icon(
-                icon: Icons.edit_outlined,
+              FluentButton.icon(
+                icon: FluentAppIcons.edit,
                 tooltip: '重命名',
-                size: DsButtonSize.sm,
+                size: FluentButtonSize.sm,
                 onPressed: _busy ? null : () => _renameGeneral(d),
               ),
             ],
@@ -812,10 +818,10 @@ class _LuaPageState extends State<LuaPage> {
     final general = _selectedGeneral;
 
     if (interaction == null && general == null) {
-      return const DsEmptyState(
-        icon: Icons.code_rounded,
+      return const FluentEmptyState(
+        icon: FluentAppIcons.code,
         title: '请选择或新建 Lua 脚本',
-        subtitle: '在左侧选择交互协议或通用脚本开始编辑',
+        description: '在左侧选择交互协议或通用脚本开始编辑',
       );
     }
 
@@ -922,22 +928,9 @@ class _LuaPageState extends State<LuaPage> {
       ),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: isGeneral
-                  ? tokens.accentPrimary.withValues(alpha: 0.14)
-                  : tokens.statusInfo.withValues(alpha: 0.14),
-              borderRadius: AppRadius.smBorder,
-            ),
-            child: Text(
-              isGeneral ? '通用' : '交互协议',
-              style: traeworkText(
-                size: TraeWorkFontSizes.bodySm,
-                weight: FontWeight.w600,
-                color: isGeneral ? tokens.accentPrimary : tokens.statusInfo,
-              ),
-            ),
+          FluentTag(
+            label: isGeneral ? '通用' : '交互协议',
+            variant: isGeneral ? FluentTagVariant.brand : FluentTagVariant.info,
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -945,62 +938,62 @@ class _LuaPageState extends State<LuaPage> {
               '$title${isDirty ? ' *' : ''}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: traeworkText(
-                size: TraeWorkFontSizes.bodyCompact,
+              style: fluentText(
+                size: FluentFontSizes.bodyCompact,
                 weight: FontWeight.w600,
               ),
             ),
           ),
-          DsButton(
+          FluentButton(
             key: const ValueKey('lua-save-btn'),
             label: '保存',
-            icon: Icons.save_outlined,
-            size: DsButtonSize.sm,
+            icon: FluentAppIcons.save,
+            size: FluentButtonSize.sm,
             onPressed: _busy ? null : _saveCurrent,
           ),
           const SizedBox(width: 6),
           if (isGeneral)
-            DsButton(
+            FluentButton(
               key: const ValueKey('lua-run-btn'),
               label: isRunning ? '停止' : '运行',
               tooltip: isRunning ? '停止运行' : '直接运行当前草稿 (F5)',
-              icon: isRunning ? Icons.stop_rounded : Icons.play_arrow_rounded,
+              icon: isRunning ? FluentAppIcons.stop : FluentAppIcons.play,
               variant: isRunning
-                  ? DsButtonVariant.danger
-                  : DsButtonVariant.brand,
-              size: DsButtonSize.sm,
+                  ? FluentButtonVariant.danger
+                  : FluentButtonVariant.accent,
+              size: FluentButtonSize.sm,
               onPressed: _busy ? null : () => _runOrStopGeneral(general!),
             )
           else
-            DsButton(
+            FluentButton(
               key: const ValueKey('lua-validate-btn'),
               label: interaction!.validating ? '校验中…' : '校验',
-              icon: Icons.verified_outlined,
-              size: DsButtonSize.sm,
+              icon: FluentAppIcons.verified,
+              size: FluentButtonSize.sm,
               onPressed: _busy || interaction.validating
                   ? null
                   : () => _validateCurrentInteraction(interaction),
             ),
           const SizedBox(width: 8),
-          DsButton.icon(
-            icon: Icons.undo,
+          FluentButton.icon(
+            icon: FluentAppIcons.undo,
             tooltip: '撤销 (Ctrl+Z)',
-            size: DsButtonSize.sm,
+            size: FluentButtonSize.sm,
             onPressed: _codeController.canUndo ? _codeController.undo : null,
           ),
           const SizedBox(width: 2),
-          DsButton.icon(
-            icon: Icons.redo,
+          FluentButton.icon(
+            icon: FluentAppIcons.redo,
             tooltip: '重做 (Ctrl+Y)',
-            size: DsButtonSize.sm,
+            size: FluentButtonSize.sm,
             onPressed: _codeController.canRedo ? _codeController.redo : null,
           ),
           const SizedBox(width: 6),
-          DsButton.icon(
+          FluentButton.icon(
             key: const ValueKey('lua-find-toggle'),
-            icon: Icons.search,
+            icon: FluentAppIcons.search,
             tooltip: '查找与替换 (Ctrl+F)',
-            size: DsButtonSize.sm,
+            size: FluentButtonSize.sm,
             active: _findController.value != null,
             onPressed: () {
               if (_findController.value == null) {
@@ -1012,11 +1005,11 @@ class _LuaPageState extends State<LuaPage> {
             },
           ),
           const SizedBox(width: 6),
-          DsButton(
+          FluentButton(
             key: const ValueKey('lua-api-toggle'),
             label: 'Lua说明',
-            icon: Icons.menu_book_outlined,
-            size: DsButtonSize.sm,
+            icon: FluentAppIcons.book,
+            size: FluentButtonSize.sm,
             active: _showApi,
             onPressed: () => setState(() => _showApi = !_showApi),
           ),
@@ -1027,7 +1020,7 @@ class _LuaPageState extends State<LuaPage> {
 
   Widget _buildBottomPanel(
     BuildContext context, {
-    required AppDesignTokens tokens,
+    required FluentDesignTokens tokens,
     required bool isGeneral,
     required List<ScriptDiagnostic> diagnostics,
   }) {
@@ -1049,14 +1042,11 @@ class _LuaPageState extends State<LuaPage> {
                   );
                 });
               },
-              child: Container(
-                height: 4,
-                color: tokens.borderDefault,
-              ),
+              child: Container(height: 4, color: tokens.borderDefault),
             ),
           )
         else
-          Divider(height: 1, thickness: 1, color: tokens.borderDefault),
+          FluentDivider(color: tokens.borderDefault),
         Container(
           height: 34,
           padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1064,10 +1054,10 @@ class _LuaPageState extends State<LuaPage> {
           child: Row(
             children: [
               if (isGeneral) ...[
-                DsButton(
+                FluentButton(
                   key: const ValueKey('lua-tab-output'),
                   label: '输出 (${consoleEntries.length})',
-                  size: DsButtonSize.sm,
+                  size: FluentButtonSize.sm,
                   active: effectiveTab == 0 && !_bottomCollapsed,
                   onPressed: () => setState(() {
                     _bottomTab = 0;
@@ -1076,10 +1066,10 @@ class _LuaPageState extends State<LuaPage> {
                 ),
                 const SizedBox(width: 6),
               ],
-              DsButton(
+              FluentButton(
                 key: const ValueKey('lua-tab-diagnostics'),
                 label: '诊断 (${diagnostics.length})',
-                size: DsButtonSize.sm,
+                size: FluentButtonSize.sm,
                 active: effectiveTab == 1 && !_bottomCollapsed,
                 onPressed: () => setState(() {
                   _bottomTab = 1;
@@ -1088,39 +1078,45 @@ class _LuaPageState extends State<LuaPage> {
               ),
               const Spacer(),
               if (isGeneral && effectiveTab == 0 && !_bottomCollapsed) ...[
-                DsButton.icon(
-                  icon: Icons.copy_all_outlined,
+                FluentButton.icon(
+                  icon: FluentAppIcons.copyAll,
                   tooltip: '复制输出',
-                  size: DsButtonSize.sm,
+                  size: FluentButtonSize.sm,
                   onPressed: consoleEntries.isEmpty
                       ? null
                       : () async {
                           final text = consoleEntries
-                              .map((e) => '[${_formatTime(e.timestamp)}] ${e.message}')
+                              .map(
+                                (e) =>
+                                    '[${_formatTime(e.timestamp)}] ${e.message}',
+                              )
                               .join('\n');
                           await Clipboard.setData(ClipboardData(text: text));
                           if (context.mounted) {
-                            showDsToast('已复制控制台输出', kind: DsToastKind.success);
+                            showFluentToast(
+                              '已复制控制台输出',
+                              kind: FluentToastKind.success,
+                            );
                           }
                         },
                 ),
                 const SizedBox(width: 4),
-                DsButton.icon(
-                  icon: Icons.delete_sweep_outlined,
+                FluentButton.icon(
+                  icon: FluentAppIcons.deleteSweep,
                   tooltip: '清空输出',
-                  size: DsButtonSize.sm,
+                  size: FluentButtonSize.sm,
                   onPressed: consoleEntries.isEmpty
                       ? null
                       : widget.workspaceService.clearConsole,
                 ),
                 const SizedBox(width: 4),
               ],
-              DsButton.icon(
+              FluentButton.icon(
                 icon: _bottomCollapsed
-                    ? Icons.keyboard_arrow_up
-                    : Icons.keyboard_arrow_down,
+                    ? FluentAppIcons.chevronUp
+                    : FluentAppIcons.chevronDown,
                 tooltip: _bottomCollapsed ? '展开面板' : '收起面板',
-                size: DsButtonSize.sm,
+                size: FluentButtonSize.sm,
                 onPressed: () =>
                     setState(() => _bottomCollapsed = !_bottomCollapsed),
               ),
@@ -1141,22 +1137,24 @@ class _LuaPageState extends State<LuaPage> {
   }
 
   Widget _buildConsoleView(
-    AppDesignTokens tokens,
+    FluentDesignTokens tokens,
     List<LuaConsoleEntry> entries,
   ) {
     if (entries.isEmpty) {
       return Center(
         child: Text(
           '点击上方「运行」(F5) 执行当前通用脚本，输出将显示在此处',
-          style: traeworkText(
-            size: TraeWorkFontSizes.bodySm,
+          style: fluentText(
+            size: FluentFontSizes.bodySm,
             color: tokens.textMuted,
           ),
         ),
       );
     }
     return RepaintBoundary(
-      child: SelectionArea(
+      child: SelectableRegion(
+        focusNode: _consoleFocus,
+        selectionControls: emptyTextSelectionControls,
         child: ListView.builder(
           key: const ValueKey('lua-console-list'),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -1167,11 +1165,12 @@ class _LuaPageState extends State<LuaPage> {
               padding: const EdgeInsets.only(bottom: 3),
               child: Text(
                 '[${_formatTime(entry.timestamp)}] ${entry.message}',
-                style: TextStyle(
-                  fontFamily: 'MapleMonoCN',
-                  fontSize: TraeWorkFontSizes.bodySm,
+                style: fluentMono(
+                  size: FluentFontSizes.bodySm,
                   height: 1.45,
-                  color: entry.isError ? tokens.statusError : tokens.textPrimary,
+                  color: entry.isError
+                      ? tokens.statusError
+                      : tokens.textPrimary,
                 ),
               ),
             );
@@ -1182,15 +1181,15 @@ class _LuaPageState extends State<LuaPage> {
   }
 
   Widget _buildDiagnosticsView(
-    AppDesignTokens tokens,
+    FluentDesignTokens tokens,
     List<ScriptDiagnostic> diagnostics,
   ) {
     if (diagnostics.isEmpty) {
       return Center(
         child: Text(
           '未发现语法或配置问题',
-          style: traeworkText(
-            size: TraeWorkFontSizes.bodySm,
+          style: fluentText(
+            size: FluentFontSizes.bodySm,
             color: tokens.textMuted,
           ),
         ),
@@ -1203,28 +1202,26 @@ class _LuaPageState extends State<LuaPage> {
       separatorBuilder: (_, _) => const SizedBox(height: 4),
       itemBuilder: (context, index) {
         final diag = diagnostics[index];
-        return InkWell(
+        return FluentInteraction(
+          showBorder: false,
+          borderRadius: FluentRadius.smBorder,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
           onTap: diag.line == null ? null : () => _jumpToLine(diag.line),
-          borderRadius: AppRadius.smBorder,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.error_outline, size: 15, color: tokens.statusError),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '$diag',
-                    style: TextStyle(
-                      fontFamily: 'MapleMonoCN',
-                      fontSize: TraeWorkFontSizes.bodySm,
-                      color: tokens.statusError,
-                    ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(FluentAppIcons.error, size: 15, color: tokens.statusError),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '$diag',
+                  style: fluentMono(
+                    size: FluentFontSizes.bodySm,
+                    color: tokens.statusError,
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         );
       },

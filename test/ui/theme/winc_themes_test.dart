@@ -5,6 +5,7 @@ import 'package:clovecom/features/lua/presentation/lua_code_editor_view.dart';
 import 'package:clovecom/shared/design_system/desktop_theme.dart';
 import 'package:clovecom/shared/design_system/theme/app_theme_controller.dart';
 import 'package:clovecom/shared/design_system/theme/winc_theme_parser.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -158,8 +159,8 @@ void main() {
     late Map<String, TextStyle> highlightTheme;
 
     await tester.pumpWidget(
-      MaterialApp(
-        theme: buildDesktopTheme(wincTheme: dusk),
+      FluentApp(
+        theme: FluentThemeData.fromWinc(dusk),
         home: Builder(
           builder: (context) {
             highlightTheme = LuaCodeEditorView.buildHighlightTheme(context);

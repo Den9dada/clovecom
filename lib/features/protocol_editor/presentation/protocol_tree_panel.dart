@@ -1,15 +1,11 @@
-import 'package:material_ui/material_ui.dart';
-
-import '../../../shared/design_system/desktop_theme.dart';
-import '../../../shared/design_system/theme/app_design_tokens.dart';
-import '../../../shared/design_system/widgets/ds_widgets.dart';
 import 'package:clovecom_core/features/protocol_editor/application/drafts.dart';
 import 'package:clovecom_core/features/protocol_editor/application/project_defaults.dart';
-import '../protocol_editor.dart';
-import '../../../shared/design_system/layout/responsive.dart';
-import '../../../shared/design_system/widgets/list_delete_menu.dart';
+import 'package:flutter/widgets.dart';
 
-/// 左侧协议树：协议为一级节点，消息类型为二级节点。
+import '../../../shared/fluent/fluent.dart';
+import '../protocol_editor.dart';
+
+/// 左侧协议树：协议为一级节点，消息类型为二级节点（纯 Fluent 2）。
 class ProtocolTreePanel extends StatelessWidget {
   const ProtocolTreePanel({
     super.key,
@@ -38,13 +34,13 @@ class ProtocolTreePanel extends StatelessWidget {
     final width = Responsive.densityOf(context) == AppLayoutDensity.compact
         ? 220.0
         : 260.0;
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.tokens;
     return Container(
       key: const ValueKey('protocol-tree-panel'),
       width: width,
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        border: Border(right: BorderSide(color: colors.outlineVariant)),
+        color: tokens.bgSidebar,
+        border: Border(right: BorderSide(color: tokens.borderSubtle)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -54,10 +50,10 @@ class ProtocolTreePanel extends StatelessWidget {
             child: Row(
               children: [
                 const Expanded(child: Text('协议列表')),
-                DsButton(
+                FluentButton(
                   label: '新建协议',
-                  icon: Icons.add,
-                  size: DsButtonSize.sm,
+                  icon: FluentAppIcons.add,
+                  size: FluentButtonSize.sm,
                   onPressed: () => _showCreateDialog(context),
                 ),
               ],
@@ -68,21 +64,21 @@ class ProtocolTreePanel extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(
-                  child: DsButton(
+                  child: FluentButton(
                     key: const ValueKey('protocol-import'),
                     label: '导入协议',
-                    icon: Icons.file_upload_outlined,
-                    size: DsButtonSize.sm,
+                    icon: FluentAppIcons.upload,
+                    size: FluentButtonSize.sm,
                     onPressed: onImport,
                   ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: DsButton(
+                  child: FluentButton(
                     key: const ValueKey('protocol-export'),
                     label: '导出协议',
-                    icon: Icons.file_download_outlined,
-                    size: DsButtonSize.sm,
+                    icon: FluentAppIcons.download,
+                    size: FluentButtonSize.sm,
                     onPressed: onExport,
                   ),
                 ),
@@ -94,11 +90,10 @@ class ProtocolTreePanel extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 8),
               children: [
                 if (drafts.isEmpty)
-                  const DsEmptyState(
-                    icon: Icons.schema_outlined,
+                  const FluentEmptyState(
+                    icon: FluentAppIcons.schema,
                     title: '暂无协议',
-                    subtitle: '点击上方“新建协议”或“导入协议”开始编辑',
-                    compact: true,
+                    description: '点击上方“新建协议”或“导入协议”开始编辑',
                   ),
                 for (final draft in drafts) ...[
                   _ProtocolListItem(
@@ -113,7 +108,7 @@ class ProtocolTreePanel extends StatelessWidget {
                   ),
                   if (!collapsedProtocols.contains(draft.id))
                     for (var i = 0; i < draft.messageCount; i++)
-                      DsListItem(
+                      FluentListItem(
                         key: ValueKey('protocol-message-${draft.id}-$i'),
                         selected:
                             selectedProtocolId == draft.id &&
@@ -128,15 +123,12 @@ class ProtocolTreePanel extends StatelessWidget {
                           bottom: 1,
                         ),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
+                          horizontal: 10,
                           vertical: 6,
                         ),
                         child: Row(
                           children: [
-                            const Icon(
-                              Icons.subdirectory_arrow_right,
-                              size: 14,
-                            ),
+                            const Icon(FluentAppIcons.childArrow, size: 13),
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
@@ -163,9 +155,9 @@ class ProtocolTreePanel extends StatelessWidget {
       '新建协议',
       library.protocolDrafts.map((d) => d.values['name'] as String),
     );
-    showDialog<void>(
+    showFluentDialog<void>(
       context: context,
-      builder: (_) => DsNameDialog(
+      builder: (_) => FluentNameDialog(
         emptyMessage: '请输入协议名称',
         title: '新建协议',
         initialName: initialName,
@@ -178,9 +170,9 @@ class ProtocolTreePanel extends StatelessWidget {
   }
 
   void _showRenameDialog(BuildContext context, ProtocolDraft draft) {
-    showDialog<void>(
+    showFluentDialog<void>(
       context: context,
-      builder: (_) => DsNameDialog(
+      builder: (_) => FluentNameDialog(
         emptyMessage: '请输入协议名称',
         title: '重命名协议',
         initialName: draft.values['name'] as String? ?? '',
@@ -214,9 +206,9 @@ class _ProtocolListItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    return ListDeleteMenu(
+    return FluentListDeleteMenu(
       onDelete: onDelete,
-      child: DsListItem(
+      child: FluentListItem(
         key: ValueKey('protocol-node-${draft.id}'),
         selected: active,
         onTap: onTap,
@@ -224,31 +216,33 @@ class _ProtocolListItem extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
         child: Row(
           children: [
-            DsButton.icon(
+            FluentButton.icon(
               key: ValueKey('protocol-node-toggle-${draft.id}'),
-              icon: expanded ? Icons.expand_more : Icons.chevron_right,
+              icon: expanded
+                  ? FluentAppIcons.chevronDown
+                  : FluentAppIcons.chevronRight,
               tooltip: expanded ? '折叠消息列表' : '展开消息列表',
-              size: DsButtonSize.sm,
+              size: FluentButtonSize.sm,
               onPressed: onToggle,
             ),
             Icon(
-              draft.isDirty ? Icons.circle : Icons.description_outlined,
-              size: draft.isDirty ? 8 : 16,
+              draft.isDirty ? FluentAppIcons.circle : FluentAppIcons.fileText,
+              size: draft.isDirty ? 8 : 15,
               color: draft.isDirty
                   ? tokens.statusWarning
                   : active
                   ? tokens.accentPrimary
                   : tokens.textSecondary,
             ),
-            const SizedBox(width: AppSpacing.s8),
+            const SizedBox(width: FluentSpacing.s8),
             Expanded(
               child: Text(
                 draft.values['name'] as String? ?? draft.id,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: traeworkText(
-                  size: TraeWorkFontSizes.bodyMd,
-                  color: active ? tokens.accentPrimary : tokens.textPrimary,
+                style: fluentText(
+                  size: FluentFontSizes.bodyMd,
+                  color: tokens.textPrimary,
                   weight: active ? FontWeight.w600 : FontWeight.w500,
                 ),
               ),
@@ -256,27 +250,20 @@ class _ProtocolListItem extends StatelessWidget {
             if (referenced)
               const Padding(
                 padding: EdgeInsets.only(right: 4),
-                child: DsTag(label: '已引用', variant: DsTagVariant.warning),
+                child: FluentTag(
+                  label: '已引用',
+                  variant: FluentTagVariant.warning,
+                ),
               ),
-            ...[_iconBtn(Icons.edit_outlined, '重命名', onRename)],
+            FluentButton.icon(
+              icon: FluentAppIcons.edit,
+              tooltip: '重命名',
+              size: FluentButtonSize.sm,
+              onPressed: onRename,
+            ),
           ],
         ),
       ),
-    );
-  }
-
-  Widget _iconBtn(
-    IconData icon,
-    String tooltip,
-    VoidCallback onTap, {
-    bool danger = false,
-  }) {
-    return DsButton.icon(
-      icon: icon,
-      tooltip: tooltip,
-      size: DsButtonSize.sm,
-      variant: danger ? DsButtonVariant.danger : DsButtonVariant.ghost,
-      onPressed: onTap,
     );
   }
 }

@@ -993,3 +993,37 @@ class _FluentComboBoxState<T> extends State<FluentComboBox<T>> {
     );
   }
 }
+
+/// 列表条目的右键删除菜单（纯 Fluent 2，不改变当前选中项）。
+class FluentListDeleteMenu extends StatelessWidget {
+  const FluentListDeleteMenu({
+    super.key,
+    required this.child,
+    required this.onDelete,
+  });
+
+  final Widget child;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onSecondaryTapUp: (details) async {
+      final selected = await showFluentContextMenu<bool>(
+        context: context,
+        globalPosition: details.globalPosition,
+        minWidth: 120,
+        entries: const [
+          FluentMenuItem<bool>(
+            value: true,
+            label: '删除',
+            icon: FluentAppIcons.delete,
+            danger: true,
+          ),
+        ],
+      );
+      if (selected == true && context.mounted) onDelete();
+    },
+    child: child,
+  );
+}

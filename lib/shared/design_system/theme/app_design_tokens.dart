@@ -10,7 +10,10 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../fluent/theme/fluent_tokens.dart' show CodeSyntaxTokens;
 import 'winc_themes.dart';
+
+export '../../fluent/theme/fluent_tokens.dart' show CodeSyntaxTokens;
 
 /// 统一圆角尺度体系。
 abstract final class AppRadius {
@@ -59,127 +62,6 @@ abstract final class AppControlHeight {
 
   /// 顶部二级导航条与分屏标题栏标准高度。
   static const double bar = 36;
-}
-
-/// 代码语法高亮令牌（用于 Lua 协议编辑区等，直接映射 Winc `syntax[10]` 与编辑区令牌）。
-@immutable
-class CodeSyntaxTokens {
-  const CodeSyntaxTokens({
-    required this.background,
-    required this.gutterBackground,
-    required this.lineNumber,
-    required this.focusedLineNumber,
-    required this.plain,
-    required this.keyword,
-    required this.string,
-    required this.number,
-    required this.comment,
-    required this.function,
-    required this.operator,
-    required this.type,
-    required this.builtIn,
-    required this.decorator,
-    required this.property,
-    required this.literal,
-    required this.selection,
-    required this.cursor,
-    required this.highlightLine,
-    required this.searchMatch,
-  });
-
-  final Color background;
-  final Color gutterBackground;
-  final Color lineNumber;
-  final Color focusedLineNumber;
-  final Color plain;
-  final Color keyword;
-  final Color string;
-  final Color number;
-  final Color comment;
-  final Color function;
-  final Color operator;
-  final Color type;
-  final Color builtIn;
-  final Color decorator;
-  final Color property;
-  final Color literal;
-  final Color selection;
-  final Color cursor;
-  final Color highlightLine;
-  final Color searchMatch;
-
-  /// 由 Winc 主题令牌与派生调色板构造完整代码语法高亮令牌。
-  factory CodeSyntaxTokens.fromWinc(
-    WincThemeTokens tokens,
-    WincThemePalette palette,
-  ) => CodeSyntaxTokens(
-    background: tokens.card,
-    gutterBackground: tokens.frame,
-    lineNumber: tokens.gutterNormal,
-    focusedLineNumber: tokens.gutterCurrent,
-    plain: tokens.syntax[0],
-    keyword: tokens.syntax[1],
-    type: tokens.syntax[2],
-    builtIn: tokens.syntax[2],
-    string: tokens.syntax[3],
-    number: tokens.syntax[4],
-    literal: tokens.syntax[4],
-    comment: tokens.syntax[5],
-    function: tokens.syntax[6],
-    decorator: tokens.syntax[7],
-    property: tokens.syntax[8],
-    operator: tokens.syntax[9],
-    selection: palette.selection,
-    cursor: palette.caret,
-    highlightLine: palette.currentLine,
-    searchMatch: palette.searchMatch,
-  );
-
-  static const CodeSyntaxTokens light = CodeSyntaxTokens(
-    background: Color(0xFFFBFBFC),
-    gutterBackground: Color(0xFFE9EBEF),
-    lineNumber: Color(0xFFA4AAB5),
-    focusedLineNumber: Color(0xFF5A606B),
-    plain: Color(0xFF24272E),
-    keyword: Color(0xFFA43E3A),
-    type: Color(0xFF156686),
-    builtIn: Color(0xFF156686),
-    string: Color(0xFF1D691A),
-    number: Color(0xFF58309D),
-    literal: Color(0xFF58309D),
-    comment: Color(0xFF6B717D),
-    function: Color(0xFF0A59CA),
-    decorator: Color(0xFF574504),
-    property: Color(0xFF7E2166),
-    operator: Color(0xFF0A59CA),
-    selection: Color(0xFFC9DCFA),
-    cursor: Color(0xFF000000),
-    highlightLine: Color(0x06000000),
-    searchMatch: Color(0x3D16805F),
-  );
-
-  static const CodeSyntaxTokens dark = CodeSyntaxTokens(
-    background: Color(0xFF1B1E24),
-    gutterBackground: Color(0xFF15171C),
-    lineNumber: Color(0xFF4E5562),
-    focusedLineNumber: Color(0xFFA9B0BC),
-    plain: Color(0xFFD4D8DF),
-    keyword: Color(0xFFD7915C),
-    type: Color(0xFF6DDAD6),
-    builtIn: Color(0xFF6DDAD6),
-    string: Color(0xFF75B18B),
-    number: Color(0xFFC28EC4),
-    literal: Color(0xFFC28EC4),
-    comment: Color(0xFF7F8796),
-    function: Color(0xFF6FB7F0),
-    decorator: Color(0xFFE4CF7A),
-    property: Color(0xFFF9AEB9),
-    operator: Color(0xFF78AEF2),
-    selection: Color(0xFF2C4468),
-    cursor: Color(0xFFE5E8EC),
-    highlightLine: Color(0x08FFFFFF),
-    searchMatch: Color(0x575FBFA0),
-  );
 }
 
 /// CloveCOM 语义化颜色令牌集合，挂载于 `ThemeData.extensions`。

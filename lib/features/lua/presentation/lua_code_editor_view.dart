@@ -1,16 +1,10 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 import 'package:re_editor/re_editor.dart';
 import 'package:re_highlight/languages/lua.dart';
 
-import '../../../shared/design_system/desktop_theme.dart';
-import '../../../shared/design_system/theme/app_design_tokens.dart';
-import '../../../shared/design_system/widgets/ds_widgets.dart';
+import '../../../shared/fluent/fluent.dart';
 
-/// 基于 `re_editor` + `re_highlight` (`langLua`) 的 Lua 代码编辑器组件。
-///
-/// 统一使用打包字体 `MapleMonoCN`，自动适配 CloveCOM 明暗主题令牌，
-/// 内置行号、代码折叠、当前行高亮、括号闭合、缩进/反缩进、撤销重做以及
-/// 基于设计系统定制的查找/替换栏。
+/// 基于 `re_editor` + `re_highlight` (`langLua`) 的 Lua 代码编辑器组件（纯 Fluent 2 壳）。
 class LuaCodeEditorView extends StatelessWidget {
   const LuaCodeEditorView({
     super.key,
@@ -69,7 +63,7 @@ class LuaCodeEditorView extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       style: CodeEditorStyle(
         fontFamily: 'MapleMonoCN',
-        fontSize: TraeWorkFontSizes.bodyCompact,
+        fontSize: FluentFontSizes.bodyCompact,
         fontHeight: 1.55,
         textColor: code.plain,
         backgroundColor: code.background,
@@ -96,12 +90,12 @@ class LuaCodeEditorView extends StatelessWidget {
                     notifier: notifier,
                     textStyle: TextStyle(
                       fontFamily: 'MapleMonoCN',
-                      fontSize: TraeWorkFontSizes.bodySm,
+                      fontSize: FluentFontSizes.bodySm,
                       color: code.lineNumber,
                     ),
                     focusedTextStyle: TextStyle(
                       fontFamily: 'MapleMonoCN',
-                      fontSize: TraeWorkFontSizes.bodySm,
+                      fontSize: FluentFontSizes.bodySm,
                       fontWeight: FontWeight.w600,
                       color: code.focusedLineNumber,
                     ),
@@ -115,11 +109,7 @@ class LuaCodeEditorView extends StatelessWidget {
               ),
             );
           },
-      leadingDivider: VerticalDivider(
-        width: 1,
-        thickness: 1,
-        color: tokens.borderDefault,
-      ),
+      leadingDivider: FluentDivider.vertical(color: tokens.borderDefault),
       findBuilder: (context, controller, readOnly) =>
           _LuaFindPanel(controller: controller, readOnly: readOnly),
     );
@@ -164,36 +154,36 @@ class _LuaFindPanel extends StatelessWidget implements PreferredSizeWidget {
         children: [
           Row(
             children: [
-              DsButton.icon(
+              FluentButton.icon(
                 icon: value.replaceMode
-                    ? Icons.expand_more
-                    : Icons.chevron_right,
+                    ? FluentAppIcons.chevronDown
+                    : FluentAppIcons.chevronRight,
                 tooltip: value.replaceMode ? '收起替换' : '展开替换',
-                size: DsButtonSize.sm,
+                size: FluentButtonSize.sm,
                 onPressed: controller.toggleMode,
               ),
               const SizedBox(width: 6),
               SizedBox(
                 width: 220,
-                child: DsInput(
+                child: FluentTextBox(
                   controller: controller.findInputController,
                   placeholder: '查找…',
                   onSubmitted: (_) => controller.nextMatch(),
                 ),
               ),
               const SizedBox(width: 6),
-              DsButton(
+              FluentButton(
                 label: 'Aa',
                 tooltip: '区分大小写',
-                size: DsButtonSize.sm,
+                size: FluentButtonSize.sm,
                 active: value.option.caseSensitive,
                 onPressed: controller.toggleCaseSensitive,
               ),
               const SizedBox(width: 4),
-              DsButton(
+              FluentButton(
                 label: '.*',
                 tooltip: '正则表达式',
-                size: DsButtonSize.sm,
+                size: FluentButtonSize.sm,
                 active: value.option.regex,
                 onPressed: controller.toggleRegex,
               ),
@@ -203,30 +193,30 @@ class _LuaFindPanel extends StatelessWidget implements PreferredSizeWidget {
                   padding: const EdgeInsets.only(right: 8),
                   child: Text(
                     matchLabel,
-                    style: traeworkText(
-                      size: TraeWorkFontSizes.bodySm,
+                    style: fluentText(
+                      size: FluentFontSizes.bodySm,
                       color: tokens.textMuted,
                     ),
                   ),
                 ),
-              DsButton.icon(
-                icon: Icons.keyboard_arrow_up,
+              FluentButton.icon(
+                icon: FluentAppIcons.chevronUp,
                 tooltip: '上一处',
-                size: DsButtonSize.sm,
+                size: FluentButtonSize.sm,
                 onPressed: matchCount > 0 ? controller.previousMatch : null,
               ),
               const SizedBox(width: 4),
-              DsButton.icon(
-                icon: Icons.keyboard_arrow_down,
+              FluentButton.icon(
+                icon: FluentAppIcons.chevronDown,
                 tooltip: '下一处',
-                size: DsButtonSize.sm,
+                size: FluentButtonSize.sm,
                 onPressed: matchCount > 0 ? controller.nextMatch : null,
               ),
               const Spacer(),
-              DsButton.icon(
-                icon: Icons.close,
+              FluentButton.icon(
+                icon: FluentAppIcons.close,
                 tooltip: '关闭查找 (Esc)',
-                size: DsButtonSize.sm,
+                size: FluentButtonSize.sm,
                 onPressed: controller.close,
               ),
             ],
@@ -238,24 +228,25 @@ class _LuaFindPanel extends StatelessWidget implements PreferredSizeWidget {
                 const SizedBox(width: 30),
                 SizedBox(
                   width: 220,
-                  child: DsInput(
+                  child: FluentTextBox(
                     controller: controller.replaceInputController,
                     placeholder: '替换为…',
                     onSubmitted: (_) => controller.replaceMatch(),
                   ),
                 ),
                 const SizedBox(width: 6),
-                DsButton(
+                FluentButton(
                   label: '替换',
-                  size: DsButtonSize.sm,
+                  size: FluentButtonSize.sm,
                   onPressed: matchCount > 0 ? controller.replaceMatch : null,
                 ),
                 const SizedBox(width: 4),
-                DsButton(
+                FluentButton(
                   label: '全部替换',
-                  size: DsButtonSize.sm,
-                  onPressed:
-                      matchCount > 0 ? controller.replaceAllMatches : null,
+                  size: FluentButtonSize.sm,
+                  onPressed: matchCount > 0
+                      ? controller.replaceAllMatches
+                      : null,
                 ),
               ],
             ),

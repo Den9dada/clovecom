@@ -1,16 +1,13 @@
-import 'package:material_ui/material_ui.dart';
-
-import '../../../shared/design_system/desktop_theme.dart';
-import '../../../shared/design_system/theme/app_design_tokens.dart';
-import '../../../shared/design_system/widgets/ds_widgets.dart';
 import 'package:clovecom_core/features/protocol_editor/application/drafts.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../../shared/fluent/fluent.dart';
 import '../protocol_editor.dart';
-import '../../../shared/design_system/widgets/ds_toast.dart';
 import 'protocol_binary_preview.dart';
 import 'protocol_field_properties.dart';
 import 'protocol_frame_structure.dart';
 
-/// 当前消息的编辑区：帧结构/二进制 + 属性面板。
+/// 当前消息的编辑区：帧结构/二进制 + 属性面板（纯 Fluent 2）。
 class ProtocolMessageEditor extends StatelessWidget {
   const ProtocolMessageEditor({
     super.key,
@@ -37,15 +34,16 @@ class ProtocolMessageEditor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tokens;
     return Column(
       children: [
         _MessageTypeBar(draft: draft),
         if (draft.messageCount == 0)
           const Expanded(
-            child: DsEmptyState(
-              icon: Icons.layers_outlined,
+            child: FluentEmptyState(
+              icon: FluentAppIcons.layers,
               title: '暂无消息类型',
-              subtitle: '请点击上方“新增消息”后编辑协议字段结构',
+              description: '请点击上方“新增消息”后编辑协议字段结构',
             ),
           )
         else
@@ -55,7 +53,22 @@ class ProtocolMessageEditor extends StatelessWidget {
                 Expanded(
                   child: Column(
                     children: [
-                      _PanelTabs(active: panelTab, onChanged: onPanelTab),
+                      FluentSubTabBar(
+                        selectedId: panelTab == 0 ? 'frame' : 'binary',
+                        onSelected: (id) => onPanelTab(id == 'frame' ? 0 : 1),
+                        items: const [
+                          FluentSubTabItem(
+                            id: 'frame',
+                            label: '帧结构',
+                            icon: FluentAppIcons.list,
+                          ),
+                          FluentSubTabItem(
+                            id: 'binary',
+                            label: '二进制预览',
+                            icon: FluentAppIcons.dataArray,
+                          ),
+                        ],
+                      ),
                       Expanded(
                         child: panelTab == 0
                             ? ProtocolFrameStructure(
@@ -69,13 +82,11 @@ class ProtocolMessageEditor extends StatelessWidget {
                         Container(
                           width: double.infinity,
                           height: 78,
-                          padding: const EdgeInsets.all(AppSpacing.s12),
+                          padding: const EdgeInsets.all(FluentSpacing.s12),
                           decoration: BoxDecoration(
-                            color: context.tokens.bgSidebar,
+                            color: tokens.bgSidebar,
                             border: Border(
-                              top: BorderSide(
-                                color: context.tokens.borderSubtle,
-                              ),
+                              top: BorderSide(color: tokens.borderSubtle),
                             ),
                           ),
                           child: Column(
@@ -83,21 +94,21 @@ class ProtocolMessageEditor extends StatelessWidget {
                             children: [
                               Text(
                                 '二进制预览',
-                                style: traeworkText(
-                                  size: TraeWorkFontSizes.bodyMd,
-                                  color: context.tokens.textSecondary,
+                                style: fluentText(
+                                  size: FluentFontSizes.bodyMd,
+                                  color: tokens.textSecondary,
                                   weight: FontWeight.w500,
                                 ),
                               ),
-                              const SizedBox(height: AppSpacing.s8),
+                              const SizedBox(height: FluentSpacing.s8),
                               Expanded(
                                 child: SingleChildScrollView(
                                   scrollDirection: Axis.horizontal,
-                                  child: SelectableText(
+                                  child: FluentSelectableText(
                                     draft.sampleHex,
-                                    style: traeworkMono(
-                                      size: TraeWorkFontSizes.bodyMd,
-                                      color: context.tokens.code.plain,
+                                    style: fluentMono(
+                                      size: FluentFontSizes.bodyMd,
+                                      color: tokens.code.plain,
                                     ),
                                   ),
                                 ),
@@ -127,7 +138,6 @@ class ProtocolMessageEditor extends StatelessWidget {
   }
 }
 
-/// 消息类型切换不保存草稿；所有消息随整份协议统一保存。
 class _MessageTypeBar extends StatelessWidget {
   const _MessageTypeBar({required this.draft});
   final ProtocolDraft draft;
@@ -148,29 +158,28 @@ class _MessageTypeBar extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        DsButton(
+        FluentButton(
           label: '新增消息',
-          size: DsButtonSize.sm,
-          variant: DsButtonVariant.secondary,
+          size: FluentButtonSize.sm,
           onPressed: draft.addMessage,
         ),
         const SizedBox(width: 8),
-        DsButton(
+        FluentButton(
           label: '复制消息',
-          size: DsButtonSize.sm,
-          variant: DsButtonVariant.secondary,
+          size: FluentButtonSize.sm,
           onPressed: draft.messageCount == 0
               ? null
               : () => draft.addMessage(copySelected: true),
         ),
-        DsButton.icon(
-          icon: Icons.edit_outlined,
+        const SizedBox(width: 4),
+        FluentButton.icon(
+          icon: FluentAppIcons.edit,
           tooltip: '重命名消息类型',
           onPressed: draft.messageCount == 0
               ? null
-              : () => showDialog<void>(
+              : () => showFluentDialog<void>(
                   context: context,
-                  builder: (_) => DsNameDialog(
+                  builder: (_) => FluentNameDialog(
                     title: '重命名消息类型',
                     emptyMessage: '请输入消息类型名称',
                     initialName: draft.selectedMessageName,
@@ -178,26 +187,26 @@ class _MessageTypeBar extends StatelessWidget {
                   ),
                 ),
         ),
-        DsButton.icon(
-          icon: Icons.delete_outline,
+        FluentButton.icon(
+          icon: FluentAppIcons.delete,
           tooltip: '删除消息类型',
           onPressed: draft.messageCount == 0
               ? null
-              : () => showDialog<void>(
+              : () => showFluentDialog<void>(
                   context: context,
-                  builder: (dialogContext) => DsDialog(
+                  builder: (dialogContext) => FluentDialog(
                     title: const Text('删除消息类型'),
                     content: Text(
                       '确认删除“${draft.selectedMessageName}”？此修改将在保存整份协议后生效。',
                     ),
                     actions: [
-                      DsButton(
+                      FluentButton(
                         label: '取消',
                         onPressed: () => Navigator.pop(dialogContext),
                       ),
-                      DsButton(
+                      FluentButton(
                         label: '删除',
-                        variant: DsButtonVariant.danger,
+                        variant: FluentButtonVariant.danger,
                         onPressed: () {
                           Navigator.pop(dialogContext);
                           draft.removeMessage();
@@ -210,26 +219,6 @@ class _MessageTypeBar extends StatelessWidget {
       ],
     ),
   );
-}
-
-/// 帧结构与二进制预览二级导航，复用全应用统一 [DsSubTabBar]。
-class _PanelTabs extends StatelessWidget {
-  const _PanelTabs({required this.active, required this.onChanged});
-  final int active;
-  final ValueChanged<int> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return DsSubTabBar(
-      selectedIndex: active,
-      onSelected: onChanged,
-      backgroundColor: context.tokens.bgSidebar,
-      tabs: const [
-        DsSubTabItem(label: '帧结构', icon: Icons.view_list_outlined),
-        DsSubTabItem(label: '二进制预览', icon: Icons.data_array_outlined),
-      ],
-    );
-  }
 }
 
 class _EditorFooter extends StatelessWidget {
@@ -249,27 +238,26 @@ class _EditorFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tokens;
     final busy = library.operation != null;
     final validation = draft.validate().firstOrNull;
     return Container(
       height: 48,
       padding: const EdgeInsets.symmetric(
-        horizontal: TraeWorkSpacers.s12,
-        vertical: TraeWorkSpacers.s8,
+        horizontal: FluentSpacing.s12,
+        vertical: FluentSpacing.s8,
       ),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerLow,
-        border: Border(
-          top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-        ),
+        color: tokens.bgSidebar,
+        border: Border(top: BorderSide(color: tokens.borderSubtle)),
       ),
       child: Row(
         children: [
-          DsTag(
+          FluentTag(
             label: draft.isDirty ? '未保存' : '已保存',
             variant: draft.isDirty
-                ? DsTagVariant.warning
-                : DsTagVariant.success,
+                ? FluentTagVariant.warning
+                : FluentTagVariant.success,
           ),
           Expanded(
             child: Padding(
@@ -278,17 +266,16 @@ class _EditorFooter extends StatelessWidget {
                 lastError ?? validation ?? '',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: traeworkText(
-                  size: TraeWorkFontSizes.bodyMd,
-                  color: Theme.of(context).colorScheme.error,
+                style: fluentText(
+                  size: FluentFontSizes.bodyMd,
+                  color: tokens.statusError,
                 ),
               ),
             ),
           ),
-          DsButton(
+          FluentButton(
             label: '复制为副本',
-            icon: Icons.copy,
-            variant: DsButtonVariant.secondary,
+            icon: FluentAppIcons.copy,
             onPressed: busy
                 ? null
                 : () {
@@ -299,26 +286,25 @@ class _EditorFooter extends StatelessWidget {
                     onSelectProtocol(newDraft.id);
                   },
           ),
-          const SizedBox(width: TraeWorkSpacers.s8),
-          DsButton(
+          const SizedBox(width: FluentSpacing.s8),
+          FluentButton(
             label: '丢弃修改',
-            variant: DsButtonVariant.secondary,
             onPressed: draft.isDirty && !busy ? () => draft.discard() : null,
           ),
-          const SizedBox(width: TraeWorkSpacers.s8),
-          DsButton(
+          const SizedBox(width: FluentSpacing.s8),
+          FluentButton(
             label: busy ? '保存中…' : '保存协议',
-            icon: Icons.save,
-            variant: DsButtonVariant.brand,
+            icon: FluentAppIcons.save,
+            variant: FluentButtonVariant.accent,
             onPressed: busy || validation != null
                 ? null
                 : () => onSaveProtocol(draft.id),
           ),
           const SizedBox(width: 8),
-          DsButton(
+          FluentButton(
             label: '测试解析',
-            icon: Icons.play_arrow_outlined,
-            variant: DsButtonVariant.brand,
+            icon: FluentAppIcons.play,
+            variant: FluentButtonVariant.accent,
             onPressed:
                 (draft.testSelectedOnly
                     ? draft.validateSelected().isNotEmpty
@@ -333,17 +319,20 @@ class _EditorFooter extends StatelessWidget {
                         selectedOnly: draft.testSelectedOnly,
                       );
                     } catch (error) {
-                      showDsToast(error.toString());
+                      showFluentToast(
+                        error.toString(),
+                        kind: FluentToastKind.error,
+                      );
                     }
                   },
           ),
           if (draft.preview != null) ...[
             const SizedBox(width: 12),
-            DsTag(
+            FluentTag(
               label: draft.preview!.succeeded ? '解析成功' : '解析失败',
               variant: draft.preview!.succeeded
-                  ? DsTagVariant.success
-                  : DsTagVariant.error,
+                  ? FluentTagVariant.success
+                  : FluentTagVariant.error,
             ),
           ],
         ],

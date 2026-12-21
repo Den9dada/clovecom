@@ -10,6 +10,7 @@ import 'package:clovecom_core/features/communication/domain/interface_params.dar
 import 'package:clovecom/shared/platform/core_listenable_bridge.dart';
 import 'package:clovecom/shared/design_system/desktop_theme.dart';
 import 'package:clovecom/shared/design_system/theme/app_theme_controller.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:clovecom/features/communication/presentation/serial_port_view.dart';
 import 'package:clovecom/features/communication/presentation/communication_session_data_view.dart';
 import 'package:clovecom/features/communication/presentation/terminal/terminal_session_view.dart';
@@ -1703,7 +1704,7 @@ void main() {
   });
 
   testWidgets('应用主题统一切换并同步更新会话终端背景、工具栏与文本着色', (tester) async {
-    final themeController = AppThemeController(persist: false);
+    final themeController = FluentThemeController(persist: false);
     addTearDown(themeController.dispose);
 
     final transport = RecordingTransport()..finish();
@@ -1718,21 +1719,24 @@ void main() {
     addTearDown(() => tester.runAsync(runtime.dispose));
 
     await tester.pumpWidget(
-      AppThemeScope(
+      FluentThemeScope(
         controller: themeController,
         child: ListenableBuilder(
           listenable: themeController,
-          builder: (context, _) => MaterialApp(
-            theme: buildDesktopTheme(wincTheme: themeController.activeTheme),
-            themeAnimationDuration: Duration.zero,
-            home: CoreChangeNotifierProvider<CommunicationRuntime>.value(
-              value: runtime,
-              child: Scaffold(
-                body: Column(
-                  children: [
-                    DesktopTitleBar(navigationExpanded: true, onMenu: () {}),
-                    const Expanded(child: SerialPortView()),
-                  ],
+          builder: (context, _) => FluentTheme(
+            data: themeController.buildThemeData(),
+            child: MaterialApp(
+              theme: buildDesktopTheme(wincTheme: themeController.activeTheme),
+              themeAnimationDuration: Duration.zero,
+              home: CoreChangeNotifierProvider<CommunicationRuntime>.value(
+                value: runtime,
+                child: Scaffold(
+                  body: Column(
+                    children: [
+                      DesktopTitleBar(navigationExpanded: true, onMenu: () {}),
+                      const Expanded(child: SerialPortView()),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1784,7 +1788,7 @@ void main() {
     final toolbarContext = tester.element(
       find.byKey(const ValueKey('session-toolbar-a')),
     );
-    expect(toolbarDecoration.color, toolbarContext.tokens.bgPanel);
+    expect(toolbarDecoration.color, toolbarContext.fluentTokens.bgPanel);
 
     final rxText = tester.widget<Text>(find.text('[I/USB] Clock: 72000000 Hz'));
     expect(rxText.style?.color, const Color(0xFFD4D8DF));

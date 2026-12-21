@@ -1,11 +1,8 @@
-import 'package:material_ui/material_ui.dart';
-
-import '../../../shared/design_system/desktop_theme.dart';
-import '../../../shared/design_system/theme/app_design_tokens.dart';
-import '../../../shared/design_system/widgets/ds_widgets.dart';
 import 'package:clovecom_core/features/protocol_editor/application/drafts.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../../shared/fluent/fluent.dart';
 import '../protocol_editor.dart';
-import '../../../shared/design_system/layout/responsive.dart';
 
 class ProtocolFieldProperties extends StatelessWidget {
   const ProtocolFieldProperties({
@@ -19,28 +16,26 @@ class ProtocolFieldProperties extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 紧凑密度下属性面板收窄，为帧结构编辑区保留空间。
     final width = Responsive.densityOf(context) == AppLayoutDensity.compact
         ? 240.0
         : 280.0;
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.tokens;
     return Container(
       width: width,
       decoration: BoxDecoration(
-        color: colors.surface,
-        border: Border(left: BorderSide(color: colors.outlineVariant)),
+        color: tokens.bgPanel,
+        border: Border(left: BorderSide(color: tokens.borderSubtle)),
       ),
       child: selectedIndex == null || selectedIndex! >= draft.fieldCount
           ? ListView(
-              padding: const EdgeInsets.all(28),
+              padding: const EdgeInsets.all(24),
               children: [
                 _empty(context, '选择字段查看属性'),
-                const SizedBox(height: 24),
+                const SizedBox(height: 20),
                 _ProtocolSettings(draft: draft),
               ],
             )
           : _FieldProps(
-              // 切换字段只更新数据，保留表单和滚动容器的语义节点。
               key: ObjectKey(draft),
               draft: draft,
               index: selectedIndex!,
@@ -51,12 +46,12 @@ class ProtocolFieldProperties extends StatelessWidget {
   Widget _empty(BuildContext context, String message) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(TraeWorkSpacers.s16),
+        padding: const EdgeInsets.all(FluentSpacing.s16),
         child: Text(
           message,
-          style: traeworkText(
-            size: TraeWorkFontSizes.bodySm,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          style: fluentText(
+            size: FluentFontSizes.bodySm,
+            color: context.tokens.textSecondary,
           ),
           textAlign: TextAlign.center,
         ),
@@ -153,29 +148,30 @@ class _FieldPropsState extends State<_FieldProps> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.tokens;
     final coverage = widget.draft.coverageOf(widget.index);
     final derived = coverage?.derivedField == _field['name'];
     return ListView(
       controller: _scrollController,
-      padding: const EdgeInsets.all(28),
+      padding: const EdgeInsets.all(24),
       children: [
         _sectionTitle('字段属性'),
         if (_editError != null)
           Text(
             _editError!,
-            style: traeworkText(
-              size: TraeWorkFontSizes.bodyMd,
-              color: context.tokens.statusError,
+            style: fluentText(
+              size: FluentFontSizes.bodyMd,
+              color: tokens.statusError,
             ),
           ),
         Text(
           '字节偏移：${widget.draft.tryByteOffset(widget.index) ?? '待完善'}',
-          style: traeworkMono(size: TraeWorkFontSizes.bodyMd),
+          style: fluentMono(size: FluentFontSizes.bodyMd),
         ),
         const SizedBox(height: 12),
         _formRow(
           '字段名称',
-          DsInput(
+          FluentTextBox(
             key: const ValueKey('protocol-field-name'),
             controller: _nameController,
             expand: true,
@@ -184,40 +180,40 @@ class _FieldPropsState extends State<_FieldProps> {
         ),
         _formRow(
           '数据类型',
-          DsSelect<String>(
+          FluentComboBox<String>(
             key: const ValueKey('protocol-field-type'),
             value: _field['type'] as String? ?? 'uint',
-            items: const [
-              DropdownMenuItem(value: 'uint', child: Text('uint')),
-              DropdownMenuItem(value: 'sint', child: Text('sint')),
-              DropdownMenuItem(value: 'float', child: Text('float')),
-              DropdownMenuItem(value: 'bytes', child: Text('bytes')),
-            ],
-            onChanged: (v) => v != null ? _update('type', v) : null,
             expand: true,
+            items: const [
+              FluentComboItem(value: 'uint', label: 'uint'),
+              FluentComboItem(value: 'sint', label: 'sint'),
+              FluentComboItem(value: 'float', label: 'float'),
+              FluentComboItem(value: 'bytes', label: 'bytes'),
+            ],
+            onChanged: (v) => _update('type', v),
           ),
         ),
         _formRow(
           '字段角色',
-          DsSelect<String>(
+          FluentComboBox<String>(
             key: const ValueKey('protocol-field-role'),
             value: _field['role'] as String? ?? 'data',
-            items: const [
-              DropdownMenuItem(value: 'data', child: Text('data')),
-              DropdownMenuItem(value: 'header', child: Text('header')),
-              DropdownMenuItem(value: 'frameId', child: Text('frameId')),
-              DropdownMenuItem(value: 'length', child: Text('length')),
-              DropdownMenuItem(value: 'checksum', child: Text('checksum')),
-              DropdownMenuItem(value: 'tail', child: Text('tail')),
-              DropdownMenuItem(value: 'skip', child: Text('skip')),
-            ],
-            onChanged: (v) => v != null ? _update('role', v) : null,
             expand: true,
+            items: const [
+              FluentComboItem(value: 'data', label: 'data'),
+              FluentComboItem(value: 'header', label: 'header'),
+              FluentComboItem(value: 'frameId', label: 'frameId'),
+              FluentComboItem(value: 'length', label: 'length'),
+              FluentComboItem(value: 'checksum', label: 'checksum'),
+              FluentComboItem(value: 'tail', label: 'tail'),
+              FluentComboItem(value: 'skip', label: 'skip'),
+            ],
+            onChanged: (v) => _update('role', v),
           ),
         ),
         _formRow(
           '长度（字节）',
-          DsInput(
+          FluentTextBox(
             key: const ValueKey('protocol-field-size'),
             controller: _sizeController,
             enabled: !derived,
@@ -234,9 +230,9 @@ class _FieldPropsState extends State<_FieldProps> {
             padding: const EdgeInsets.only(bottom: 12),
             child: Text(
               '自动长度：${widget.draft.lengthFormula(coverage!)}',
-              style: traeworkText(
-                size: TraeWorkFontSizes.bodyMd,
-                color: context.tokens.accentPrimary,
+              style: fluentText(
+                size: FluentFontSizes.bodyMd,
+                color: tokens.accentPrimary,
               ),
             ),
           ),
@@ -247,7 +243,7 @@ class _FieldPropsState extends State<_FieldProps> {
           ),
         _formRow(
           '样例值',
-          DsInput(
+          FluentTextBox(
             controller: _sampleController,
             expand: true,
             onChanged: (v) => _update('sampleValue', v),
@@ -256,7 +252,7 @@ class _FieldPropsState extends State<_FieldProps> {
         if (_field['role'] == 'header' || _field['role'] == 'tail')
           _formRow(
             '固定字节（HEX）',
-            DsInput(
+            FluentTextBox(
               key: const ValueKey('protocol-field-fixed'),
               controller: _fixedController,
               expand: true,
@@ -271,12 +267,12 @@ class _FieldPropsState extends State<_FieldProps> {
               },
             ),
           ),
-        const SizedBox(height: TraeWorkSpacers.s8),
+        const SizedBox(height: FluentSpacing.s8),
         Text(
           '字节序',
-          style: traeworkText(
-            size: TraeWorkFontSizes.bodySm,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          style: fluentText(
+            size: FluentFontSizes.bodySm,
+            color: tokens.textSecondary,
           ),
         ),
         Row(
@@ -285,12 +281,12 @@ class _FieldPropsState extends State<_FieldProps> {
             _radio('big', '大端', _field['littleEndian'] != true),
           ],
         ),
-        const SizedBox(height: TraeWorkSpacers.s12),
+        const SizedBox(height: FluentSpacing.s12),
         if (!widget.draft.usesLengthCoverage)
           Row(
             children: [
               const Expanded(child: Text('从帧末尾定位')),
-              DsSwitch(
+              FluentToggleSwitch(
                 value: _field['fromEnd'] == true,
                 onChanged: (value) => _update('fromEnd', value),
               ),
@@ -299,7 +295,7 @@ class _FieldPropsState extends State<_FieldProps> {
         for (final item in [('scale', '缩放'), ('bias', '偏移量')])
           _formRow(
             item.$2,
-            DsInput(
+            FluentTextBox(
               initialValue: '${_field[item.$1]}',
               expand: true,
               onChanged: (value) => _update(item.$1, value),
@@ -307,69 +303,63 @@ class _FieldPropsState extends State<_FieldProps> {
           ),
         Text(
           '描述',
-          style: traeworkText(
-            size: TraeWorkFontSizes.bodySm,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          style: fluentText(
+            size: FluentFontSizes.bodySm,
+            color: tokens.textSecondary,
           ),
         ),
-        const SizedBox(height: TraeWorkSpacers.s4),
-        DsInput(
+        const SizedBox(height: FluentSpacing.s4),
+        FluentTextBox(
           controller: _descController,
           expand: true,
           maxLines: 3,
           onChanged: (value) => _update('description', value),
         ),
         const SizedBox(height: 24),
-        const DsDivider(),
+        const FluentDivider(),
         const SizedBox(height: 20),
         _ProtocolSettings(draft: widget.draft),
       ],
     );
   }
 
-  Widget _sectionTitle(String title) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: TraeWorkSpacers.s8),
-      child: Text(
-        title,
-        style: traeworkText(
-          size: TraeWorkFontSizes.bodySm,
-          weight: FontWeight.w600,
-          color: context.tokens.textPrimary,
-        ),
+  Widget _sectionTitle(String title) => Padding(
+    padding: const EdgeInsets.only(bottom: FluentSpacing.s8),
+    child: Text(
+      title,
+      style: fluentText(
+        size: FluentFontSizes.bodySm,
+        weight: FontWeight.w600,
+        color: context.tokens.textPrimary,
       ),
-    );
-  }
+    ),
+  );
 
-  Widget _formRow(String label, Widget input) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: TraeWorkSpacers.s8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: TraeWorkSpacers.s4),
-            child: Text(
-              label,
-              style: traeworkText(
-                size: TraeWorkFontSizes.bodySm,
-                color: context.tokens.textMuted,
-              ),
+  Widget _formRow(String label, Widget input) => Padding(
+    padding: const EdgeInsets.only(bottom: FluentSpacing.s8),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: FluentSpacing.s4),
+          child: Text(
+            label,
+            style: fluentText(
+              size: FluentFontSizes.bodySm,
+              color: context.tokens.textMuted,
             ),
           ),
-          input,
-        ],
-      ),
-    );
-  }
+        ),
+        input,
+      ],
+    ),
+  );
 
-  Widget _radio(String value, String label, bool selected) {
-    return DsRadioChoice(
-      label: label,
-      selected: selected,
-      onTap: () => _update('littleEndian', value == 'little'),
-    );
-  }
+  Widget _radio(String value, String label, bool selected) => FluentRadioChoice(
+    label: label,
+    selected: selected,
+    onTap: () => _update('littleEndian', value == 'little'),
+  );
 }
 
 class _LengthCoverageEditor extends StatelessWidget {
@@ -399,9 +389,9 @@ class _LengthCoverageEditor extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(label, style: traeworkText(size: TraeWorkFontSizes.bodyMd)),
+            Text(label, style: fluentText(size: FluentFontSizes.bodyMd)),
             const SizedBox(height: 6),
-            DsSelect<String?>(
+            FluentComboBox<String>(
               key: ValueKey('coverage-$key'),
               value: key == 'derived'
                   ? value ?? ''
@@ -409,16 +399,14 @@ class _LengthCoverageEditor extends StatelessWidget {
               expand: true,
               items: [
                 for (final option in options)
-                  DropdownMenuItem(
+                  FluentComboItem(
                     value: option.name,
-                    child: Text(
-                      option.name.isEmpty ? '无需自动计算（全部定长）' : option.label,
-                    ),
+                    label: option.name.isEmpty
+                        ? '无需自动计算（全部定长）'
+                        : option.label,
                   ),
               ],
-              onChanged: (v) {
-                if (v != null) update(v);
-              },
+              onChanged: update,
             ),
           ],
         ),
@@ -428,15 +416,15 @@ class _LengthCoverageEditor extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('长度覆盖范围', style: traeworkText(size: TraeWorkFontSizes.bodyBase)),
+        Text('长度覆盖范围', style: fluentText(size: FluentFontSizes.bodyBase)),
         const SizedBox(height: 12),
         for (final issue in state.issues)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(
               issue.message,
-              style: traeworkText(
-                size: TraeWorkFontSizes.bodySm,
+              style: fluentText(
+                size: FluentFontSizes.bodySm,
                 color: context.tokens.statusError,
               ),
             ),
@@ -461,17 +449,17 @@ class _LengthCoverageEditor extends StatelessWidget {
         ),
         Text(
           '全部定长时无需自动计算；选择一个变长数据段后，其类型设为 bytes，长度由 Length 减去范围内其余字段长度得到。样例值填写 HEX 字节。',
-          style: traeworkText(size: TraeWorkFontSizes.bodySm),
+          style: fluentText(size: FluentFontSizes.bodySm),
         ),
         if (rule != null) ...[
           Text(
             state.formula,
-            style: traeworkText(size: TraeWorkFontSizes.bodyMd),
+            style: fluentText(size: FluentFontSizes.bodyMd),
           ),
-          DsButton(
+          const SizedBox(height: 6),
+          FluentButton(
             label: '移除覆盖规则',
-            size: DsButtonSize.sm,
-            variant: DsButtonVariant.secondary,
+            size: FluentButtonSize.sm,
             onPressed: () => draft.removeLengthCoverage(source),
           ),
         ],
@@ -501,7 +489,7 @@ class _ProtocolSettings extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(label, style: traeworkText(size: TraeWorkFontSizes.bodyMd)),
+          Text(label, style: fluentText(size: FluentFontSizes.bodyMd)),
           const SizedBox(height: 6),
           input,
         ],
@@ -510,31 +498,29 @@ class _ProtocolSettings extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('协议设置', style: traeworkText(size: TraeWorkFontSizes.bodyBase)),
+        Text('协议设置', style: fluentText(size: FluentFontSizes.bodyBase)),
         const SizedBox(height: 16),
         form(
           '帧类型',
-          DsSelect<String>(
+          FluentComboBox<String>(
             key: const ValueKey('protocol-frame-mode'),
             value: mode,
             expand: true,
             items: const [
-              DropdownMenuItem(value: 'fixed', child: Text('固定长度')),
-              DropdownMenuItem(value: 'length', child: Text('长度字段')),
-              DropdownMenuItem(value: 'tail', child: Text('帧尾定界')),
-              DropdownMenuItem(value: 'coverage', child: Text('按长度覆盖范围确定帧长')),
+              FluentComboItem(value: 'fixed', label: '固定长度'),
+              FluentComboItem(value: 'length', label: '长度字段'),
+              FluentComboItem(value: 'tail', label: '帧尾定界'),
+              FluentComboItem(value: 'coverage', label: '按长度覆盖范围确定帧长'),
             ],
             onChanged: (value) {
-              if (value != null) {
-                draft.setFrameMode(ProtocolFrameMode.values.byName(value));
-              }
+              draft.setFrameMode(ProtocolFrameMode.values.byName(value));
             },
           ),
         ),
         if (mode == 'fixed')
           form(
             '长度（字节）',
-            DsInput(
+            FluentTextBox(
               initialValue: '${values['fixedLength'] ?? ''}',
               expand: true,
               onChanged: (v) => draft.set('fixedLength', v),
@@ -543,15 +529,15 @@ class _ProtocolSettings extends StatelessWidget {
         else if (variable) ...[
           form(
             '长度字段',
-            DsSelect<String>(
+            FluentComboBox<String>(
               value: values['lengthField'] as String,
               expand: true,
               items: [
                 for (var i = 0; i < draft.fieldCount; i++)
                   if (draft.field(i)['role'] == 'length')
-                    DropdownMenuItem(
+                    FluentComboItem(
                       value: draft.field(i)['name'] as String,
-                      child: Text(draft.field(i)['name'] as String),
+                      label: draft.field(i)['name'] as String,
                     ),
               ],
               onChanged: (v) => draft.set('lengthField', v),
@@ -563,7 +549,7 @@ class _ProtocolSettings extends StatelessWidget {
           ])
             form(
               item.$2,
-              DsInput(
+              FluentTextBox(
                 initialValue: '${values[item.$1]}',
                 expand: true,
                 onChanged: (v) => draft.set(item.$1, v),
@@ -573,7 +559,7 @@ class _ProtocolSettings extends StatelessWidget {
         if (draft.usesLengthCoverage) ...[
           Text(
             '选中 length 字段配置各自的覆盖范围；其他字段保持固定长度。',
-            style: traeworkText(size: TraeWorkFontSizes.bodyMd),
+            style: fluentText(size: FluentFontSizes.bodyMd),
           ),
           for (final rule in draft.lengthCoverages)
             Padding(
@@ -583,13 +569,13 @@ class _ProtocolSettings extends StatelessWidget {
                   Expanded(
                     child: Text(
                       '${rule.lengthField}：${rule.startField} → ${rule.endField}',
-                      style: traeworkText(size: TraeWorkFontSizes.bodySm),
+                      style: fluentText(size: FluentFontSizes.bodySm),
                     ),
                   ),
-                  DsButton.icon(
-                    icon: Icons.close,
+                  FluentButton.icon(
+                    icon: FluentAppIcons.close,
                     tooltip: '移除 ${rule.lengthField} 覆盖规则',
-                    size: DsButtonSize.sm,
+                    size: FluentButtonSize.sm,
                     onPressed: () =>
                         draft.removeLengthCoverage(rule.lengthField),
                   ),
@@ -599,7 +585,7 @@ class _ProtocolSettings extends StatelessWidget {
         ],
         form(
           '最大帧长（字节）',
-          DsInput(
+          FluentTextBox(
             key: const ValueKey('protocol-max-frame-length'),
             initialValue: '${values['maxFrameLength']}',
             expand: true,
@@ -609,19 +595,16 @@ class _ProtocolSettings extends StatelessWidget {
         ),
         form(
           '校验规则',
-          DsSelect<String?>(
-            value: values['checksum'] as String?,
+          FluentComboBox<String>(
+            value: (values['checksum'] as String?) ?? '',
             expand: true,
             items: const [
-              DropdownMenuItem<String?>(value: null, child: Text('无')),
-              DropdownMenuItem(value: 'sum8', child: Text('SUM8')),
-              DropdownMenuItem(value: 'xor8', child: Text('XOR8')),
-              DropdownMenuItem(
-                value: 'crc16Modbus',
-                child: Text('CRC16 Modbus'),
-              ),
+              FluentComboItem(value: '', label: '无'),
+              FluentComboItem(value: 'sum8', label: 'SUM8'),
+              FluentComboItem(value: 'xor8', label: 'XOR8'),
+              FluentComboItem(value: 'crc16Modbus', label: 'CRC16 Modbus'),
             ],
-            onChanged: (v) => draft.set('checksum', v),
+            onChanged: (v) => draft.set('checksum', v.isEmpty ? null : v),
           ),
         ),
       ],

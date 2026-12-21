@@ -2,12 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 
+import '../../shared/fluent/fluent.dart';
 import '../application/app_update.dart';
 import '../platform/windows_app_update.dart';
-import '../../shared/design_system/widgets/ds_toast.dart';
-import '../../shared/design_system/widgets/ds_widgets.dart';
 
 String appUpdateError(Object error) => switch (error) {
   SocketException() ||
@@ -38,6 +37,7 @@ class AppUpdateButton extends StatelessWidget {
     required this.controller,
     required this.onExit,
   });
+
   final AppUpdateController controller;
   final Future<void> Function() onExit;
 
@@ -48,7 +48,7 @@ class AppUpdateButton extends StatelessWidget {
       if (!controller.visible) return const SizedBox.shrink();
       return Padding(
         padding: const EdgeInsets.only(right: 8),
-        child: Tooltip(
+        child: FluentTooltip(
           message: controller.error != null
               ? appUpdateError(controller.error!)
               : controller.phase == AppUpdatePhase.ready
@@ -60,12 +60,12 @@ class AppUpdateButton extends StatelessWidget {
             child: Stack(
               alignment: Alignment.bottomCenter,
               children: [
-                DsButton(
+                FluentButton(
                   label: appUpdateLabel(controller),
                   icon: controller.phase == AppUpdatePhase.ready
-                      ? Icons.restart_alt
-                      : Icons.system_update_alt,
-                  variant: DsButtonVariant.brand,
+                      ? FluentAppIcons.refresh
+                      : FluentAppIcons.update,
+                  variant: FluentButtonVariant.accent,
                   expand: true,
                   onPressed: controller.busy
                       ? null
@@ -76,17 +76,17 @@ class AppUpdateButton extends StatelessWidget {
                             await controller.download();
                           }
                           if (context.mounted && controller.error != null) {
-                            showDsToast(
+                            showFluentToast(
                               appUpdateError(controller.error!),
-                              kind: DsToastKind.error,
+                              kind: FluentToastKind.error,
                             );
                           }
                         },
                 ),
                 if (controller.phase == AppUpdatePhase.downloading)
-                  LinearProgressIndicator(
+                  FluentProgressBar(
                     value: controller.progress?.fraction,
-                    minHeight: 2,
+                    height: 2,
                   ),
               ],
             ),
@@ -101,7 +101,7 @@ Future<void> showAppUpdateDialog(
   BuildContext context, {
   AppUpdateController? controller,
   Future<void> Function()? onExitForUpdate,
-}) => showDialog<void>(
+}) => showFluentDialog<void>(
   context: context,
   builder: (_) =>
       AppUpdateDialog(controller: controller, onExitForUpdate: onExitForUpdate),
@@ -114,6 +114,7 @@ class AppUpdateDialog extends StatefulWidget {
     this.controller,
     this.onExitForUpdate,
   });
+
   final AppUpdateService? service;
   final AppUpdateController? controller;
   final Future<void> Function()? onExitForUpdate;
@@ -148,68 +149,64 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
     listenable: _controller,
     builder: (context, _) {
       final result = _controller.result;
-      return DsDialog(
-        title: SizedBox(
-          width: 440,
-          child: Row(
-            children: [
-              const Expanded(child: Text('检查更新')),
-              Tooltip(
-                message: '定时检查更新间隔',
-                child: DsSelect<AppUpdateInterval>(
-                  key: const ValueKey('app-update-interval'),
-                  value: _controller.checkInterval,
-                  enabled: !_controller.savingInterval,
-                  items: [
-                    for (final interval in AppUpdateInterval.values)
-                      DropdownMenuItem(
-                        value: interval,
-                        child: Text(interval.label),
-                      ),
-                  ],
-                  onChanged: (value) {
-                    if (value != null) {
-                      unawaited(_controller.setCheckInterval(value));
-                    }
-                  },
-                ),
+      return FluentDialog(
+        maxWidth: 480,
+        title: Row(
+          children: [
+            const Expanded(child: Text('检查更新')),
+            FluentTooltip(
+              message: '定时检查更新间隔',
+              child: FluentComboBox<AppUpdateInterval>(
+                key: const ValueKey('app-update-interval'),
+                value: _controller.checkInterval,
+                enabled: !_controller.savingInterval,
+                items: [
+                  for (final interval in AppUpdateInterval.values)
+                    FluentComboItem(
+                      value: interval,
+                      label: interval.label,
+                    ),
+                ],
+                onChanged: (value) {
+                  unawaited(_controller.setCheckInterval(value));
+                },
               ),
-            ],
-          ),
+            ),
+          ],
         ),
         error: _controller.error == null
             ? null
             : appUpdateError(_controller.error!),
-        content: SizedBox(
-          width: 440,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 12,
-            children: [
-              if (result != null) Text('当前版本：${result.installed.version}'),
-              if (_controller.phase == AppUpdatePhase.checking)
-                const Text('正在检查更新…')
-              else if (result != null) ...[
-                if (result.feed == null)
-                  const Text('当前暂无可用的正式发行版，请稍后再试。')
-                else if (!result.available)
-                  const Text('当前已是最新版本。')
-                else ...[
-                  Text('发现新版本：${result.feed!.version}'),
-                  const Text('下载完成后可重启安装更新，请先保存工作。'),
-                ],
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 12,
+          children: [
+            if (result != null) Text('当前版本：${result.installed.version}'),
+            if (_controller.phase == AppUpdatePhase.checking)
+              const Text('正在检查更新…')
+            else if (result != null) ...[
+              if (result.feed == null)
+                const Text('当前暂无可用的正式发行版，请稍后再试。')
+              else if (!result.available)
+                const Text('当前已是最新版本。')
+              else ...[
+                Text('发现新版本：${result.feed!.version}'),
+                const Text('下载完成后可重启安装更新，请先保存工作。'),
               ],
-              if (_controller.phase == AppUpdatePhase.downloading)
-                LinearProgressIndicator(value: _controller.progress?.fraction),
-              if (_controller.phase == AppUpdatePhase.ready)
-                const Text('安装包已下载并通过校验，等待重启。'),
             ],
-          ),
+            if (_controller.phase == AppUpdatePhase.downloading)
+              FluentProgressBar(value: _controller.progress?.fraction),
+            if (_controller.phase == AppUpdatePhase.ready)
+              const Text('安装包已下载并通过校验，等待重启。'),
+          ],
         ),
         actions: [
-          DsButton(label: '关闭', onPressed: () => Navigator.of(context).pop()),
-          DsButton(
+          FluentButton(
+            label: '关闭',
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+          FluentButton(
             label: '重新检查',
             onPressed:
                 _controller.busy || _controller.phase == AppUpdatePhase.ready
@@ -217,9 +214,9 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                 : _controller.check,
           ),
           if (result?.available == true)
-            DsButton(
+            FluentButton(
               label: appUpdateLabel(_controller),
-              variant: DsButtonVariant.brand,
+              variant: FluentButtonVariant.accent,
               onPressed: _controller.busy
                   ? null
                   : () {

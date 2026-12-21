@@ -15,6 +15,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_design_tokens.dart';
+import '../../fluent/widgets/fluent_toast.dart';
 import 'ds_interaction.dart';
 
 /// Toast 语义类型：决定图标与独立语义色（与主题强调色解耦）。
@@ -276,7 +277,18 @@ class _DsToastCardState extends State<_DsToastCard>
       color.withValues(alpha: alpha);
 }
 
-/// 全局提示入口。宿主未挂载时静默丢弃（例如测试环境未包 [DsToastHost]）。
+/// 全局提示入口。优先转发至 [FluentToastHost]，保证全应用仅存在一个统一 Toast 栈；
+/// 宿主未挂载时回退至 [DsToastHost]（兼容既有隔离组件测试）。
 void showDsToast(String message, {DsToastKind kind = DsToastKind.error}) {
+  final fluentHost = FluentToastHostState.rootKey.currentState;
+  if (fluentHost != null) {
+    final fluentKind = switch (kind) {
+      DsToastKind.error => FluentToastKind.error,
+      DsToastKind.warning => FluentToastKind.warning,
+      DsToastKind.success => FluentToastKind.success,
+    };
+    fluentHost.show(message, fluentKind);
+    return;
+  }
   DsToastHostState.rootKey.currentState?.show(message, kind);
 }

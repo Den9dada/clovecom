@@ -19,9 +19,7 @@ import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'shared/design_system/desktop_theme.dart';
-import 'shared/design_system/layout/responsive.dart';
-import 'shared/design_system/theme/app_theme_controller.dart';
-import 'shared/design_system/widgets/ds_toast.dart';
+import 'shared/fluent/fluent.dart';
 import 'app/presentation/home_view.dart';
 
 Future<void> main() async {
@@ -42,7 +40,7 @@ Future<void> main() async {
         minimumSize: AppWindowMetrics.minimumSize,
         center: true,
         title: '通信助手',
-        backgroundColor: AppDesignTokens.fallbackLight.bgCanvas,
+        backgroundColor: null,
         titleBarStyle: TitleBarStyle.hidden,
         windowButtonVisibility: false,
       ),
@@ -145,7 +143,8 @@ class _MyAppState extends State<MyApp>
         : FileCommunicationConfigurationStore(filename: 'quick_commands.json'),
     protocolLibrary: _protocolLibrary,
   );
-  final _themeController = AppThemeController();
+  final _themeController = FluentThemeController();
+  final _backdropController = WindowsBackdropController();
   late final StatusBarService _statusBar;
   late final bool _ownsStatusBar;
   AppUpdateController? _updateController;
@@ -170,6 +169,8 @@ class _MyAppState extends State<MyApp>
     _statusBar = widget.statusBar ?? StatusBarService();
     if (widget.manageWindow) windowManager.addListener(this);
     _runtime.workspaceChanges.addListener(_configurationChanged);
+    _themeController.addListener(_syncWindowBackdropTheme);
+    unawaited(_initBackdrop());
     unawaited(_loadThemes());
     if (!_runtime.configurationReady) unawaited(_runtime.initialize());
     if (!_protocolLibrary.initialized) {
@@ -187,14 +188,31 @@ class _MyAppState extends State<MyApp>
     );
   }
 
+  Future<void> _initBackdrop() async {
+    await _backdropController.initialize();
+    if (!mounted) return;
+    _syncWindowBackdropTheme();
+  }
+
+  void _syncWindowBackdropTheme() {
+    final active = _themeController.activeTheme;
+    final tokens = FluentDesignTokens.fromWinc(active);
+    unawaited(
+      _backdropController.syncTheme(
+        isDark: tokens.isDark,
+        borderColor: tokens.borderDefault,
+      ),
+    );
+  }
+
   Future<void> _loadThemes() async {
     final warnings = await _themeController.load();
     if (!mounted || warnings.isEmpty) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      showDsToast(
+      showFluentToast(
         '部分自定义主题存在告警（${warnings.length} 项）：${warnings.first}',
-        kind: DsToastKind.warning,
+        kind: FluentToastKind.warning,
       );
     });
   }
@@ -236,7 +254,7 @@ class _MyAppState extends State<MyApp>
     if (error == _reportedConfigurationError) return;
     _reportedConfigurationError = error;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) showDsToast(error, kind: DsToastKind.error);
+      if (mounted) showFluentToast(error, kind: FluentToastKind.error);
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
@@ -273,7 +291,7 @@ class _MyAppState extends State<MyApp>
           debugPrint('恢复窗口关闭拦截失败：$restoreError');
         }
       }
-      showDsToast('退出未完成，可重试：$error', kind: DsToastKind.error);
+      showFluentToast('退出未完成，可重试：$error', kind: FluentToastKind.error);
     } finally {
       _closingWindow = false;
     }
@@ -292,7 +310,9 @@ class _MyAppState extends State<MyApp>
     if (widget.manageWindow) windowManager.removeListener(this);
     _runtime.workspaceChanges.removeListener(_configurationChanged);
     if (_ownsUpdateController) _updateController?.dispose();
+    _themeController.removeListener(_syncWindowBackdropTheme);
     _themeController.dispose();
+    _backdropController.dispose();
     _quickCommands.dispose();
     if (_ownsStatusBar) _statusBar.dispose();
     if (_ownsLuaWorkspace) _luaWorkspace.dispose();
@@ -323,24 +343,40 @@ class _MyAppState extends State<MyApp>
         value: widget.createCh341Service ?? Ch341ServiceWin32.new,
       ),
     ],
-    child: AppThemeScope(
+    child: FluentThemeScope(
       controller: _themeController,
       child: ListenableBuilder(
-        listenable: _themeController,
-        builder: (context, _) => MaterialApp(
-          title: '通信助手',
-          debugShowCheckedModeBanner: false,
-          theme: buildDesktopTheme(wincTheme: _themeController.activeTheme),
-          themeAnimationDuration: Duration.zero,
-          builder: (context, child) => DsToastHost(
-            key: DsToastHostState.rootKey,
-            child: ResponsiveScope(child: child!),
-          ),
-          home: HomeView(
-            updateController: _updateController,
-            onExitForUpdate: _closeWindow,
-          ),
-        ),
+        listenable: Listenable.merge([_themeController, _backdropController]),
+        builder: (context, _) {
+          final micaActive = _backdropController.micaSupported;
+          final fluentData = _themeController.buildThemeData(
+            micaActive: micaActive,
+          );
+          final legacyTheme = buildDesktopTheme(
+            wincTheme: _themeController.activeTheme,
+          );
+          return FluentTheme(
+            data: fluentData,
+            child: MaterialApp(
+              title: '通信助手',
+              debugShowCheckedModeBanner: false,
+              theme: micaActive
+                  ? legacyTheme.copyWith(
+                      scaffoldBackgroundColor: const Color(0x00000000),
+                    )
+                  : legacyTheme,
+              themeAnimationDuration: Duration.zero,
+              builder: (context, child) => FluentToastHost(
+                key: FluentToastHostState.rootKey,
+                child: ResponsiveScope(child: child!),
+              ),
+              home: HomeView(
+                updateController: _updateController,
+                onExitForUpdate: _closeWindow,
+              ),
+            ),
+          );
+        },
       ),
     ),
   );

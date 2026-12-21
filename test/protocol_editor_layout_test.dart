@@ -1,11 +1,12 @@
 import 'dart:convert';
 import 'package:clovecom_core/features/protocol_editor/application/drafts.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
-import 'package:clovecom/shared/design_system/layout/responsive.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor_page.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'support/material_ui_finders.dart';
 import 'support/protocol_messages.dart';
 
 Future<ProtocolLibrary> mountEditor(
@@ -29,13 +30,11 @@ Future<ProtocolLibrary> mountEditor(
   library.importProtocol(const JsonEncoder().convert(second.toJson()));
   addTearDown(library.dispose);
   await tester.pumpWidget(
-    MaterialApp(
-      home: Scaffold(
-        body: Responsive(
-          canvasSize: size,
-          density: appDensityFor(size),
-          child: ProtocolEditorPage(library: library),
-        ),
+    FluentApp(
+      home: Responsive(
+        canvasSize: size,
+        density: appDensityFor(size),
+        child: ProtocolEditorPage(library: library),
       ),
     ),
   );
@@ -46,10 +45,8 @@ void main() {
   testWidgets('切换字段复用属性输入节点并将编辑写入当前字段', (tester) async {
     final controller = await mountEditor(tester);
     final draft = controller.protocolDrafts.first;
-    Finder row(int index) => find.descendant(
-      of: find.byType(ReorderableListView),
-      matching: find.byKey(ObjectKey(draft.fieldIdentity(index))),
-    );
+    Finder row(int index) =>
+        find.byKey(ObjectKey(draft.fieldIdentity(index)));
     await tester.tap(row(0));
     await tester.pumpAndSettle();
     final input = find.byKey(const ValueKey('protocol-field-name'));
@@ -59,10 +56,10 @@ void main() {
     expect(tester.element(input), same(originalElement));
     final nameField = find.descendant(
       of: input,
-      matching: find.byType(TextField),
+      matching: find.byType(EditableText),
     );
     expect(
-      tester.widget<TextField>(nameField).controller!.text,
+      tester.widget<EditableText>(nameField).controller.text,
       draft.field(1)['name'],
     );
     await tester.enterText(nameField, 'current_type');
@@ -75,23 +72,23 @@ void main() {
     expect(
       find.byWidgetPredicate(
         (w) =>
-            w is TextField &&
-            ['搜索字段类型…', '搜索协议…'].contains(w.decoration?.hintText),
+            w is FluentTextBox &&
+            ['搜索字段类型…', '搜索协议…'].contains(w.placeholder),
       ),
       findsNothing,
     );
     final draft = controller.protocolDrafts.first;
     final revision = draft.revision;
     final field = find.byKey(const ValueKey('library-item-header'));
-    final tooltip = tester.widget<Tooltip>(
-      find.ancestor(of: field, matching: find.byType(Tooltip)),
+    final tooltip = tester.widget<FluentTooltip>(
+      find.ancestor(of: field, matching: find.byType(FluentTooltip)),
     );
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: Offset.zero);
     await mouse.moveTo(tester.getCenter(field));
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pumpAndSettle();
-    expect(find.text(tooltip.message!), findsOneWidget);
+    expect(find.text(tooltip.message), findsOneWidget);
     expect(tooltip.message, contains('长度：2 字节'));
     expect(tooltip.message, contains('固定字节：55 AA'));
     expect(tooltip.message, contains('角色：帧头'));
@@ -117,15 +114,15 @@ void main() {
     final preview = draft.preview;
     final expandedHeight = tester.getSize(library).height;
     final treeTop = tester.getTopLeft(tree).dy;
-    await tester.tap(find.byTooltip('折叠字段库'));
+    await tester.tap(findMaterialTooltip('折叠字段库'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('library-item-header')), findsNothing);
-    expect(find.byTooltip('展开字段库'), findsOneWidget);
+    expect(findMaterialTooltip('展开字段库'), findsOneWidget);
     expect(tester.getSize(library).height, 17);
     expect(tester.getTopLeft(tree).dy, lessThan(treeTop));
     expect(draft.revision, revision);
     expect(draft.preview, same(preview));
-    await tester.tap(find.byTooltip('展开字段库'));
+    await tester.tap(findMaterialTooltip('展开字段库'));
     await tester.pumpAndSettle();
     expect(tester.getSize(library).height, expandedHeight);
     await tester.tap(find.byKey(const ValueKey('library-item-u8')));
@@ -187,7 +184,7 @@ void main() {
     final headerStart = tester.getTopLeft(header).dx;
     final tagStart = tester.getTopLeft(tag).dx;
     expect(
-      find.descendant(of: row, matching: find.byType(Scrollbar)),
+      find.descendant(of: row, matching: find.byType(RawScrollbar)),
       findsNothing,
     );
     expect(
@@ -250,13 +247,13 @@ void main() {
     await tester.tap(target);
     await tester.pumpAndSettle();
     expect(controller.protocolDrafts.first.fieldCount, 6);
-    await tester.tap(find.byTooltip('折叠字段库'));
+    await tester.tap(findMaterialTooltip('折叠字段库'));
     await tester.pumpAndSettle();
     final second = controller.protocolDrafts.last;
     await tester.tap(find.byKey(ValueKey('protocol-message-${second.id}-0')));
     await tester.pumpAndSettle();
-    expect(find.byTooltip('展开字段库'), findsOneWidget);
-    await tester.tap(find.byTooltip('展开字段库'));
+    expect(findMaterialTooltip('展开字段库'), findsOneWidget);
+    await tester.tap(findMaterialTooltip('展开字段库'));
     await tester.pumpAndSettle();
     await tester.tap(target);
     await tester.pumpAndSettle();

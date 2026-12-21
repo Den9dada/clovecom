@@ -1,18 +1,12 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 
-import '../../shared/design_system/desktop_theme.dart';
-import '../../shared/design_system/theme/app_design_tokens.dart';
-import '../../shared/design_system/widgets/ds_toast.dart';
+import '../../shared/fluent/fluent.dart';
 import '../application/app_update.dart';
 import 'app_update_dialog.dart';
 
-/// 标题栏更新控件：
-/// - 未检测到更新时为下拉列表按键（当前版本、检测更新间隔子列表、检测更新）；
-/// - 检测到更新后切换为更新按键，点击后开始下载；
-/// - 下载中显示紧凑圆形进度条（悬停提示中展示百分比进度）；
-/// - 下载完成后切换为重启安装按键。
+/// 标题栏更新控件（纯 Fluent 2）。
 class AppUpdateMenuButton extends StatefulWidget {
   const AppUpdateMenuButton({
     super.key,
@@ -28,25 +22,7 @@ class AppUpdateMenuButton extends StatefulWidget {
 }
 
 class _AppUpdateMenuButtonState extends State<AppUpdateMenuButton> {
-  final _menuController = MenuController();
-
-  static const _compactMenuStyle = MenuStyle(
-    padding: WidgetStatePropertyAll(EdgeInsets.all(4)),
-  );
-
-  static const _compactItemStyle = ButtonStyle(
-    padding: WidgetStatePropertyAll(
-      EdgeInsetsDirectional.fromSTEB(10, 0, 10, 0),
-    ),
-    minimumSize: WidgetStatePropertyAll(Size(0, 30)),
-    maximumSize: WidgetStatePropertyAll(Size(double.infinity, 30)),
-    visualDensity: VisualDensity.compact,
-    shape: WidgetStatePropertyAll(
-      RoundedRectangleBorder(borderRadius: AppRadius.mdBorder),
-    ),
-    side: WidgetStatePropertyAll(BorderSide.none),
-    overlayColor: WidgetStatePropertyAll(Colors.transparent),
-  );
+  final _menuKey = GlobalKey<FluentMenuButtonState<String>>();
 
   @override
   void initState() {
@@ -66,9 +42,9 @@ class _AppUpdateMenuButtonState extends State<AppUpdateMenuButton> {
     await widget.controller.setCheckInterval(interval);
     if (!mounted) return;
     if (widget.controller.error != null) {
-      showDsToast(
+      showFluentToast(
         appUpdateError(widget.controller.error!),
-        kind: DsToastKind.error,
+        kind: FluentToastKind.error,
       );
     }
   }
@@ -78,18 +54,21 @@ class _AppUpdateMenuButtonState extends State<AppUpdateMenuButton> {
     if (!mounted) return;
     final controller = widget.controller;
     if (controller.error != null) {
-      showDsToast(appUpdateError(controller.error!), kind: DsToastKind.error);
+      showFluentToast(
+        appUpdateError(controller.error!),
+        kind: FluentToastKind.error,
+      );
       return;
     }
     if (controller.visible) {
-      showDsToast(
+      showFluentToast(
         '发现新版本 ${controller.result!.feed!.version}，点击更新按键开始下载',
-        kind: DsToastKind.success,
+        kind: FluentToastKind.success,
       );
     } else if (controller.result?.feed == null) {
-      showDsToast('当前暂无可用的正式发行版，请稍后再试', kind: DsToastKind.warning);
+      showFluentToast('当前暂无可用的正式发行版，请稍后再试', kind: FluentToastKind.warning);
     } else {
-      showDsToast('当前已是最新版本', kind: DsToastKind.success);
+      showFluentToast('当前已是最新版本', kind: FluentToastKind.success);
     }
   }
 
@@ -97,9 +76,9 @@ class _AppUpdateMenuButtonState extends State<AppUpdateMenuButton> {
     await widget.controller.download();
     if (!mounted) return;
     if (widget.controller.error != null) {
-      showDsToast(
+      showFluentToast(
         appUpdateError(widget.controller.error!),
-        kind: DsToastKind.error,
+        kind: FluentToastKind.error,
       );
     }
   }
@@ -108,9 +87,9 @@ class _AppUpdateMenuButtonState extends State<AppUpdateMenuButton> {
     await widget.controller.restart(widget.onExit);
     if (!mounted) return;
     if (widget.controller.error != null) {
-      showDsToast(
+      showFluentToast(
         appUpdateError(widget.controller.error!),
-        kind: DsToastKind.error,
+        kind: FluentToastKind.error,
       );
     }
   }
@@ -125,87 +104,66 @@ class _AppUpdateMenuButtonState extends State<AppUpdateMenuButton> {
         ? '当前版本：${controller.currentVersion}'
         : '当前版本：—';
 
-    return MenuAnchor(
-      controller: _menuController,
-      style: _compactMenuStyle,
-      menuChildren: [
-        MenuItemButton(
+    return FluentMenuButton<String>(
+      key: _menuKey,
+      minWidth: 196,
+      tooltip: checking ? '正在检测更新…' : '检测更新',
+      entries: [
+        FluentMenuItem<String>(
           key: const ValueKey('app-update-version-item'),
-          onPressed: null,
-          style: _compactItemStyle.copyWith(
-            foregroundColor: WidgetStatePropertyAll(tokens.textSecondary),
-          ),
-          leadingIcon: Icon(
-            Icons.info_outline,
-            size: 16,
-            color: tokens.textMuted,
-          ),
-          child: Text(
-            versionText,
-            style: TextStyle(color: tokens.textSecondary),
-          ),
+          label: versionText,
+          icon: FluentAppIcons.info,
+          enabled: false,
         ),
-        const ExcludeSemantics(child: Divider(height: 6)),
-        SubmenuButton(
+        const FluentMenuDivider(),
+        FluentMenuSubmenu<String>(
           key: const ValueKey('app-update-interval-submenu'),
-          style: _compactItemStyle,
-          menuStyle: _compactMenuStyle,
-          leadingIcon: const Icon(Icons.schedule, size: 16),
-          menuChildren: [
+          label: '检测更新间隔',
+          icon: FluentAppIcons.history,
+          minWidth: 150,
+          children: [
             for (final interval in AppUpdateInterval.values)
-              _SelectableIntervalMenuItem(
-                itemKey: ValueKey('app-update-interval-${interval.name}'),
+              FluentMenuItem<String>(
+                key: ValueKey('app-update-interval-${interval.name}'),
+                label: interval.label,
                 selected: interval == controller.checkInterval,
                 enabled: !controller.savingInterval,
-                onPressed: () => unawaited(_handleSelectInterval(interval)),
-                child: Text(interval.label),
+                onTap: () => unawaited(_handleSelectInterval(interval)),
               ),
           ],
-          child: const Text('检测更新间隔'),
         ),
-        MenuItemButton(
+        FluentMenuItem<String>(
           key: const ValueKey('app-update-check-now-item'),
-          requestFocusOnHover: false,
-          style: _compactItemStyle,
-          leadingIcon: checking
-              ? SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 1.8,
-                    color: tokens.accentPrimary,
-                  ),
-                )
-              : const Icon(Icons.refresh, size: 16),
-          onPressed: controller.busy
-              ? null
-              : () => unawaited(_handleManualCheck()),
-          child: Text(checking ? '正在检测更新…' : '检测更新'),
-        ),
-      ],
-      child: IconButton(
-        key: const ValueKey('app-update-check-button'),
-        tooltip: checking ? '正在检测更新…' : '检测更新',
-        icon: checking
-            ? SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(
+          label: checking ? '正在检测更新…' : '检测更新',
+          leading: checking
+              ? FluentProgressRing(
+                  size: 14,
                   strokeWidth: 1.8,
                   color: tokens.accentPrimary,
+                )
+              : null,
+          icon: checking ? null : FluentAppIcons.refresh,
+          enabled: !controller.busy,
+          onTap: () => unawaited(_handleManualCheck()),
+        ),
+      ],
+      child: SizedBox(
+        key: const ValueKey('app-update-check-button'),
+        width: 28,
+        height: 28,
+        child: Center(
+          child: checking
+              ? FluentProgressRing(
+                  size: 14,
+                  strokeWidth: 1.8,
+                  color: tokens.accentPrimary,
+                )
+              : Icon(
+                  FluentAppIcons.update,
+                  size: 16,
+                  color: tokens.textSecondary,
                 ),
-              )
-            : const Icon(Icons.system_update_alt, size: 17),
-        onPressed: () {
-          if (_menuController.isOpen) {
-            _menuController.close();
-          } else {
-            if (controller.currentVersion == null) {
-              unawaited(controller.loadInstalledApp());
-            }
-            _menuController.open();
-          }
-        },
+        ),
       ),
     );
   }
@@ -222,7 +180,7 @@ class _AppUpdateMenuButtonState extends State<AppUpdateMenuButton> {
       final percent = fraction == null ? null : (fraction * 100).floor();
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Tooltip(
+        child: FluentTooltip(
           message: percent == null
               ? '正在下载新版本 $version…'
               : '正在下载新版本 $version（$percent%）',
@@ -231,16 +189,12 @@ class _AppUpdateMenuButtonState extends State<AppUpdateMenuButton> {
             width: 28,
             height: 28,
             child: Center(
-              child: SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(
-                  key: const ValueKey('app-update-progress-ring'),
-                  value: fraction,
-                  strokeWidth: 2.0,
-                  color: tokens.accentPrimary,
-                  backgroundColor: tokens.accentSubtle,
-                ),
+              child: FluentProgressRing(
+                key: const ValueKey('app-update-progress-ring'),
+                value: fraction,
+                size: 16,
+                strokeWidth: 2.0,
+                color: tokens.accentPrimary,
               ),
             ),
           ),
@@ -251,22 +205,18 @@ class _AppUpdateMenuButtonState extends State<AppUpdateMenuButton> {
     if (controller.phase == AppUpdatePhase.restarting) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Tooltip(
+        child: FluentTooltip(
           message: '正在重启并安装新版本 $version…',
           child: SizedBox(
             key: const ValueKey('app-update-check-button'),
             width: 28,
             height: 28,
             child: Center(
-              child: SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(
-                  key: const ValueKey('app-update-progress-ring'),
-                  strokeWidth: 2.0,
-                  color: tokens.statusSuccess,
-                  backgroundColor: tokens.borderSubtle,
-                ),
+              child: FluentProgressRing(
+                key: const ValueKey('app-update-progress-ring'),
+                size: 16,
+                strokeWidth: 2.0,
+                color: tokens.statusSuccess,
               ),
             ),
           ),
@@ -287,38 +237,14 @@ class _AppUpdateMenuButtonState extends State<AppUpdateMenuButton> {
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Tooltip(
-        message: tooltipMessage,
-        child: SizedBox(
-          width: 32,
-          height: 32,
-          child: IconButton(
-            key: const ValueKey('app-update-check-button'),
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-            style: ButtonStyle(
-              shape: WidgetStatePropertyAll(
-                CircleBorder(side: BorderSide(color: accentColor, width: 1.2)),
-              ),
-              backgroundColor: WidgetStateProperty.resolveWith((states) {
-                if (states.contains(WidgetState.pressed) ||
-                    states.contains(WidgetState.hovered)) {
-                  return accentColor.withValues(
-                    alpha: tokens.isDark ? 0.28 : 0.20,
-                  );
-                }
-                return fillColor;
-              }),
-              foregroundColor: WidgetStatePropertyAll(accentColor),
-            ),
-            icon: Icon(
-              isReady ? Icons.restart_alt : Icons.download_rounded,
-              size: 16,
-            ),
-            onPressed: () =>
-                unawaited(isReady ? _handleRestart() : _handleDownload()),
-          ),
-        ),
+      child: _CircleActionButton(
+        key: const ValueKey('app-update-check-button'),
+        tooltip: tooltipMessage,
+        icon: isReady ? FluentAppIcons.refresh : FluentAppIcons.download,
+        accentColor: accentColor,
+        fillColor: fillColor,
+        onPressed: () =>
+            unawaited(isReady ? _handleRestart() : _handleDownload()),
       ),
     );
   }
@@ -332,71 +258,62 @@ class _AppUpdateMenuButtonState extends State<AppUpdateMenuButton> {
   );
 }
 
-class _SelectableIntervalMenuItem extends StatelessWidget {
-  const _SelectableIntervalMenuItem({
-    required this.itemKey,
-    required this.selected,
-    required this.enabled,
+class _CircleActionButton extends StatefulWidget {
+  const _CircleActionButton({
+    super.key,
+    required this.tooltip,
+    required this.icon,
+    required this.accentColor,
+    required this.fillColor,
     required this.onPressed,
-    required this.child,
   });
 
-  final Key itemKey;
-  final bool selected;
-  final bool enabled;
+  final String tooltip;
+  final IconData icon;
+  final Color accentColor;
+  final Color fillColor;
   final VoidCallback onPressed;
-  final Widget child;
+
+  @override
+  State<_CircleActionButton> createState() => _CircleActionButtonState();
+}
+
+class _CircleActionButtonState extends State<_CircleActionButton> {
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    return MenuItemButton(
-      key: itemKey,
-      requestFocusOnHover: false,
-      onPressed: enabled ? onPressed : null,
-      leadingIcon: selected
-          ? Icon(Icons.check, size: 15, color: tokens.accentPrimary)
-          : const SizedBox(width: 15, height: 15),
-      style: ButtonStyle(
-        padding: const WidgetStatePropertyAll(
-          EdgeInsetsDirectional.fromSTEB(10, 0, 12, 0),
+    return FluentTooltip(
+      message: widget.tooltip,
+      child: Semantics(
+        container: true,
+        button: true,
+        label: widget.tooltip,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: widget.onPressed,
+            child: Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: _hovered
+                    ? widget.accentColor.withValues(
+                        alpha: tokens.isDark ? 0.28 : 0.20,
+                      )
+                    : widget.fillColor,
+                border: Border.all(color: widget.accentColor, width: 1.2),
+              ),
+              child: Icon(widget.icon, size: 15, color: widget.accentColor),
+            ),
+          ),
         ),
-        minimumSize: const WidgetStatePropertyAll(Size(0, 30)),
-        maximumSize: const WidgetStatePropertyAll(Size(double.infinity, 30)),
-        visualDensity: VisualDensity.compact,
-        shape: const WidgetStatePropertyAll(
-          RoundedRectangleBorder(borderRadius: AppRadius.mdBorder),
-        ),
-        side: const WidgetStatePropertyAll(BorderSide.none),
-        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-        foregroundColor: WidgetStatePropertyAll(
-          selected ? tokens.accentPrimary : tokens.textPrimary,
-        ),
-        backgroundColor: WidgetStateProperty.resolveWith((states) {
-          if (selected) {
-            if (states.contains(WidgetState.pressed) ||
-                states.contains(WidgetState.hovered) ||
-                states.contains(WidgetState.focused)) {
-              return tokens.accentPrimary.withValues(
-                alpha: tokens.isDark ? 0.22 : 0.18,
-              );
-            }
-            return tokens.accentSubtle;
-          }
-          if (states.contains(WidgetState.pressed)) return tokens.bgActive;
-          if (states.contains(WidgetState.hovered) ||
-              states.contains(WidgetState.focused)) {
-            return tokens.bgHover;
-          }
-          return Colors.transparent;
-        }),
-      ),
-      child: DefaultTextStyle.merge(
-        style: TextStyle(
-          color: selected ? tokens.accentPrimary : tokens.textPrimary,
-          fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-        ),
-        child: child,
       ),
     );
   }
