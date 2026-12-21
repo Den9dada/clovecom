@@ -6,18 +6,18 @@ class _SessionRowRenderer {
   _SessionRowRenderer({
     required this.textSelection,
     required this.textLayouts,
-    required this.horizontalScroll,
     required this.hexSelection,
     required this.hexFocus,
-    required this.onHorizontalRowPointerSignal,
+    required this.onVerticalWheel,
+    required this.onCtrlWheelZoom,
   });
 
   final _SessionSelectionDelegate textSelection;
   final _VisibleTextLayouts textLayouts;
-  final ScrollController horizontalScroll;
   final ValueNotifier<HexByteSelection?> hexSelection;
   final FocusNode hexFocus;
-  final PointerSignalEventListener onHorizontalRowPointerSignal;
+  final ValueChanged<double> onVerticalWheel;
+  final ValueChanged<double> onCtrlWheelZoom;
   static final _nonWideAscii = RegExp(r'[^0-9A-F ]');
   late _SessionRowStyle _style;
 
@@ -173,23 +173,112 @@ class _SessionRowRenderer {
         vertical: 1,
       ),
       child: horizontal
-          ? SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              controller: horizontalScroll,
-              child: Listener(
-                behavior: HitTestBehavior.translucent,
-                onPointerSignal: onHorizontalRowPointerSignal,
-                child: style.noWrapWidth != null
-                    ? ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minWidth: style.noWrapWidth!,
-                        ),
-                        child: horizontalContent,
-                      )
-                    : horizontalContent,
-              ),
+          ? _HorizontalRowScrollView(
+              minWidth: style.horizontalMinWidth,
+              onVerticalWheel: onVerticalWheel,
+              onCtrlWheelZoom: onCtrlWheelZoom,
+              child: horizontalContent,
             )
           : text,
+    );
+  }
+}
+
+/// 不换行模式下的单行横向滚动容器。
+///
+/// 每行持有独立的 `ScrollController(keepScrollOffset: false)`，并显式关闭桌面默认自动附加的
+/// 横向 `Scrollbar`，避免多行共享同一控制器在 Windows 上触发 `Scrollbar` 异常；同时接管滚轮信号：
+/// - `Ctrl + 滚轮` 转发给字号缩放；
+/// - `Shift + 滚轮` 映射为本行横向滚动，不穿透到外层纵向滚动；
+/// - 纵向为主的滚轮事件（含带微小横向偏移的斜向滚轮）转发给外层纵向滚动；
+/// - 横向为主的滚轮事件交给本行横向滚动。
+class _HorizontalRowScrollView extends StatefulWidget {
+  const _HorizontalRowScrollView({
+    required this.minWidth,
+    required this.onVerticalWheel,
+    required this.onCtrlWheelZoom,
+    required this.child,
+  });
+
+  final double? minWidth;
+  final ValueChanged<double> onVerticalWheel;
+  final ValueChanged<double> onCtrlWheelZoom;
+  final Widget child;
+
+  @override
+  State<_HorizontalRowScrollView> createState() =>
+      _HorizontalRowScrollViewState();
+}
+
+class _HorizontalRowScrollViewState extends State<_HorizontalRowScrollView> {
+  final ScrollController _controller = ScrollController(
+    keepScrollOffset: false,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    final mods = HardwareKeyboard.instance;
+    final dy = event.scrollDelta.dy;
+    final dx = event.scrollDelta.dx;
+    if (mods.isControlPressed) {
+      if (dy == 0) return;
+      GestureBinding.instance.pointerSignalResolver.register(
+        event,
+        (_) => widget.onCtrlWheelZoom(dy),
+      );
+      return;
+    }
+    if (mods.isShiftPressed) {
+      final delta = dy != 0 ? dy : dx;
+      if (delta == 0) return;
+      GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+        if (!mounted || !_controller.hasClients) return;
+        final position = _controller.position;
+        if (!position.hasContentDimensions) return;
+        final target = (position.pixels + delta).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        );
+        if (target != position.pixels) {
+          _controller.jumpTo(target);
+        }
+      });
+      return;
+    }
+    if (dy != 0 && dy.abs() >= dx.abs()) {
+      GestureBinding.instance.pointerSignalResolver.register(
+        event,
+        (_) => widget.onVerticalWheel(dy),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final behavior = ScrollConfiguration.of(context).copyWith(scrollbars: false);
+    final content = widget.minWidth != null
+        ? ConstrainedBox(
+            constraints: BoxConstraints(minWidth: widget.minWidth!),
+            child: widget.child,
+          )
+        : widget.child;
+    return ScrollConfiguration(
+      behavior: behavior,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        controller: _controller,
+        child: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerSignal: _onPointerSignal,
+          child: content,
+        ),
+      ),
     );
   }
 }

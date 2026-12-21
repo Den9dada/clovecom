@@ -320,6 +320,38 @@ class DebugSessionController extends ChangeNotifier {
     );
   }
 
+  bool coversHistory(({int first, int last}) range) =>
+      (windowRecords.firstOrNull?.sequence ?? range.last) <= range.first &&
+      (windowRecords.lastOrNull?.sequence ?? range.first) >= range.last;
+
+  /// 只有松手恢复需要覆盖全部历史。普通滚动抵达页末时可以继续补页。
+  DebugTailAction tailAction({
+    required double extentAfter,
+    required bool hasSelection,
+    required bool towardsLatest,
+    bool dragEnded = false,
+  }) {
+    if (!_canResumeFollow(hasSelection) || extentAfter >= 1) {
+      return DebugTailAction.none;
+    }
+    if (dragEnded) {
+      final range = windowRange;
+      if (range == null || !coversHistory(range)) return DebugTailAction.none;
+    } else if (!towardsLatest) {
+      return DebugTailAction.none;
+    }
+    return _atLatest ? DebugTailAction.follow : DebugTailAction.checkEdges;
+  }
+
+  bool get _atLatest => windowRecords.lastOrNull?.sequence == session.latestSequence;
+
+  bool _canResumeFollow(bool hasSelection) =>
+      !_disposed && !_following && session.display.follow && !hasSelection;
+
+  /// 帧后重新核对易变状态，防止旧窗口的回调覆盖新的跳转。
+  bool canCommitFollow(int revision, {required bool hasSelection}) =>
+      isCurrentWindow(revision) && _canResumeFollow(hasSelection) && _atLatest;
+
   bool containsSequence(int sequence) => _window.containsSequence(sequence);
 
   bool consumePublicationAdvance() {
@@ -937,3 +969,5 @@ class DebugSessionController extends ChangeNotifier {
     super.dispose();
   }
 }
+
+enum DebugTailAction { none, checkEdges, follow }

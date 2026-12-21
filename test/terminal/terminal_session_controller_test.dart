@@ -613,4 +613,133 @@ void main() {
     );
     expect(fake.scrollDeltas.first, -1);
   });
+
+  testWidgets(
+    'TerminalSessionView (Windows) 支持右键按住释放/二次右键、触控板双指滚动及滚动条悬停滚轮',
+    (tester) async {
+      final transport = RecordingTransport()..finish();
+      final runtime = CommunicationRuntime(
+        transportFactory: (_) async => transport,
+      );
+      add(runtime, 't5');
+      final sessions = CommunicationSessions(
+        runtime: runtime,
+        defaults: DisplayConfig.new,
+      );
+      await sessions.ready;
+      await sessions.connect('t5', sessions.layout.groups.first);
+      final session = sessions['t5']!;
+      addTearDown(() async {
+        sessions.dispose();
+        await runtime.dispose();
+      });
+
+      late FakeTerminalEngine fake;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 800,
+              height: 400,
+              child: TerminalSessionView(
+                session: session,
+                connection: runtime.connection('t5'),
+                saveDisplay: () {},
+                layoutMenu: const [],
+                engineFactory: ({
+                  required int cols,
+                  required int rows,
+                  void Function(bool held)? onRenderHoldChanged,
+                  void Function()? onBell,
+                  void Function(String title)? onTitleChanged,
+                }) {
+                  fake = FakeTerminalEngine(cols: cols, rows: rows)
+                    ..scrollbar = const TerminalScrollbarSnapshot(
+                      total: 200,
+                      offset: 176,
+                      len: 24,
+                    );
+                  return fake;
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final rect = tester.getRect(find.byType(TerminalSessionView));
+      final p1 = Offset(rect.left + 160, rect.top + 120);
+      final p2 = Offset(rect.left + 260, rect.top + 180);
+
+      // 1. 按住右键 100ms 后释放，右键菜单应稳定弹出
+      final r1 = await tester.startGesture(
+        p1,
+        buttons: kSecondaryMouseButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      await r1.up();
+      await tester.pumpAndSettle();
+      expect(find.text('终端开关'), findsOneWidget);
+
+      // 2. 菜单已打开时在另一位置再次右键，应重新定位并保持打开
+      final r2 = await tester.startGesture(
+        p2,
+        buttons: kSecondaryMouseButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(const Duration(milliseconds: 80));
+      await r2.up();
+      await tester.pumpAndSettle();
+      expect(find.text('终端开关'), findsOneWidget);
+
+      // 左键关闭菜单
+      await tester.tapAt(p1, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(find.text('终端开关'), findsNothing);
+
+      // 3. 触控板双指滑动（PointerPanZoomUpdateEvent）应能滚动终端历史
+      fake.scrollDeltas.clear();
+      tester.binding.handlePointerEvent(
+        PointerPanZoomStartEvent(position: rect.center),
+      );
+      tester.binding.handlePointerEvent(
+        PointerPanZoomUpdateEvent(
+          position: rect.center,
+          pan: const Offset(0, 64),
+          panDelta: const Offset(0, 64),
+        ),
+      );
+      tester.binding.handlePointerEvent(
+        PointerPanZoomEndEvent(position: rect.center),
+      );
+      await tester.pump();
+      expect(
+        fake.scrollDeltas,
+        isNotEmpty,
+        reason: '终端视图未响应触控板双指滑动事件',
+      );
+      expect(fake.scrollDeltas.first, lessThan(0));
+
+      // 4. 鼠标悬停在右侧终端滚动条上滚动滚轮应能驱动终端滚动
+      fake.scrollDeltas.clear();
+      final scrollbarPos = Offset(rect.right - 6, rect.center.dy);
+      tester.binding.handlePointerEvent(
+        PointerScrollEvent(
+          position: scrollbarPos,
+          scrollDelta: const Offset(0, -64),
+          kind: PointerDeviceKind.mouse,
+        ),
+      );
+      await tester.pump();
+      expect(
+        fake.scrollDeltas,
+        isNotEmpty,
+        reason: '鼠标悬停在终端滚动条区域时滚轮未触发终端滚动',
+      );
+      expect(fake.scrollDeltas.first, lessThan(0));
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
 }

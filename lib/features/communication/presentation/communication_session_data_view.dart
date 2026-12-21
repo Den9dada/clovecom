@@ -49,6 +49,7 @@ import 'session/debug_session_menu.dart';
 import 'session/debug_session_selection.dart';
 import 'session/session_hex_ascii_row.dart';
 import 'session/session_gutter_kernel.dart';
+import 'session/session_menu_anchor.dart';
 import 'session/session_pane_shell.dart';
 import 'session/session_search_bar.dart';
 
@@ -91,6 +92,7 @@ typedef _SessionRowStyle = ({
   SessionTextEncoding encoding,
   bool wrap,
   double? noWrapWidth,
+  double? horizontalMinWidth,
   double fontSize,
   TerminalColorScheme scheme,
   Color timestampColor,
@@ -101,7 +103,8 @@ typedef _SessionRowStyle = ({
   Color rxTextColor,
 });
 
-class _DataViewState extends State<CommunicationSessionDataView> {
+class _DataViewState extends State<CommunicationSessionDataView>
+    with SessionMenuAnchor<CommunicationSessionDataView> {
   static const _scrollbarWidth = 12.0;
   static const _denseLiveBatch = 16;
   static const _unmeasuredViewportRows = 64;
@@ -117,8 +120,6 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     () => !_following && !_correcting && _scrollbarPreview.value == null,
     onCtrlWheelZoom: (delta) => _zoom(delta > 0 ? -1 : 1),
   );
-  // 各行持有独立的横向位置，移出视口后无需写入共用的页面存储。
-  final _horizontalScroll = ScrollController(keepScrollOffset: false);
   late final _rowSelection = _SessionSelectionDelegate(_visibleTextLayouts);
   bool _selectionLayoutPending = false;
   final _viewportKey = GlobalKey();
@@ -158,10 +159,10 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   late final _rowRenderer = _SessionRowRenderer(
     textSelection: _rowSelection,
     textLayouts: _visibleTextLayouts,
-    horizontalScroll: _horizontalScroll,
     hexSelection: _selection.hex,
     hexFocus: _hexSelectionFocus,
-    onHorizontalRowPointerSignal: _handleHorizontalRowPointerSignal,
+    onVerticalWheel: _forwardVerticalWheel,
+    onCtrlWheelZoom: (delta) => _zoom(delta > 0 ? -1 : 1),
   );
   final _gutterText = _GutterTextCache();
   double _monoCharWidth = 0;
@@ -185,8 +186,6 @@ class _DataViewState extends State<CommunicationSessionDataView> {
   bool _active = true, _refreshPending = false;
   bool _tailLayout = false, _tailSyncScheduled = false;
   bool? _towardsOlder;
-  final _contextMenu = MenuController();
-  Offset _menuPosition = Offset.zero;
   OpenCommunicationSession get session => widget.session;
   SessionDisplay get display => session.display;
   bool get _followingSplitRows =>
@@ -375,7 +374,6 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     PaintingBinding.instance.systemFonts.removeListener(_onSystemFontsChanged);
     _visibleTextLayouts.invalidate();
     _scroll.dispose();
-    _horizontalScroll.dispose();
     _rowSelection.dispose();
     super.dispose();
   }
@@ -772,6 +770,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
       }
       _checkEdges();
     });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   Future<void> _restore(
@@ -813,48 +812,41 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     };
     if (delta != null && delta != 0) _scrollDirection(delta);
     if (event is ScrollEndNotification) {
-      if (!_draggingScrollbar &&
-          _scrollbarPreview.value == null &&
-          !_following &&
-          display.follow &&
-          _towardsOlder == false &&
-          !_selection.hasText &&
-          event.metrics.extentAfter < 1) {
-        if (_window.lastOrNull?.sequence == session.latestSequence) {
-          _tryScheduleReturnToLatest(extentAfter: event.metrics.extentAfter);
-        } else {
-          _checkEdges();
-        }
-      }
+      _tryScheduleReturnToLatest(extentAfter: event.metrics.extentAfter);
     }
     return false;
   }
 
-  void _tryScheduleReturnToLatest({required double extentAfter}) {
-    if (_draggingScrollbar ||
-        _scrollbarPreview.value != null ||
-        _following ||
-        !display.follow ||
-        _towardsOlder != false ||
-        _selection.hasText ||
-        extentAfter >= 1 ||
-        _window.lastOrNull?.sequence != session.latestSequence) {
-      return;
+  bool _tryScheduleReturnToLatest({
+    required double extentAfter,
+    bool dragEnded = false,
+  }) {
+    if (_draggingScrollbar || _scrollbarPreview.value != null) return false;
+    switch (_debug.tailAction(
+      extentAfter: extentAfter,
+      hasSelection: _selection.hasText,
+      towardsLatest: _towardsOlder == false,
+      dragEnded: dragEnded,
+    )) {
+      case DebugTailAction.none:
+        return false;
+      case DebugTailAction.checkEdges:
+        _checkEdges();
+        return true;
+      case DebugTailAction.follow:
+        if (dragEnded) _towardsOlder = false;
+        final generation = _generation;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted &&
+              !_draggingScrollbar &&
+              _towardsOlder == false &&
+              _debug.canCommitFollow(generation, hasSelection: _selection.hasText)) {
+            _returnToLatest();
+          }
+        });
+        WidgetsBinding.instance.ensureVisualUpdate();
+        return true;
     }
-    final generation = _generation;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted &&
-          generation == _generation &&
-          !_draggingScrollbar &&
-          !_following &&
-          display.follow &&
-          _towardsOlder == false &&
-          !_selection.hasText &&
-          _window.lastOrNull?.sequence == session.latestSequence) {
-        _returnToLatest();
-      }
-    });
-    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   bool get _canScrollOlder {
@@ -1077,23 +1069,15 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     _requestHistorySeek();
     if (_scrollbarPreview.value == 1 || !_debug.isSeeking) {
       _scrollbarPreview.value = null;
-      final range = _historyRange;
-      if (range != null &&
-          _coversHistory(range) &&
-          !_correcting &&
+      if (!_correcting &&
           _scroll.nextLayoutOffset == null &&
           _scroll.hasClients &&
-          _scroll.position.hasContentDimensions) {
-        final extentAfter = _scroll.position.extentAfter;
-        if (extentAfter < 1 &&
-            !_following &&
-            display.follow &&
-            !_selection.hasText &&
-            _window.lastOrNull?.sequence == session.latestSequence) {
-          _towardsOlder = false;
-          _tryScheduleReturnToLatest(extentAfter: extentAfter);
-          return;
-        }
+          _scroll.position.hasContentDimensions &&
+          _tryScheduleReturnToLatest(
+            extentAfter: _scroll.position.extentAfter,
+            dragEnded: true,
+          )) {
+        return;
       }
       _checkEdges();
     }
@@ -1103,10 +1087,6 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     if (!mounted || !_following) return;
     await _debug.preloadOldest();
   }
-
-  bool _coversHistory(({int first, int last}) range) =>
-      (_window.firstOrNull?.sequence ?? range.last) <= range.first &&
-      (_window.lastOrNull?.sequence ?? range.first) >= range.last;
 
   void _trackScrollbarPosition() {
     if (!_scroll.hasClients) return;
@@ -1118,7 +1098,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
 
   void _updateScrollbarDimensions(ScrollMetrics metrics) {
     final range = _historyRange;
-    final local = range != null && _coversHistory(range);
+    final local = range != null && _debug.coversHistory(range);
     // 全历史模式只关心可见记录和首尾边界，完整窗口才使用像素偏移。
     _scrollbarDimensions.value = (
       viewport: metrics.viewportDimension,
@@ -1162,7 +1142,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
           : 0.0;
       final total = range.last - range.first + 1;
       final local =
-          position?.hasContentDimensions == true && _coversHistory(range);
+          position?.hasContentDimensions == true && _debug.coversHistory(range);
       final extent = local
           ? position!.maxScrollExtent - position.minScrollExtent
           : 0.0;
@@ -1197,7 +1177,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
         final currentPosition = _scroll.hasClients ? _scroll.position : null;
         if (currentPosition != null &&
             currentPosition.hasContentDimensions &&
-            _coversHistory(current)) {
+            _debug.coversHistory(current)) {
           _wheelRemainder = 0;
           final min = currentPosition.minScrollExtent;
           final extent = currentPosition.maxScrollExtent - min;
@@ -1365,10 +1345,9 @@ class _DataViewState extends State<CommunicationSessionDataView> {
             _debug.containsSequence(capturedAnchor.sequence)) {
           _recenter(capturedAnchor);
         } else {
-          final wasTail = _tailLayout;
           _tailLayout = false;
           _center = null;
-          if (wasTail) _scroll.nextLayoutOffset = 0;
+          _scroll.nextLayoutOffset = 0;
         }
       }
       advanced = outcome.advanced;
@@ -1481,31 +1460,32 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     }
   }
 
-  /// 不换行模式下行内横向滚动视图若收到带微小横向分量的垂直滚轮事件，
-  /// 默认会抢先消费整个事件导致外层垂直滚动失效；此处仅放行 Shift+滚轮或横向为主的滑动，
-  /// 其余垂直为主的滚轮事件直接转发给外层纵向滚动控制器。
-  void _handleHorizontalRowPointerSignal(PointerSignalEvent event) {
+  void _forwardVerticalWheel(double dy) {
+    if (!mounted ||
+        !_scroll.hasClients ||
+        !_scroll.position.hasContentDimensions) {
+      return;
+    }
+    (_scroll.position as _HistoryScrollPosition).pointerScroll(dy);
+  }
+
+  void _handleScrollbarPointerSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent) return;
-    if (HardwareKeyboard.instance.isControlPressed) {
+    final mods = HardwareKeyboard.instance;
+    final dy = event.scrollDelta.dy;
+    if (dy == 0) return;
+    if (mods.isControlPressed) {
       GestureBinding.instance.pointerSignalResolver.register(
         event,
-        (_) => _zoom(event.scrollDelta.dy > 0 ? -1 : 1),
+        (_) => _zoom(dy > 0 ? -1 : 1),
       );
       return;
     }
-    if (HardwareKeyboard.instance.isShiftPressed) return;
-    final dy = event.scrollDelta.dy;
-    final dx = event.scrollDelta.dx;
-    if (dy != 0 && dy.abs() >= dx.abs()) {
-      GestureBinding.instance.pointerSignalResolver.register(event, (_) {
-        if (!mounted ||
-            !_scroll.hasClients ||
-            !_scroll.position.hasContentDimensions) {
-          return;
-        }
-        (_scroll.position as _HistoryScrollPosition).pointerScroll(dy);
-      });
-    }
+    if (mods.isShiftPressed) return;
+    GestureBinding.instance.pointerSignalResolver.register(
+      event,
+      (_) => _forwardVerticalWheel(dy),
+    );
   }
 
   Future<void> _clear() async {
@@ -1537,21 +1517,17 @@ class _DataViewState extends State<CommunicationSessionDataView> {
     widget.saveDisplay();
   }
 
-  void _openContextMenu(PointerDownEvent event) {
-    if ((event.buttons & kSecondaryMouseButton) == 0) {
-      _contextMenu.close();
-      return;
+  void _handleViewportPointerDown(PointerDownEvent event) {
+    if ((event.buttons & kSecondaryMouseButton) != 0) {
+      // 菜单取得焦点或 SelectableRegion 响应右键前，先快照当前选区文本。
+      _selection.captureMenuText();
     }
-    final position = event.localPosition;
-    // 菜单取得焦点后，数据区原有的选区可能被框架清除。
-    _selection.captureMenuText();
-    _contextMenu.close();
-    setState(() {
-      _menuPosition = position;
-    });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _contextMenu.open();
-    });
+    menuPointerDown(event);
+  }
+
+  void _finishViewportPointer(PointerEvent event) {
+    // Windows 上需要在菜单获得焦点前清除系统选区工具栏。
+    finishMenuPointer(event, beforeOpen: ContextMenuController.removeAny);
   }
 
   void _applyTimeoutFraming(int gapMs) {
@@ -1787,18 +1763,22 @@ class _DataViewState extends State<CommunicationSessionDataView> {
           focusNode: _hexSelectionFocus,
           onKeyEvent: (node, event) {
             if (event is KeyDownEvent &&
-                HardwareKeyboard.instance.isControlPressed &&
-                event.logicalKey == LogicalKeyboardKey.keyC &&
                 display.hexAscii &&
                 _selection.hex.value != null) {
-              unawaited(_copyHexByteSelection());
-              return KeyEventResult.handled;
+              if (event.logicalKey == LogicalKeyboardKey.escape) {
+                _selection.hex.value = null;
+                return KeyEventResult.handled;
+              }
+              if (HardwareKeyboard.instance.isControlPressed &&
+                  event.logicalKey == LogicalKeyboardKey.keyC) {
+                unawaited(_copyHexByteSelection());
+                return KeyEventResult.handled;
+              }
             }
             return KeyEventResult.ignored;
           },
           child: Listener(
             behavior: HitTestBehavior.opaque,
-            onPointerDown: _openContextMenu,
             onPointerSignal: _scrollAtEdge,
             child: Stack(
               fit: StackFit.expand,
@@ -1814,18 +1794,24 @@ class _DataViewState extends State<CommunicationSessionDataView> {
                 ),
                 Positioned.fill(
                   right: _scrollbarWidth,
-                  child: RepaintBoundary(
-                    child: ListenableBuilder(
-                      listenable: _viewportChanges,
-                      builder: (context, _) => _dataViewport(
-                        context,
-                        colors,
-                        scheme,
-                        gutter,
-                        constraints.maxWidth -
-                            _scrollbarWidth -
-                            gutter -
-                            2 * _lineHorizontalPadding,
+                  child: Listener(
+                    behavior: HitTestBehavior.opaque,
+                    onPointerDown: _handleViewportPointerDown,
+                    onPointerUp: _finishViewportPointer,
+                    onPointerCancel: _finishViewportPointer,
+                    child: RepaintBoundary(
+                      child: ListenableBuilder(
+                        listenable: _viewportChanges,
+                        builder: (context, _) => _dataViewport(
+                          context,
+                          colors,
+                          scheme,
+                          gutter,
+                          constraints.maxWidth -
+                              _scrollbarWidth -
+                              gutter -
+                              2 * _lineHorizontalPadding,
+                        ),
                       ),
                     ),
                   ),
@@ -1835,8 +1821,12 @@ class _DataViewState extends State<CommunicationSessionDataView> {
                   bottom: 0,
                   right: 0,
                   width: _scrollbarWidth,
-                  child: RepaintBoundary(
-                    child: _historyScrollbar(colors, scheme),
+                  child: Listener(
+                    behavior: HitTestBehavior.opaque,
+                    onPointerSignal: _handleScrollbarPointerSignal,
+                    child: RepaintBoundary(
+                      child: _historyScrollbar(colors, scheme),
+                    ),
                   ),
                 ),
                 if (_debug.searchVisible)
@@ -1853,18 +1843,7 @@ class _DataViewState extends State<CommunicationSessionDataView> {
                     builder: (_, _) => _floatingFollowCapsule(colors, scheme),
                   ),
                 ),
-                Positioned(
-                  left: _menuPosition.dx,
-                  top: _menuPosition.dy,
-                  width: 1,
-                  height: 1,
-                  child: MenuAnchor(
-                    controller: _contextMenu,
-                    style: const MenuStyle(alignment: Alignment.topLeft),
-                    menuChildren: _dataActions(),
-                    child: const SizedBox.expand(),
-                  ),
-                ),
+                sessionMenuAnchor(_dataActions),
               ],
             ),
           ),
@@ -1963,6 +1942,10 @@ class _DataViewState extends State<CommunicationSessionDataView> {
               !MediaQuery.boldTextOf(context) &&
               MediaQuery.maybeLetterSpacingOverrideOf(context) == null &&
               MediaQuery.maybeWordSpacingOverrideOf(context) == null
+          ? contentWidth
+          : null,
+      horizontalMinWidth:
+          !display.wrap && contentWidth.isFinite && contentWidth > 0
           ? contentWidth
           : null,
       fontSize: display.fontSize,

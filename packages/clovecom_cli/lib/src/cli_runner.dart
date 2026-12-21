@@ -110,7 +110,12 @@ class ClovecomCommandRunner extends CommandRunner<int> {
     _context = context;
 
     try {
-      return await super.runCommand(topLevelResults);
+      final result = await super.runCommand(topLevelResults);
+      return signals.isCancelled ? CliExitCodes.sigint : result;
+    } catch (_) {
+      // 中断关闭 RPC 流时，底层请求可能以异常结束。
+      if (signals.isCancelled) return CliExitCodes.sigint;
+      rethrow;
     } finally {
       await context.dispose();
       await signals.dispose();

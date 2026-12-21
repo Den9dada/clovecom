@@ -14,11 +14,11 @@ class SignalGuard {
 
   void install() {
     _sigintSub ??= ProcessSignal.sigint.watch().listen((_) {
-      unawaited(_trigger());
+      unawaited(cancel());
     });
     if (!Platform.isWindows) {
       _sigtermSub ??= ProcessSignal.sigterm.watch().listen((_) {
-        unawaited(_trigger());
+        unawaited(cancel());
       });
     }
   }
@@ -27,11 +27,12 @@ class SignalGuard {
     _cleanups.add(cleanup);
   }
 
-  Future<void> _trigger() async {
+  Future<void> cancel() async {
     if (_triggered) return;
     _triggered = true;
     if (!_cancelled.isCompleted) _cancelled.complete();
-    for (final cleanup in _cleanups.reversed) {
+    // dispose 可能与中断清理并行，遍历快照避免漏掉后续回调。
+    for (final cleanup in _cleanups.reversed.toList()) {
       try {
         await cleanup();
       } catch (_) {

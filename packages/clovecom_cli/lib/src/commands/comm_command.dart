@@ -129,11 +129,51 @@ class _CommConnectCommand extends Command<int> {
 
     final runtime = await ctx.loadCommunicationRuntime();
     final daemon = await ctx.connectOrStartCommHost();
-    try {
-      // 单目标保持原有返回结构，完全向后兼容。
-      if (rest.length == 1) {
+    // 单目标保持原有返回结构，完全向后兼容。
+    if (rest.length == 1) {
+      final resolved = resolveCommunicationTarget(
+        rest.first,
+        runtime: runtime,
+        baudRate: baud,
+        dataBits: dataBits,
+        stopBits: stopBits,
+        parity: parity,
+        flowControl: flowControl,
+        localIp: localIp,
+        localPort: localPort,
+        autoReconnect: autoReconnect,
+        udpMode: udpMode,
+      );
+      final result = await daemon.connect(
+        session: ctx.sessionId,
+        target: resolved.label,
+        definition: resolved.definition,
+        alias: aliases.isEmpty ? null : aliases.first,
+      );
+      final conn = DaemonConnectionSummary.fromJson(
+        Map<String, dynamic>.from(result['connection'] as Map),
+      );
+      if (ctx.output.jsonMode) {
+        ctx.output.writeJson(result);
+      } else {
+        final prefix = ctx.attachGui ? '[GUI] ' : '';
+        ctx.output.writeln(
+          '$prefix已连接 [${conn.alias}] ${conn.target}（${conn.paramsSummary}）并设为当前活动连接 (*)',
+        );
+      }
+      return CliExitCodes.success;
+    }
+
+    // 多目标批量连接：逐条执行并汇总成功/失败明细。
+    final results = <Map<String, Object?>>[];
+    var hasError = false;
+    String? lastActiveAlias;
+    for (var i = 0; i < rest.length; i++) {
+      final rawTarget = rest[i];
+      final alias = aliases.isEmpty ? null : aliases[i];
+      try {
         final resolved = resolveCommunicationTarget(
-          rest.first,
+          rawTarget,
           runtime: runtime,
           baudRate: baud,
           dataBits: dataBits,
@@ -142,88 +182,44 @@ class _CommConnectCommand extends Command<int> {
           flowControl: flowControl,
           localIp: localIp,
           localPort: localPort,
-          autoReconnect: autoReconnect,
-          udpMode: udpMode,
         );
-        final result = await daemon.connect(
+        final res = await daemon.connect(
           session: ctx.sessionId,
           target: resolved.label,
           definition: resolved.definition,
-          alias: aliases.isEmpty ? null : aliases.first,
+          alias: alias,
         );
         final conn = DaemonConnectionSummary.fromJson(
-          Map<String, dynamic>.from(result['connection'] as Map),
+          Map<String, dynamic>.from(res['connection'] as Map),
         );
-        if (ctx.output.jsonMode) {
-          ctx.output.writeJson(result);
-        } else {
+        lastActiveAlias = conn.alias;
+        results.add({'ok': true, 'target': rawTarget, 'connection': conn.toJson()});
+        if (!ctx.output.jsonMode) {
           final prefix = ctx.attachGui ? '[GUI] ' : '';
           ctx.output.writeln(
-            '$prefix已连接 [${conn.alias}] ${conn.target}（${conn.paramsSummary}）并设为当前活动连接 (*)',
+            '$prefix已连接 [${conn.alias}] ${conn.target}（${conn.paramsSummary}）',
           );
         }
-        return CliExitCodes.success;
-      }
-
-      // 多目标批量连接：逐条执行并汇总成功/失败明细。
-      final results = <Map<String, Object?>>[];
-      var hasError = false;
-      String? lastActiveAlias;
-      for (var i = 0; i < rest.length; i++) {
-        final rawTarget = rest[i];
-        final alias = aliases.isEmpty ? null : aliases[i];
-        try {
-          final resolved = resolveCommunicationTarget(
-            rawTarget,
-            runtime: runtime,
-            baudRate: baud,
-            dataBits: dataBits,
-            stopBits: stopBits,
-            parity: parity,
-            flowControl: flowControl,
-            localIp: localIp,
-            localPort: localPort,
-          );
-          final res = await daemon.connect(
-            session: ctx.sessionId,
-            target: resolved.label,
-            definition: resolved.definition,
-            alias: alias,
-          );
-          final conn = DaemonConnectionSummary.fromJson(
-            Map<String, dynamic>.from(res['connection'] as Map),
-          );
-          lastActiveAlias = conn.alias;
-          results.add({'ok': true, 'target': rawTarget, 'connection': conn.toJson()});
-          if (!ctx.output.jsonMode) {
-            final prefix = ctx.attachGui ? '[GUI] ' : '';
-            ctx.output.writeln(
-              '$prefix已连接 [${conn.alias}] ${conn.target}（${conn.paramsSummary}）',
-            );
-          }
-        } catch (error) {
-          hasError = true;
-          results.add({'ok': false, 'target': rawTarget, 'error': '$error'});
-          if (!ctx.output.jsonMode) {
-            ctx.output.err.writeln('连接失败 [$rawTarget]：$error');
-          }
+      } catch (error) {
+        hasError = true;
+        results.add({'ok': false, 'target': rawTarget, 'error': '$error'});
+        if (!ctx.output.jsonMode) {
+          ctx.output.err.writeln('连接失败 [$rawTarget]：$error');
         }
       }
-
-      if (ctx.output.jsonMode) {
-        ctx.output.writeJson({
-          'ok': !hasError,
-          'session': ctx.sessionId,
-          'activeAlias': lastActiveAlias,
-          'results': results,
-        });
-      } else if (lastActiveAlias != null) {
-        ctx.output.writeln('当前活动连接 (*)：$lastActiveAlias');
-      }
-      return hasError ? CliExitCodes.ioErr : CliExitCodes.success;
-    } finally {
-      daemon.close();
     }
+
+    if (ctx.output.jsonMode) {
+      ctx.output.writeJson({
+        'ok': !hasError,
+        'session': ctx.sessionId,
+        'activeAlias': lastActiveAlias,
+        'results': results,
+      });
+    } else if (lastActiveAlias != null) {
+      ctx.output.writeln('当前活动连接 (*)：$lastActiveAlias');
+    }
+    return hasError ? CliExitCodes.ioErr : CliExitCodes.success;
   }
 }
 
@@ -270,32 +266,28 @@ class _CommDisconnectCommand extends Command<int> {
       }
       return CliExitCodes.success;
     }
-    try {
-      final result = await daemon.disconnect(
-        session: ctx.sessionId,
-        targets: rest.isEmpty ? null : rest,
-        all: all,
-      );
-      final notFound = (result['notFound'] as List?)?.cast<String>() ?? const <String>[];
-      if (ctx.output.jsonMode) {
-        ctx.output.writeJson(result);
-      } else {
-        final closed = (result['disconnected'] as List).cast<String>();
-        final next = result['activeAlias'] as String?;
-        if (closed.isNotEmpty) {
-          ctx.output.writeln('已断开连接：${closed.join(', ')}');
-        }
-        if (notFound.isNotEmpty) {
-          ctx.output.err.writeln('未找到活跃连接：${notFound.join(', ')}');
-        }
-        if (next != null) {
-          ctx.output.writeln('当前活动连接已自动切换为：* $next');
-        }
+    final result = await daemon.disconnect(
+      session: ctx.sessionId,
+      targets: rest.isEmpty ? null : rest,
+      all: all,
+    );
+    final notFound = (result['notFound'] as List?)?.cast<String>() ?? const <String>[];
+    if (ctx.output.jsonMode) {
+      ctx.output.writeJson(result);
+    } else {
+      final closed = (result['disconnected'] as List).cast<String>();
+      final next = result['activeAlias'] as String?;
+      if (closed.isNotEmpty) {
+        ctx.output.writeln('已断开连接：${closed.join(', ')}');
       }
-      return notFound.isEmpty ? CliExitCodes.success : CliExitCodes.usage;
-    } finally {
-      daemon.close();
+      if (notFound.isNotEmpty) {
+        ctx.output.err.writeln('未找到活跃连接：${notFound.join(', ')}');
+      }
+      if (next != null) {
+        ctx.output.writeln('当前活动连接已自动切换为：* $next');
+      }
     }
+    return notFound.isEmpty ? CliExitCodes.success : CliExitCodes.usage;
   }
 }
 
@@ -320,14 +312,7 @@ class _CommStatusCommand extends Command<int> {
     final ctx = _contextProvider();
     final includeSaved = argResults!.flag('saved');
     final daemon = await ctx.tryConnectCommHost();
-    DaemonStatusResponse? status;
-    if (daemon != null) {
-      try {
-        status = await daemon.status(ctx.sessionId);
-      } finally {
-        daemon.close();
-      }
-    }
+    final status = await daemon?.status(ctx.sessionId);
 
     final runtime = await ctx.loadCommunicationRuntime();
     final savedConnections = runtime.snapshot.connections;
@@ -418,25 +403,21 @@ class _CommUseCommand extends Command<int> {
         code: 'no_active_connection',
       );
     }
-    try {
-      final result = await daemon.use(
-        session: ctx.sessionId,
-        target: rest.first,
+    final result = await daemon.use(
+      session: ctx.sessionId,
+      target: rest.first,
+    );
+    final conn = DaemonConnectionSummary.fromJson(
+      Map<String, dynamic>.from(result['connection'] as Map),
+    );
+    if (ctx.output.jsonMode) {
+      ctx.output.writeJson(result);
+    } else {
+      ctx.output.writeln(
+        '当前终端活动连接已切换为：* [${conn.alias}] ${conn.target}（${conn.paramsSummary}）',
       );
-      final conn = DaemonConnectionSummary.fromJson(
-        Map<String, dynamic>.from(result['connection'] as Map),
-      );
-      if (ctx.output.jsonMode) {
-        ctx.output.writeJson(result);
-      } else {
-        ctx.output.writeln(
-          '当前终端活动连接已切换为：* [${conn.alias}] ${conn.target}（${conn.paramsSummary}）',
-        );
-      }
-      return CliExitCodes.success;
-    } finally {
-      daemon.close();
     }
+    return CliExitCodes.success;
   }
 }
 
@@ -583,43 +564,39 @@ class _CommSendCommand extends Command<int> {
     }
 
     final targetArg = targets.isEmpty ? null : targets.first;
-    try {
-      final res = await daemon.send(
-        session: ctx.sessionId,
-        target: targetArg,
-        bytes: payload,
-        periodMs: periodMs,
-        count: targetCount,
-        durationMs: durationMs,
-        waitMs: waitMs,
-        expectBytes: expectBytes,
+    final res = await daemon.send(
+      session: ctx.sessionId,
+      target: targetArg,
+      bytes: payload,
+      periodMs: periodMs,
+      count: targetCount,
+      durationMs: durationMs,
+      waitMs: waitMs,
+      expectBytes: expectBytes,
+    );
+    if (ctx.output.jsonMode) {
+      ctx.output.writeJson(res);
+    } else if (periodMs != null) {
+      final accel = res['nativeSerialLoop'] == true;
+      ctx.output.writeln(
+        '周期发送完成：[${res['alias']}] ${res['target']}（间隔 ${periodMs}ms，发送 ${res['sentRounds']} 轮'
+        '${accel ? '，已启用共享原生高频发送循环' : ''}）',
       );
-      if (ctx.output.jsonMode) {
-        ctx.output.writeJson(res);
-      } else if (periodMs != null) {
-        final accel = res['nativeSerialLoop'] == true;
-        ctx.output.writeln(
-          '周期发送完成：[${res['alias']}] ${res['target']}（间隔 ${periodMs}ms，发送 ${res['sentRounds']} 轮'
-          '${accel ? '，已启用共享原生高频发送循环' : ''}）',
-        );
-      } else {
-        ctx.output.writeln(
-          '已发送 ${res['sentBytes']} B 到 [${res['alias']}] ${res['target']}',
-        );
-        final rxHex = res['receivedHex'] as String?;
-        if (rxHex != null && rxHex.isNotEmpty) {
-          ctx.output.writeln('收到 ${res['receivedBytes']} B：$rxHex');
-        }
-        if (res['expectMatched'] == false) {
-          ctx.output.err.writeln(
-            '未匹配期望应答：${formatHexBytes(expectBytes!)}',
-          );
-        }
+    } else {
+      ctx.output.writeln(
+        '已发送 ${res['sentBytes']} B 到 [${res['alias']}] ${res['target']}',
+      );
+      final rxHex = res['receivedHex'] as String?;
+      if (rxHex != null && rxHex.isNotEmpty) {
+        ctx.output.writeln('收到 ${res['receivedBytes']} B：$rxHex');
       }
-      return res['ok'] == true ? CliExitCodes.success : CliExitCodes.dataErr;
-    } finally {
-      daemon.close();
+      if (res['expectMatched'] == false) {
+        ctx.output.err.writeln(
+          '未匹配期望应答：${formatHexBytes(expectBytes!)}',
+        );
+      }
     }
+    return res['ok'] == true ? CliExitCodes.success : CliExitCodes.dataErr;
   }
 
   Future<int> _runMultiSend(
@@ -635,65 +612,61 @@ class _CommSendCommand extends Command<int> {
   }) async {
     final results = <Map<String, Object?>>[];
     var exitStatus = CliExitCodes.success;
-    try {
-      final futures = targets.map((rawTarget) async {
-        try {
-          final res = await daemon.send(
-            session: ctx.sessionId,
-            target: rawTarget,
-            bytes: payload,
-            periodMs: periodMs,
-            count: targetCount,
-            durationMs: durationMs,
-            waitMs: waitMs,
-            expectBytes: expectBytes,
-          );
-          return (
-            code: res['ok'] == true ? 0 : CliExitCodes.dataErr,
-            data: res,
-          );
-        } catch (error) {
-          return (
-            code: error is CliException ? error.exitCode : CliExitCodes.ioErr,
-            data: <String, dynamic>{
-              'ok': false,
-              'target': rawTarget,
-              'error': '$error',
-            },
-          );
-        }
-      });
+    final futures = targets.map((rawTarget) async {
+      try {
+        final res = await daemon.send(
+          session: ctx.sessionId,
+          target: rawTarget,
+          bytes: payload,
+          periodMs: periodMs,
+          count: targetCount,
+          durationMs: durationMs,
+          waitMs: waitMs,
+          expectBytes: expectBytes,
+        );
+        return (
+          code: res['ok'] == true ? 0 : CliExitCodes.dataErr,
+          data: res,
+        );
+      } catch (error) {
+        return (
+          code: error is CliException ? error.exitCode : CliExitCodes.ioErr,
+          data: <String, dynamic>{
+            'ok': false,
+            'target': rawTarget,
+            'error': '$error',
+          },
+        );
+      }
+    });
 
-      final settled = await Future.wait(futures);
-      for (final item in settled) {
-        results.add(item.data);
-        if (item.code != CliExitCodes.success &&
-            exitStatus == CliExitCodes.success) {
-          exitStatus = item.code;
-        }
-        if (!ctx.output.jsonMode) {
-          final label = item.data['alias'] ?? item.data['target'];
-          if (item.data['ok'] == true) {
-            if (periodMs != null) {
-              ctx.output.writeln(
-                '[$label] 周期发送完成（${item.data['sentRounds']} 轮）',
-              );
-            } else {
-              final rxHex = item.data['receivedHex'] as String?;
-              ctx.output.writeln(
-                '[$label] 已发送 ${item.data['sentBytes']} B'
-                '${rxHex != null && rxHex.isNotEmpty ? ' | 收到 ${item.data['receivedBytes']} B：$rxHex' : ''}',
-              );
-            }
+    final settled = await Future.wait(futures);
+    for (final item in settled) {
+      results.add(item.data);
+      if (item.code != CliExitCodes.success &&
+          exitStatus == CliExitCodes.success) {
+        exitStatus = item.code;
+      }
+      if (!ctx.output.jsonMode) {
+        final label = item.data['alias'] ?? item.data['target'];
+        if (item.data['ok'] == true) {
+          if (periodMs != null) {
+            ctx.output.writeln(
+              '[$label] 周期发送完成（${item.data['sentRounds']} 轮）',
+            );
           } else {
-            ctx.output.err.writeln(
-              '[$label] 失败：${item.data['error'] ?? '未匹配期望应答'}',
+            final rxHex = item.data['receivedHex'] as String?;
+            ctx.output.writeln(
+              '[$label] 已发送 ${item.data['sentBytes']} B'
+              '${rxHex != null && rxHex.isNotEmpty ? ' | 收到 ${item.data['receivedBytes']} B：$rxHex' : ''}',
             );
           }
+        } else {
+          ctx.output.err.writeln(
+            '[$label] 失败：${item.data['error'] ?? '未匹配期望应答'}',
+          );
         }
       }
-    } finally {
-      daemon.close();
     }
 
     if (ctx.output.jsonMode) {
@@ -802,19 +775,15 @@ class _CommWatchCommand extends Command<int> {
       );
     }
 
-    try {
-      return await _watchViaDaemon(
-        ctx,
-        daemon,
-        targets: targets,
-        watchAll: watchAll,
-        format: format,
-        protocolDef: protocolDef,
-        durationMs: durationMs,
-      );
-    } finally {
-      daemon.close();
-    }
+    return await _watchViaDaemon(
+      ctx,
+      daemon,
+      targets: targets,
+      watchAll: watchAll,
+      format: format,
+      protocolDef: protocolDef,
+      durationMs: durationMs,
+    );
   }
 
   Future<int> _watchViaDaemon(
@@ -840,10 +809,6 @@ class _CommWatchCommand extends Command<int> {
         if (!stop.isCompleted) stop.complete();
       });
     }
-    ctx.signals.registerCleanup(() async {
-      daemon.close();
-      if (!stop.isCompleted) stop.complete();
-    });
 
     final sub = stream.listen(
       (event) {
@@ -1087,53 +1052,48 @@ Future<int> _runDaemonTransfer(
     );
   }
 
-  ctx.signals.registerCleanup(() async => daemon.close());
   Map<String, dynamic>? finalResult;
-  try {
-    final stream = await daemon.transfer(
-      session: ctx.sessionId,
-      target: target,
-      direction: direction,
-      protocol: protocol,
-      inputFile: inputFile,
-      outputDir: outputDir,
-      timeoutMs: timeoutMs,
-    );
+  final stream = await daemon.transfer(
+    session: ctx.sessionId,
+    target: target,
+    direction: direction,
+    protocol: protocol,
+    inputFile: inputFile,
+    outputDir: outputDir,
+    timeoutMs: timeoutMs,
+  );
 
-    await for (final event in stream) {
-      final type = event['event'] as String? ?? '';
-      if (type == 'log') {
-        final msg = event['message'] as String? ?? '';
-        if (ctx.output.jsonMode) {
-          ctx.output.writeNdjson('log', {'message': msg});
-        } else {
-          ctx.output.log(msg);
-        }
-      } else if (type == 'progress') {
-        final progress = event['progress'];
-        final transferred = event['transferredBytes'];
-        if (ctx.output.jsonMode) {
-          ctx.output.writeNdjson('progress', {
-            'progress': ?progress,
-            'transferredBytes': ?transferred,
-          });
-        } else {
-          final pct = progress != null ? '$progress%' : '--%';
-          final bytesStr = transferred is num ? '（${_formatBytes(transferred.toInt())}）' : '';
-          ctx.output.log('传输进度：$pct$bytesStr');
-        }
-      } else if (type == 'result') {
-        finalResult = event;
-        if (ctx.output.jsonMode) {
-          ctx.output.writeNdjson('result', {
-            for (final e in event.entries)
-              if (e.key != 'event') e.key: e.value,
-          });
-        }
+  await for (final event in stream) {
+    final type = event['event'] as String? ?? '';
+    if (type == 'log') {
+      final msg = event['message'] as String? ?? '';
+      if (ctx.output.jsonMode) {
+        ctx.output.writeNdjson('log', {'message': msg});
+      } else {
+        ctx.output.log(msg);
+      }
+    } else if (type == 'progress') {
+      final progress = event['progress'];
+      final transferred = event['transferredBytes'];
+      if (ctx.output.jsonMode) {
+        ctx.output.writeNdjson('progress', {
+          'progress': ?progress,
+          'transferredBytes': ?transferred,
+        });
+      } else {
+        final pct = progress != null ? '$progress%' : '--%';
+        final bytesStr = transferred is num ? '（${_formatBytes(transferred.toInt())}）' : '';
+        ctx.output.log('传输进度：$pct$bytesStr');
+      }
+    } else if (type == 'result') {
+      finalResult = event;
+      if (ctx.output.jsonMode) {
+        ctx.output.writeNdjson('result', {
+          for (final e in event.entries)
+            if (e.key != 'event') e.key: e.value,
+        });
       }
     }
-  } finally {
-    daemon.close();
   }
 
   if (ctx.signals.isCancelled) return CliExitCodes.sigint;

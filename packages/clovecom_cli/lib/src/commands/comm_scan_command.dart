@@ -4,8 +4,6 @@ import 'package:args/command_runner.dart';
 import 'package:clovecom_core/clovecom_core.dart';
 
 import '../cli_context.dart';
-import '../daemon/daemon_client.dart';
-import '../daemon/daemon_protocol.dart';
 import '../exit_codes.dart';
 
 /// `clovecom comm scan`：执行接口扫描，列出本地可用串口与网卡（本地IP）及占用状态。
@@ -49,8 +47,7 @@ class CommScanCommand extends Command<int> {
     // 无侵入查询当前已运行的无头守护进程，获取 CLI 自身占用的串口与网卡连接。
     final cliSerialOwners = <String, String>{};
     final cliNicCounts = <String, int>{};
-    final dataDir = await ctx.resolveDataDir();
-    final daemon = await DaemonClient.tryConnectExisting(dataDir);
+    final daemon = await ctx.tryConnectExistingDaemon();
     if (daemon != null) {
       try {
         final st = await daemon.status(ctx.sessionId);
@@ -65,8 +62,6 @@ class CommScanCommand extends Command<int> {
         }
       } catch (_) {
         // 守护进程查询失败不影响扫描
-      } finally {
-        daemon.close();
       }
     }
 

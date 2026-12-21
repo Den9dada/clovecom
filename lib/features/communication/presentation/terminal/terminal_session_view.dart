@@ -16,6 +16,7 @@ import '../../../../shared/design_system/theme/terminal_color_schemes.dart';
 import '../../../../shared/design_system/widgets/ds_toast.dart';
 import '../../../../shared/platform/file_dialogs.dart';
 import '../session/session_context_menu.dart';
+import '../session/session_menu_anchor.dart';
 import '../session/session_pane_shell.dart';
 import '../session/session_search_bar.dart';
 import '../session/session_shortcuts.dart';
@@ -55,7 +56,8 @@ class TerminalSessionView extends StatefulWidget {
   State<TerminalSessionView> createState() => _TerminalSessionViewState();
 }
 
-class _TerminalSessionViewState extends State<TerminalSessionView> {
+class _TerminalSessionViewState extends State<TerminalSessionView>
+    with SessionMenuAnchor<TerminalSessionView> {
   TerminalSessionController? _controllerOrNull;
   TerminalSessionController get _controller => _controllerOrNull!;
   Object? _initError;
@@ -86,12 +88,9 @@ class _TerminalSessionViewState extends State<TerminalSessionView> {
   final FocusNode _searchFocus = FocusNode(debugLabel: 'TerminalSearchFocus');
 
   // 右键菜单
-  final MenuController _contextMenu = MenuController();
-  bool _contextMenuOpen = false;
   TerminalScrollbarSnapshot? _lastScrollbar;
   TerminalSearchSnapshot? _lastSearchSnap;
   bool _lastMouseTracking = false;
-  Offset _menuPosition = Offset.zero;
   int _lastSearchTrigger = 0;
   int _lastFontSizeTrigger = 0;
   int _lastClearTrigger = 0;
@@ -482,6 +481,49 @@ class _TerminalSessionViewState extends State<TerminalSessionView> {
 
   double _wheelRemainder = 0;
 
+  void _applyVerticalScrollDelta(
+    double dy, {
+    required Offset localPosition,
+    required int buttons,
+    required bool discreteNotch,
+  }) {
+    if (dy == 0) return;
+    if (_isMouseReportingActive) {
+      final btn = GhosttyMouseMapper.wheelButton(dy);
+      if (btn != null) {
+        _sendMouseEncoded(
+          action: TerminalMouseAction.press,
+          button: btn,
+          localPosition: localPosition,
+          anyButtonPressed: buttons != 0,
+        );
+      }
+      return;
+    }
+    const pixelsPerLine = 32.0;
+    const discreteNotchMinPx = 18.0;
+    if (_wheelRemainder != 0 && _wheelRemainder.sign != dy.sign) {
+      _wheelRemainder = 0;
+    }
+    final wasEmpty = _wheelRemainder == 0;
+    _wheelRemainder += dy;
+    var lines = _wheelRemainder ~/ pixelsPerLine;
+    if (discreteNotch &&
+        lines == 0 &&
+        wasEmpty &&
+        dy.abs() >= discreteNotchMinPx) {
+      // 兼容 Win10 1行/格滚轮或远程桌面小步长（~20px）：单格物理滚轮立即响应 1 行，
+      // 同时保留高精度触控板小幅滑动（<18px）的小数累加平滑度。
+      lines = dy.sign.toInt();
+      _wheelRemainder = 0;
+    } else if (lines != 0) {
+      _wheelRemainder -= lines * pixelsPerLine;
+    }
+    if (lines != 0) {
+      _controller.scrollDelta(lines);
+    }
+  }
+
   void _handlePointerSignal(PointerSignalEvent signal) {
     if (signal is! PointerScrollEvent) return;
     if (HardwareKeyboard.instance.isControlPressed) {
@@ -491,48 +533,35 @@ class _TerminalSessionViewState extends State<TerminalSessionView> {
     GestureBinding.instance.pointerSignalResolver.register(signal, (resolved) {
       if (!mounted) return;
       final scroll = resolved as PointerScrollEvent;
-      if (_isMouseReportingActive) {
-        final btn = GhosttyMouseMapper.wheelButton(scroll.scrollDelta.dy);
-        if (btn != null) {
-          _sendMouseEncoded(
-            action: TerminalMouseAction.press,
-            button: btn,
-            localPosition: scroll.localPosition,
-            anyButtonPressed: scroll.buttons != 0,
-          );
-        }
-        return;
-      }
-      const pixelsPerLine = 32.0;
-      const discreteNotchMinPx = 18.0;
-      final dy = scroll.scrollDelta.dy;
-      if (dy == 0) return;
-      if (_wheelRemainder != 0 && _wheelRemainder.sign != dy.sign) {
-        _wheelRemainder = 0;
-      }
-      final wasEmpty = _wheelRemainder == 0;
-      _wheelRemainder += dy;
-      var lines = _wheelRemainder ~/ pixelsPerLine;
-      if (lines == 0 && wasEmpty && dy.abs() >= discreteNotchMinPx) {
-        // 兼容 Win10 1行/格滚轮或远程桌面小步长（~20px）：单格物理滚轮立即响应 1 行，
-        // 同时保留高精度触控板小幅滑动（<18px）的小数累加平滑度。
-        lines = dy.sign.toInt();
-        _wheelRemainder = 0;
-      } else if (lines != 0) {
-        _wheelRemainder -= lines * pixelsPerLine;
-      }
-      if (lines != 0) {
-        _controller.scrollDelta(lines);
-      }
+      _applyVerticalScrollDelta(
+        scroll.scrollDelta.dy,
+        localPosition: scroll.localPosition,
+        buttons: scroll.buttons,
+        discreteNotch: true,
+      );
     });
   }
 
+  void _handlePointerPanZoomUpdate(PointerPanZoomUpdateEvent event) {
+    if (!mounted) return;
+    final dy = -event.panDelta.dy;
+    if (dy == 0) return;
+    _applyVerticalScrollDelta(
+      dy,
+      localPosition: event.localPosition,
+      buttons: event.buttons,
+      discreteNotch: false,
+    );
+  }
+
   void _handlePointerDown(PointerDownEvent event) {
-    if ((event.buttons & kSecondaryMouseButton) == 0) {
-      _contextMenu.close();
+    final isSecondary = (event.buttons & kSecondaryMouseButton) != 0;
+    if (!isSecondary) {
+      menuPointerDown(event);
+      _focusNode.requestFocus();
     }
-    _focusNode.requestFocus();
     if (_isMouseReportingActive) {
+      if (isSecondary) _focusNode.requestFocus();
       final btn = GhosttyMouseMapper.buttonFromMask(event.buttons);
       _activeMouseButton = btn;
       if (btn != null) {
@@ -546,15 +575,8 @@ class _TerminalSessionViewState extends State<TerminalSessionView> {
       return;
     }
 
-    if ((event.buttons & kSecondaryMouseButton) != 0) {
-      _contextMenu.close();
-      setState(() {
-        _menuPosition = event.localPosition;
-        _contextMenuOpen = true;
-      });
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _contextMenu.open();
-      });
+    if (isSecondary) {
+      menuPointerDown(event);
       return;
     }
 
@@ -615,6 +637,7 @@ class _TerminalSessionViewState extends State<TerminalSessionView> {
 
   void _handlePointerUp(PointerEvent event) {
     _stopAutoscroll();
+    if (finishMenuPointer(event)) return;
     if (_activeMouseButton != null) {
       if (_isMouseReportingActive) {
         _sendMouseEncoded(
@@ -857,6 +880,7 @@ class _TerminalSessionViewState extends State<TerminalSessionView> {
             onKeyEvent: _handleKeyEvent,
             child: Listener(
               onPointerSignal: _handlePointerSignal,
+              onPointerPanZoomUpdate: _handlePointerPanZoomUpdate,
               onPointerDown: _handlePointerDown,
               onPointerMove: _handlePointerMove,
               onPointerHover: _handlePointerHover,
@@ -946,22 +970,27 @@ class _TerminalSessionViewState extends State<TerminalSessionView> {
               ),
             ),
 
-          // 右侧原生回滚滚动条（支持拖拽滑块与点击轨道跳转）
+          // 右侧原生回滚滚动条（支持拖拽滑块、点击轨道跳转及悬停滚轮/触控板滚动）
           if (scrollbar.total > scrollbar.len)
             Positioned(
               top: 2,
               right: 2,
               bottom: 2,
               width: 10,
-              child: _TerminalScrollbar(
-                scrollbar: scrollbar,
-                trackColor:
-                    scheme.scrollbarTrack ??
-                    colors.onSurface.withValues(alpha: 0.06),
-                thumbColor:
-                    scheme.scrollbarThumb ??
-                    colors.onSurfaceVariant.withValues(alpha: 0.45),
-                onScrollToRow: _controller.scrollToRow,
+              child: Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerSignal: _handlePointerSignal,
+                onPointerPanZoomUpdate: _handlePointerPanZoomUpdate,
+                child: _TerminalScrollbar(
+                  scrollbar: scrollbar,
+                  trackColor:
+                      scheme.scrollbarTrack ??
+                      colors.onSurface.withValues(alpha: 0.06),
+                  thumbColor:
+                      scheme.scrollbarThumb ??
+                      colors.onSurfaceVariant.withValues(alpha: 0.45),
+                  onScrollToRow: _controller.scrollToRow,
+                ),
               ),
             ),
 
@@ -977,26 +1006,8 @@ class _TerminalSessionViewState extends State<TerminalSessionView> {
               ),
             ),
 
-          // 右键菜单锚点（使用 MenuAnchor 支持标准二级分类子菜单）
-          Positioned(
-            left: _menuPosition.dx,
-            top: _menuPosition.dy,
-            width: 1,
-            height: 1,
-            child: MenuAnchor(
-              controller: _contextMenu,
-              style: const MenuStyle(alignment: Alignment.topLeft),
-              onClose: () {
-                if (mounted && _contextMenuOpen) {
-                  setState(() => _contextMenuOpen = false);
-                }
-              },
-              menuChildren: _contextMenuOpen
-                  ? _contextMenuItems()
-                  : const <Widget>[],
-              child: const SizedBox.expand(),
-            ),
-          ),
+          // 右键菜单锚点（固定在左上角，通过 MenuController.open(position:) 精确定位）
+          sessionMenuAnchor(_contextMenuItems),
         ],
       ),
     );

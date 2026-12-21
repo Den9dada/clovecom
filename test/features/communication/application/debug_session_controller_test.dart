@@ -78,6 +78,30 @@ void main() {
     expect(ctrl.windowRecords.last.sequence, env.session.latestSequence);
   });
 
+  test('跟底需要无选区、向下滚动或全历史松手，并在帧后复核窗口版本', () async {
+    final env = await openSession();
+    final ctrl = env.controller;
+    env.transport.input.add(TransportInput(Uint8List.fromList([1])));
+    await eventually(() => env.session.latestSequence != null);
+    ctrl.enterLiveFollow();
+    ctrl.enterBrowseMode();
+    DebugTailAction action({bool drag = false, bool selected = false}) =>
+        ctrl.tailAction(
+          extentAfter: 0,
+          hasSelection: selected,
+          towardsLatest: false,
+          dragEnded: drag,
+        );
+    expect(action(), DebugTailAction.none);
+    expect(action(drag: true), DebugTailAction.follow);
+    expect(action(drag: true, selected: true), DebugTailAction.none);
+    final revision = ctrl.windowRevision;
+    expect(ctrl.canCommitFollow(revision, hasSelection: false), isTrue);
+    expect(ctrl.canCommitFollow(revision, hasSelection: true), isFalse);
+    ctrl.resetWindow(follow: false);
+    expect(ctrl.canCommitFollow(revision, hasSelection: false), isFalse);
+  });
+
   test('跨磁盘历史翻页、检索与代际重置守卫在控制器接口上工作正常', () async {
     final env = await openSession();
     final ctrl = env.controller;
@@ -93,6 +117,20 @@ void main() {
           env.session.latestSequence! >= 900 &&
           env.session.history.publishedSequence >= 900,
     );
+
+    ctrl.enterLiveFollow();
+    ctrl.enterBrowseMode();
+    for (final drag in [true, false]) {
+      expect(
+        ctrl.tailAction(
+          extentAfter: 0,
+          hasSelection: false,
+          towardsLatest: true,
+          dragEnded: drag,
+        ),
+        drag ? DebugTailAction.none : DebugTailAction.follow,
+      );
+    }
 
     // 通过磁盘检索定位到较早序号（超出内存最新缓冲，真实命中磁盘页）
     ctrl.requestSeek(400);

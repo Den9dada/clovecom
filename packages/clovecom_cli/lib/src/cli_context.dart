@@ -45,19 +45,43 @@ class CliContext {
   Future<ClovecomDataLayout> resolveDataLayout() async =>
       ClovecomDataLayout(await resolveDataDir());
 
-  /// 连接通信宿主：开启 `--attach` 时附着运行中 GUI（未运行则报错）；否则探测无头守护进程。
-  Future<DaemonClient?> tryConnectCommHost() async {
-    final dataDir = await resolveDataDir();
-    if (attachGui) {
-      return DaemonClient.connectAttachedGui(dataDir);
+  // 命令只借用客户端，正常返回、抛错和中断都由上下文释放。
+  // 关闭 RPC 客户端不影响宿主中的持久通信连接。
+  final _clients = <DaemonClient>{};
+
+  DaemonClient _own(DaemonClient client) {
+    if (signals.isCancelled) {
+      client.close();
+      throw StateError('命令已中断');
     }
-    return DaemonClient.tryConnectExisting(dataDir);
+    if (_clients.isEmpty) signals.registerCleanup(_closeClients);
+    _clients.add(client);
+    return client;
+  }
+
+  Future<void> _closeClients() async {
+    for (final client in _clients) {
+      client.close();
+    }
+    _clients.clear();
+  }
+
+  /// 扫描只标注 CLI 自身占用，始终只读探测无头宿主。
+  Future<DaemonClient?> tryConnectExistingDaemon() async {
+    final client = await DaemonClient.tryConnectExisting(await resolveDataDir());
+    return client == null ? null : _own(client);
+  }
+
+  /// 附着模式必须找到 GUI，其余情况只探测现有无头宿主。
+  Future<DaemonClient?> tryConnectCommHost() async {
+    if (!attachGui) return tryConnectExistingDaemon();
+    return _own(await DaemonClient.connectAttachedGui(await resolveDataDir()));
   }
 
   /// 连接或按需启动通信宿主：开启 `--attach` 时附着运行中 GUI，否则确保无头守护进程运行。
   Future<DaemonClient> connectOrStartCommHost() async {
     final dataDir = await resolveDataDir();
-    return DaemonClient.connectOrStart(dataDir, attach: attachGui);
+    return _own(await DaemonClient.connectOrStart(dataDir, attach: attachGui));
   }
 
   Future<ProtocolLibrary> loadProtocolLibrary() async {
@@ -95,6 +119,7 @@ class CliContext {
   }
 
   Future<void> dispose() async {
+    await _closeClients();
     if (_runtime != null) {
       await _runtime!.dispose();
       _runtime = null;

@@ -542,4 +542,214 @@ void main() {
       reason: '按住 Shift+滚轮做横向滚动时，_scrollAtEdge 误判为纵向触边并退出了跟底态',
     );
   });
+
+  testWidgets(
+    '场景G (Windows)：不换行模式多条长行独立横向滚动、无共享控制器报错，Shift+滚轮驱动行内横向滚动',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final transport = RecordingTransport()..finish();
+      final fixture = await _createSession(
+        tester,
+        id: 's7',
+        transport: transport,
+      );
+      final openSession = fixture.openSession;
+      openSession.display.wrap = false;
+
+      for (var i = 0; i < 60; i++) {
+        transport.input.add(
+          TransportInput(utf8.encode('win-row-$i ${'A' * 240}')),
+        );
+      }
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox.expand(
+              child: CommunicationSessionDataView(
+                session: openSession,
+                layoutMenu: const [],
+                saveDisplay: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Windows 桌面端多条不换行长行渲染不应抛出 ScrollController 重复附着异常
+      expect(tester.takeException(), isNull);
+
+      final viewFinder = find.byType(CommunicationSessionDataView);
+      final viewportRect = tester.getRect(viewFinder);
+      final horizontalScrollables = find.descendant(
+        of: viewFinder,
+        matching: find.byWidgetPredicate(
+          (w) => w is SingleChildScrollView && w.scrollDirection == Axis.horizontal,
+        ),
+      );
+      expect(horizontalScrollables, findsWidgets);
+
+      final targetRowFinder = horizontalScrollables.first;
+      final targetRowCenter = tester.getCenter(targetRowFinder);
+      final hScrollable = tester.state<ScrollableState>(
+        find.descendant(of: targetRowFinder, matching: find.byType(Scrollable)),
+      );
+      expect(hScrollable.position.maxScrollExtent, greaterThan(0));
+      expect(hScrollable.position.pixels, 0);
+
+      // Shift + 滚轮向下（Windows 上 dy > 0, dx == 0）应驱动该行向右横向滚动
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      try {
+        await _sendWheel(tester, targetRowCenter, const Offset(0, 120));
+        await tester.pumpAndSettle();
+      } finally {
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      }
+
+      expect(
+        hScrollable.position.pixels,
+        greaterThan(0),
+        reason: 'Windows 不换行模式下 Shift+滚轮未驱动行内横向滚动',
+      );
+      expect(
+        find.text('回到最新'),
+        findsNothing,
+        reason: 'Shift+滚轮横向滚动不应误触发外层纵向滚动退出跟底',
+      );
+
+      // 释放 Shift 后普通滚轮向上，应正常纵向滚动并退出跟底
+      final vScrollable = tester.state<ScrollableState>(
+        find.descendant(of: viewFinder, matching: find.byType(Scrollable)).first,
+      );
+      final beforeV = vScrollable.position.pixels;
+      await _sendWheel(tester, viewportRect.center, const Offset(0, -120));
+      await tester.pumpAndSettle();
+      expect(vScrollable.position.pixels, lessThan(beforeV));
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
+    '场景H (Windows)：右键按住释放与二次右键均能稳定唤出菜单，悬停滚动条滚轮可正常滚动',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final transport = RecordingTransport()..finish();
+      final fixture = await _createSession(
+        tester,
+        id: 's8',
+        transport: transport,
+      );
+      final openSession = fixture.openSession;
+
+      for (var i = 0; i < 80; i++) {
+        transport.input.add(TransportInput(utf8.encode('menu-row-$i payload')));
+      }
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox.expand(
+              child: CommunicationSessionDataView(
+                session: openSession,
+                layoutMenu: const [],
+                saveDisplay: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final viewFinder = find.byType(CommunicationSessionDataView);
+      final viewportRect = tester.getRect(viewFinder);
+      final firstPos = Offset(viewportRect.left + 200, viewportRect.top + 120);
+      final secondPos = Offset(viewportRect.left + 320, viewportRect.top + 180);
+
+      // 1. 模拟真实人类右键点击（按下 -> 停留 100ms -> 松开），不应被 SelectableRegion 抢焦点关闭
+      final r1 = await tester.startGesture(
+        firstPos,
+        buttons: kSecondaryMouseButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      await r1.up();
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('显示格式'),
+        findsOneWidget,
+        reason: 'Windows 下按住右键 100ms 后松开，右键菜单未能唤出或被立即关闭',
+      );
+
+      // 2. 菜单已打开时在另一位置再次右键，应关闭旧菜单并在新位置稳定重新打开
+      final r2 = await tester.startGesture(
+        secondPos,
+        buttons: kSecondaryMouseButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(const Duration(milliseconds: 80));
+      await r2.up();
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('显示格式'),
+        findsOneWidget,
+        reason: '右键菜单已打开时在另一位置再次右键，菜单未能重新唤出',
+      );
+
+      // 左键空白处关闭菜单
+      await tester.tapAt(firstPos, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(find.text('显示格式'), findsNothing);
+
+      // 取消、超出容差和同帧再次按下均不应弹出旧菜单。
+      Future<TestGesture> rightDown() => tester.startGesture(
+        firstPos,
+        buttons: kSecondaryMouseButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await (await rightDown()).cancel();
+      await tester.pumpAndSettle();
+      expect(find.text('显示格式'), findsNothing);
+      final far = await rightDown();
+      await far.moveBy(const Offset(13, 0));
+      await far.up();
+      await tester.pumpAndSettle();
+      expect(find.text('显示格式'), findsNothing);
+      await (await rightDown()).up();
+      final next = await rightDown();
+      await tester.pumpAndSettle();
+      expect(find.text('显示格式'), findsNothing);
+      await next.moveBy(const Offset(12, 0));
+      await next.up();
+      await tester.pumpAndSettle();
+      expect(find.text('显示格式'), findsOneWidget);
+      await tester.tapAt(firstPos, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+
+      // 3. 悬停在滚动条上滚动滚轮，应能正常向上滚动数据区
+      final scrollbar = find.byKey(const ValueKey('session-history-scrollbar-s8'));
+      final sbCenter = tester.getCenter(scrollbar);
+      final vScrollable = tester.state<ScrollableState>(
+        find.descendant(of: viewFinder, matching: find.byType(Scrollable)).first,
+      );
+      final beforeScroll = vScrollable.position.pixels;
+      await _sendWheel(tester, sbCenter, const Offset(0, -150));
+      await tester.pumpAndSettle();
+
+      expect(
+        vScrollable.position.pixels,
+        lessThan(beforeScroll),
+        reason: '鼠标悬停在滚动条区域时滚轮无法滚动会话内容',
+      );
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
 }
