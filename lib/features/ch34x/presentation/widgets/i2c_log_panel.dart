@@ -2,12 +2,10 @@
 //
 // 显示 I2C 操作历史记录，每条记录含时间戳、操作描述、数据、成功/失败状态。
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 
+import '../../../../shared/fluent/fluent.dart';
 import '../../domain/ch341_operation_result.dart';
-import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/theme/app_design_tokens.dart';
-import '../../../../shared/design_system/widgets/ds_widgets.dart';
 
 class I2cLogPanel extends StatelessWidget {
   final List<Ch341OperationResult> logs;
@@ -17,7 +15,7 @@ class I2cLogPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
+    final tokens = context.fluentTokens;
 
     final okCount = logs.where((l) => l.success).length;
     final failCount = logs.where((l) => !l.success).length;
@@ -32,48 +30,52 @@ class I2cLogPanel extends StatelessWidget {
           // 头部：标题 + 统计 + 清除
           Container(
             height: 30,
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s12),
+            padding: const EdgeInsets.symmetric(horizontal: FluentSpacing.s12),
             decoration: BoxDecoration(
               color: tokens.bgSidebar,
               border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
             ),
             child: Row(
               children: [
-                Icon(Icons.history, size: 15, color: tokens.textSecondary),
+                Icon(
+                  FluentAppIcons.history,
+                  size: 15,
+                  color: tokens.textSecondary,
+                ),
                 const SizedBox(width: 6),
                 Text(
                   '操作日志',
-                  style: TextStyle(
-                    fontSize: TraeWorkFontSizes.bodyMd,
-                    fontWeight: FontWeight.w600,
+                  style: fluentText(
+                    size: FluentFontSizes.bodyMd,
+                    weight: FontWeight.w600,
                     color: tokens.textSecondary,
                   ),
                 ),
                 const Spacer(),
                 Text(
                   '✓$okCount',
-                  style: TextStyle(
-                    fontSize: TraeWorkFontSizes.bodySm,
+                  style: fluentText(
+                    size: FluentFontSizes.bodySm,
                     color: tokens.statusSuccess,
-                    fontWeight: FontWeight.w500,
+                    weight: FontWeight.w500,
                   ),
                 ),
                 const SizedBox(width: 8),
                 Text(
                   '✗$failCount',
-                  style: TextStyle(
-                    fontSize: TraeWorkFontSizes.bodySm,
+                  style: fluentText(
+                    size: FluentFontSizes.bodySm,
                     color: failCount > 0
                         ? tokens.statusError
                         : tokens.textMuted,
-                    fontWeight: FontWeight.w500,
+                    weight: FontWeight.w500,
                   ),
                 ),
                 if (logs.isNotEmpty) ...[
                   const SizedBox(width: 8),
-                  DsButton.icon(
-                    icon: Icons.clear_all,
-                    size: DsButtonSize.sm,
+                  FluentButton.icon(
+                    icon: FluentAppIcons.deleteSweep,
+                    size: FluentButtonSize.sm,
                     tooltip: '清除日志',
                     onPressed: onClear,
                   ),
@@ -86,22 +88,21 @@ class I2cLogPanel extends StatelessWidget {
             child: logs.isEmpty
                 ? const Center(
                     child: SingleChildScrollView(
-                      child: DsEmptyState(
-                        icon: Icons.receipt_long_outlined,
+                      primary: false,
+                      child: FluentEmptyState(
+                        icon: FluentAppIcons.receipt,
                         title: '暂无操作日志',
-                        subtitle: '执行读取或写入寄存器后将在此记录',
-                        compact: true,
+                        description: '执行读取或写入寄存器后将在此记录',
                       ),
                     ),
                   )
                 : ListView.separated(
+                    primary: false,
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     itemCount: logs.length,
-                    separatorBuilder: (_, _) => Divider(
-                      height: 1,
-                      indent: 12,
-                      endIndent: 12,
-                      color: tokens.borderSubtle,
+                    separatorBuilder: (_, _) => Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: FluentDivider(color: tokens.borderSubtle),
                     ),
                     itemBuilder: (context, index) {
                       final log = logs[index];
@@ -117,21 +118,16 @@ class I2cLogPanel extends StatelessWidget {
                           children: [
                             Text(
                               time,
-                              style: TextStyle(
-                                fontSize: TraeWorkFontSizes.bodyXs,
-                                fontFamily: DesktopTokens.monoFamily,
-                                fontFamilyFallback: const [
-                                  'Consolas',
-                                  'Menlo',
-                                  'Courier New',
-                                  'MiSans',
-                                ],
+                              style: fluentMono(
+                                size: FluentFontSizes.bodyXs,
                                 color: tokens.textMuted,
                               ),
                             ),
                             const SizedBox(width: 8),
                             Icon(
-                              log.success ? Icons.check_circle : Icons.error,
+                              log.success
+                                  ? FluentAppIcons.checkCircleFilled
+                                  : FluentAppIcons.errorFilled,
                               size: 14,
                               color: log.success
                                   ? tokens.statusSuccess
@@ -144,31 +140,24 @@ class I2cLogPanel extends StatelessWidget {
                                 children: [
                                   Text(
                                     log.description,
-                                    style: TextStyle(
-                                      fontSize: TraeWorkFontSizes.bodySm,
+                                    style: fluentText(
+                                      size: FluentFontSizes.bodySm,
                                       color: tokens.textPrimary,
                                     ),
                                   ),
                                   if (log.errorMessage != null)
                                     Text(
                                       log.errorMessage!,
-                                      style: TextStyle(
-                                        fontSize: TraeWorkFontSizes.bodyXs,
+                                      style: fluentText(
+                                        size: FluentFontSizes.bodyXs,
                                         color: tokens.statusError,
                                       ),
                                     ),
                                   if (log.data != null && log.data!.isNotEmpty)
                                     Text(
                                       log.hexData,
-                                      style: TextStyle(
-                                        fontSize: TraeWorkFontSizes.bodyXs,
-                                        fontFamily: DesktopTokens.monoFamily,
-                                        fontFamilyFallback: const [
-                                          'Consolas',
-                                          'Menlo',
-                                          'Courier New',
-                                          'MiSans',
-                                        ],
+                                      style: fluentMono(
+                                        size: FluentFontSizes.bodyXs,
                                         color: tokens.textSecondary,
                                       ),
                                     ),

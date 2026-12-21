@@ -1,7 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 
-import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/theme/app_design_tokens.dart';
+import '../../../../shared/fluent/fluent.dart';
 
 /// 数据区多标签页单条标签描述。
 class ToolboxFileTabItem {
@@ -38,8 +37,7 @@ class ToolboxFileTabBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (tabs.isEmpty) return const SizedBox.shrink();
-    final tokens = context.tokens;
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
 
     return Container(
       height: 32,
@@ -56,23 +54,23 @@ class ToolboxFileTabBar extends StatelessWidget {
           final item = tabs[index];
           final active = index == activeIndex;
           final borderColor = item.hasError
-              ? colors.error
+              ? tokens.statusError
               : active
-              ? colors.primary.withValues(alpha: 0.55)
+              ? tokens.accentPrimary.withValues(alpha: 0.55)
               : tokens.borderSubtle;
           final bgColor = active
               ? tokens.bgPanel
               : tokens.bgSidebar.withValues(alpha: 0.5);
 
-          Widget tab = Material(
-            color: bgColor,
-            shape: RoundedRectangleBorder(
-              borderRadius: AppRadius.mdBorder,
-              side: BorderSide(color: borderColor),
+          Widget tab = DecoratedBox(
+            decoration: BoxDecoration(
+              color: bgColor,
+              borderRadius: FluentRadius.mdBorder,
+              border: Border.all(color: borderColor),
             ),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
+            child: GestureDetector(
               key: ValueKey('toolbox-data-tab-$index'),
+              behavior: HitTestBehavior.opaque,
               onTap: () => onSelect(index),
               child: Padding(
                 padding: const EdgeInsets.only(left: 8, right: 4),
@@ -87,19 +85,18 @@ class ToolboxFileTabBar extends StatelessWidget {
                         ),
                         decoration: BoxDecoration(
                           color: item.hasError
-                              ? colors.errorContainer
-                              : colors.primaryContainer.withValues(alpha: 0.6),
+                              ? tokens.statusErrorBg
+                              : tokens.accentSubtle,
                           borderRadius: BorderRadius.circular(3),
                         ),
                         child: Text(
                           item.badge!,
-                          style: TextStyle(
-                            fontFamily: DesktopTokens.monoFamily,
-                            fontSize: TraeWorkFontSizes.dataAnnotation,
-                            fontWeight: FontWeight.w600,
+                          style: fluentMono(
+                            size: FluentFontSizes.dataAnnotation,
+                            weight: FontWeight.w600,
                             color: item.hasError
-                                ? colors.onErrorContainer
-                                : colors.onPrimaryContainer,
+                                ? tokens.statusError
+                                : tokens.accentPrimary,
                           ),
                         ),
                       ),
@@ -111,13 +108,11 @@ class ToolboxFileTabBar extends StatelessWidget {
                         item.dirty ? '${item.title} *' : item.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: TraeWorkFontSizes.bodySm,
-                          fontWeight: active
-                              ? FontWeight.w600
-                              : FontWeight.w400,
+                        style: fluentText(
+                          size: FluentFontSizes.bodySm,
+                          weight: active ? FontWeight.w600 : FontWeight.w400,
                           color: item.hasError
-                              ? colors.error
+                              ? tokens.statusError
                               : active
                               ? tokens.textPrimary
                               : tokens.textSecondary,
@@ -128,13 +123,12 @@ class ToolboxFileTabBar extends StatelessWidget {
                     SizedBox(
                       width: 18,
                       height: 18,
-                      child: IconButton(
+                      child: FluentButton.icon(
                         key: ValueKey('toolbox-data-tab-close-$index'),
                         tooltip: '关闭标签',
-                        padding: EdgeInsets.zero,
-                        iconSize: 13,
+                        size: FluentButtonSize.sm,
                         onPressed: () => onClose(index),
-                        icon: Icon(Icons.close, color: tokens.textMuted),
+                        icon: FluentAppIcons.close,
                       ),
                     ),
                   ],
@@ -144,9 +138,8 @@ class ToolboxFileTabBar extends StatelessWidget {
           );
 
           if (item.tooltip != null && item.tooltip!.isNotEmpty) {
-            tab = Tooltip(
+            tab = FluentTooltip(
               message: item.tooltip!,
-              waitDuration: const Duration(milliseconds: 500),
               child: tab,
             );
           }

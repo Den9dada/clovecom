@@ -1,7 +1,7 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../shared/design_system/widgets/ds_toast.dart';
+import '../../../../shared/fluent/fluent.dart';
 import '../../../../shared/workbench/status_bar_service.dart';
 import '../../application/toolbox_file_pool.dart';
 
@@ -12,7 +12,7 @@ import '../../application/toolbox_file_pool.dart';
 /// - `ChangeNotifierProvider` 生命周期托管；
 /// - `StatusBarService.updateToolboxStatus` 自动同步；
 /// - 向 `ToolboxFilePool` 注册本工具的定向导入处理器（按 `toolId` 严格隔离）；
-/// - 统一 `DsToast` 错误汇报，并将按钮导入的文件同步记入右侧文件列表。
+/// - 统一 `FluentToast` 错误汇报，并将按钮导入的文件同步记入右侧文件列表。
 class ToolboxToolShell<T extends ChangeNotifier> extends StatefulWidget {
   const ToolboxToolShell({
     super.key,
@@ -108,7 +108,7 @@ class _ToolboxToolShellState<T extends ChangeNotifier>
     if (!mounted) return;
     final error = widget.errorOf?.call(_viewModel);
     if (error == null || error.isEmpty) return;
-    showDsToast(error, kind: DsToastKind.error);
+    showFluentToast(error, kind: FluentToastKind.error);
   }
 
   Future<void> _importAndRecord(List<String> paths) async {

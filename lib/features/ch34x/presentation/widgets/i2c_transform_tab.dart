@@ -1,11 +1,10 @@
 // Transform 子页 — 原始 I2C 收发 + I2C 设备探测
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/theme/app_design_tokens.dart';
+import '../../../../shared/fluent/fluent.dart';
 import '../../application/i2c_tool_viewmodel.dart';
 
 class I2cTransformTab extends StatefulWidget {
@@ -55,82 +54,67 @@ class _I2cTransformTabState extends State<I2cTransformTab> {
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<I2cToolViewModel>();
-    final cs = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth > 800;
 
         final leftPanel = SingleChildScrollView(
+          primary: false,
           padding: const EdgeInsets.all(8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // 配置区
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'I2C 通信配置',
-                        style: Theme.of(context).textTheme.titleSmall,
+              FluentCard(
+                padding: const EdgeInsets.all(10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'I2C 通信配置',
+                      style: fluentText(
+                        size: FluentFontSizes.headingXs,
+                        weight: FontWeight.w600,
+                        color: tokens.textPrimary,
                       ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(child: _hexField('设备地址', _devAddrCtrl, 2)),
-                          const SizedBox(width: 8),
-                          Expanded(child: _hexField('寄存器地址', _regAddrCtrl, 2)),
-                          const SizedBox(width: 8),
-                          SizedBox(
-                            width: 70,
-                            child: _numField('读取长度', _readLenCtrl),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text('写入数据 (HEX)', style: _labelStyle(cs)),
-                      const SizedBox(height: 4),
-                      SizedBox(
-                        height: 60,
-                        child: TextField(
-                          controller: _writeDataCtrl,
-                          maxLines: 3,
-                          style: const TextStyle(
-                            fontSize: TraeWorkFontSizes.bodyCompact,
-                            fontFamily: 'Consolas',
-                            fontFamilyFallback: [
-                              'Menlo',
-                              'Courier New',
-                              'MiSans',
-                            ],
-                          ),
-                          decoration: const InputDecoration(
-                            hintText: '例: 1A FF 00',
-                            hintStyle: TextStyle(
-                              fontSize: TraeWorkFontSizes.bodySm,
-                              fontFamily: 'Consolas',
-                              fontFamilyFallback: [
-                                'Menlo',
-                                'Courier New',
-                                'MiSans',
-                              ],
-                            ),
-                            contentPadding: EdgeInsets.all(8),
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                          inputFormatters: [
-                            FilteringTextInputFormatter.allow(
-                              RegExp(r'[0-9a-fA-F\s]'),
-                            ),
-                          ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _hexField('设备地址', _devAddrCtrl, 2, tokens),
                         ),
-                      ),
-                    ],
-                  ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _hexField('寄存器地址', _regAddrCtrl, 2, tokens),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          width: 70,
+                          child: _numField('读取长度', _readLenCtrl, tokens),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text('写入数据 (HEX)', style: _labelStyle(tokens)),
+                    const SizedBox(height: 4),
+                    FluentTextBox(
+                      controller: _writeDataCtrl,
+                      maxLines: 3,
+                      minLines: 3,
+                      mono: true,
+                      placeholder: '例: 1A FF 00',
+                      fontSize: FluentFontSizes.bodyCompact,
+                      padding: const EdgeInsets.all(8),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(
+                          RegExp(r'[0-9a-fA-F\s]'),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
               // 操作按钮
@@ -138,108 +122,99 @@ class _I2cTransformTabState extends State<I2cTransformTab> {
               Row(
                 children: [
                   Expanded(
-                    child: FilledButton.icon(
+                    child: FluentButton(
+                      label: '读取',
+                      icon: FluentAppIcons.download,
+                      variant: FluentButtonVariant.accent,
+                      expand: true,
                       onPressed: vm.isBusy || !vm.isConnected ? null : _doRead,
-                      icon: const Icon(Icons.download, size: 16),
-                      label: const Text('读取'),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: OutlinedButton.icon(
+                    child: FluentButton(
+                      label: '写入',
+                      icon: FluentAppIcons.upload,
+                      expand: true,
                       onPressed: vm.isBusy || !vm.isConnected ? null : _doWrite,
-                      icon: const Icon(Icons.upload, size: 16),
-                      label: const Text('写入'),
                     ),
                   ),
                 ],
               ),
               // I2C 设备探测
               const SizedBox(height: 12),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            'I2C 设备探测',
-                            style: Theme.of(context).textTheme.titleSmall,
-                          ),
-                          const Spacer(),
-                          if (vm.isBusScanning)
-                            const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          else
-                            TextButton.icon(
-                              onPressed: vm.isConnected ? _doScan : null,
-                              icon: const Icon(Icons.radar, size: 16),
-                              label: const Text('开始扫描'),
-                            ),
-                        ],
-                      ),
-                      if (vm.isBusScanning || vm.foundBusAddresses.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        LinearProgressIndicator(value: vm.busScanProgress / 128),
-                        const SizedBox(height: 4),
+              FluentCard(
+                padding: const EdgeInsets.all(10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
                         Text(
-                          vm.isBusScanning
-                              ? '扫描中... ${vm.busScanProgress}/128'
-                              : '发现 ${vm.foundBusAddresses.length} 个设备',
-                          style: const TextStyle(
-                            fontSize: TraeWorkFontSizes.bodySm,
+                          'I2C 设备探测',
+                          style: fluentText(
+                            size: FluentFontSizes.headingXs,
+                            weight: FontWeight.w600,
+                            color: tokens.textPrimary,
                           ),
                         ),
-                        if (vm.foundBusAddresses.isNotEmpty)
-                          Wrap(
-                            spacing: 4,
-                            runSpacing: 2,
-                            children: vm.foundBusAddresses
-                                .map(
-                                  (a) => Chip(
-                                    materialTapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                    visualDensity: VisualDensity.compact,
-                                    label: Text(
-                                      '0x${a.toRadixString(16).toUpperCase().padLeft(2, '0')}',
-                                      style: const TextStyle(
-                                        fontSize: TraeWorkFontSizes.bodySm,
-                                        fontFamily: 'Consolas',
-                                        fontFamilyFallback: [
-                                          'Menlo',
-                                          'Courier New',
-                                          'MiSans',
-                                        ],
-                                      ),
-                                    ),
-                                    backgroundColor:
-                                        context.tokens.statusSuccessBg,
-                                    labelStyle: TextStyle(
-                                      color: context.tokens.statusSuccess,
-                                    ),
-                                  ),
-                                )
-                                .toList(),
+                        const Spacer(),
+                        if (vm.isBusScanning)
+                          const FluentProgressRing(size: 14, strokeWidth: 2)
+                        else
+                          FluentButton(
+                            label: '开始扫描',
+                            icon: FluentAppIcons.radar,
+                            variant: FluentButtonVariant.subtle,
+                            size: FluentButtonSize.sm,
+                            onPressed: vm.isConnected ? _doScan : null,
                           ),
                       ],
+                    ),
+                    if (vm.isBusScanning ||
+                        vm.foundBusAddresses.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      FluentProgressBar(value: vm.busScanProgress / 128),
+                      const SizedBox(height: 4),
+                      Text(
+                        vm.isBusScanning
+                            ? '扫描中... ${vm.busScanProgress}/128'
+                            : '发现 ${vm.foundBusAddresses.length} 个设备',
+                        style: fluentText(
+                          size: FluentFontSizes.bodySm,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                      if (vm.foundBusAddresses.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Wrap(
+                          spacing: 4,
+                          runSpacing: 4,
+                          children: vm.foundBusAddresses
+                              .map(
+                                (a) => FluentTag(
+                                  label:
+                                      '0x${a.toRadixString(16).toUpperCase().padLeft(2, '0')}',
+                                  variant: FluentTagVariant.success,
+                                ),
+                              )
+                              .toList(),
+                        ),
+                      ],
                     ],
-                  ),
+                  ],
                 ),
               ),
             ],
           ),
         );
+
         // 日志
         final logs = List.unmodifiable(vm.operationLog);
         final okCount = logs.where((l) => l.success).length;
         final failCount = logs.where((l) => !l.success).length;
-        final logPanel = Card(
-          margin: EdgeInsets.zero,
+        final logPanel = FluentCard(
+          padding: EdgeInsets.zero,
           child: Column(
             children: [
               Padding(
@@ -249,54 +224,61 @@ class _I2cTransformTabState extends State<I2cTransformTab> {
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.history, size: 14, color: cs.onSurfaceVariant),
+                    Icon(
+                      FluentAppIcons.history,
+                      size: 14,
+                      color: tokens.textSecondary,
+                    ),
                     const SizedBox(width: 6),
                     Text(
                       '通信日志',
-                      style: TextStyle(
-                        fontSize: TraeWorkFontSizes.bodyMd,
-                        fontWeight: FontWeight.w600,
-                        color: cs.onSurfaceVariant,
+                      style: fluentText(
+                        size: FluentFontSizes.bodyMd,
+                        weight: FontWeight.w600,
+                        color: tokens.textSecondary,
                       ),
                     ),
                     const Spacer(),
                     Text(
                       '✓$okCount  ✗$failCount',
-                      style: TextStyle(
-                        fontSize: TraeWorkFontSizes.bodySm,
-                        color: cs.onSurfaceVariant,
+                      style: fluentText(
+                        size: FluentFontSizes.bodySm,
+                        color: tokens.textSecondary,
                       ),
                     ),
-                    if (logs.isNotEmpty)
-                      GestureDetector(
-                        onTap: () =>
+                    if (logs.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      FluentButton.icon(
+                        icon: FluentAppIcons.deleteSweep,
+                        size: FluentButtonSize.sm,
+                        tooltip: '清除日志',
+                        onPressed: () =>
                             context.read<I2cToolViewModel>().clearLog(),
-                        child: Icon(
-                          Icons.clear_all,
-                          size: 14,
-                          color: cs.onSurfaceVariant,
-                        ),
                       ),
+                    ],
                   ],
                 ),
               ),
-              const Divider(height: 1),
+              const FluentDivider(),
               Expanded(
                 child: logs.isEmpty
                     ? Center(
                         child: Text(
                           '等待操作...',
-                          style: TextStyle(
-                            fontSize: TraeWorkFontSizes.bodyMd,
-                            color: cs.onSurfaceVariant,
+                          style: fluentText(
+                            size: FluentFontSizes.bodyMd,
+                            color: tokens.textSecondary,
                           ),
                         ),
                       )
                     : ListView.separated(
+                        primary: false,
                         padding: const EdgeInsets.symmetric(vertical: 2),
                         itemCount: logs.length,
-                        separatorBuilder: (_, __) =>
-                            const Divider(height: 1, indent: 8, endIndent: 8),
+                        separatorBuilder: (_, _) => const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 8),
+                          child: FluentDivider(),
+                        ),
                         itemBuilder: (_, i) {
                           final log = logs[i];
                           final time =
@@ -311,26 +293,20 @@ class _I2cTransformTabState extends State<I2cTransformTab> {
                               children: [
                                 Text(
                                   time,
-                                  style: TextStyle(
-                                    fontSize: TraeWorkFontSizes.dataAnnotation,
-                                    fontFamily: 'Consolas',
-                                    fontFamilyFallback: const [
-                                      'Menlo',
-                                      'Courier New',
-                                      'MiSans',
-                                    ],
-                                    color: cs.onSurfaceVariant,
+                                  style: fluentMono(
+                                    size: FluentFontSizes.dataAnnotation,
+                                    color: tokens.textSecondary,
                                   ),
                                 ),
                                 const SizedBox(width: 6),
                                 Icon(
                                   log.success
-                                      ? Icons.check_circle
-                                      : Icons.error,
+                                      ? FluentAppIcons.checkCircleFilled
+                                      : FluentAppIcons.errorFilled,
                                   size: 12,
                                   color: log.success
-                                      ? context.tokens.statusSuccess
-                                      : context.tokens.statusError,
+                                      ? tokens.statusSuccess
+                                      : tokens.statusError,
                                 ),
                                 const SizedBox(width: 4),
                                 Expanded(
@@ -340,31 +316,26 @@ class _I2cTransformTabState extends State<I2cTransformTab> {
                                     children: [
                                       Text(
                                         log.description,
-                                        style: const TextStyle(
-                                          fontSize: TraeWorkFontSizes.bodySm,
+                                        style: fluentText(
+                                          size: FluentFontSizes.bodySm,
+                                          color: tokens.textPrimary,
                                         ),
                                       ),
                                       if (log.errorMessage != null)
                                         Text(
                                           log.errorMessage!,
-                                          style: TextStyle(
-                                            fontSize: TraeWorkFontSizes.bodyXs,
-                                            color: cs.error,
+                                          style: fluentText(
+                                            size: FluentFontSizes.bodyXs,
+                                            color: tokens.statusError,
                                           ),
                                         ),
                                       if (log.data != null &&
                                           log.data!.isNotEmpty)
                                         Text(
                                           log.hexData,
-                                          style: TextStyle(
-                                            fontSize: TraeWorkFontSizes.bodyXs,
-                                            fontFamily: 'Consolas',
-                                            fontFamilyFallback: const [
-                                              'Menlo',
-                                              'Courier New',
-                                              'MiSans',
-                                            ],
-                                            color: cs.onSurfaceVariant,
+                                          style: fluentMono(
+                                            size: FluentFontSizes.bodyXs,
+                                            color: tokens.textSecondary,
                                           ),
                                         ),
                                     ],
@@ -384,7 +355,7 @@ class _I2cTransformTabState extends State<I2cTransformTab> {
           return Row(
             children: [
               SizedBox(width: 340, child: leftPanel),
-              const VerticalDivider(width: 1),
+              const FluentDivider.vertical(),
               Expanded(child: logPanel),
             ],
           );
@@ -413,13 +384,13 @@ class _I2cTransformTabState extends State<I2cTransformTab> {
                 cursor: SystemMouseCursors.resizeRow,
                 child: Container(
                   height: dividerHeight,
-                  color: cs.surfaceContainerHighest,
+                  color: tokens.bgHover,
                   child: Center(
                     child: Container(
                       width: 40,
                       height: 3,
                       decoration: BoxDecoration(
-                        color: cs.outlineVariant,
+                        color: tokens.borderDefault,
                         borderRadius: BorderRadius.circular(2),
                       ),
                     ),
@@ -434,61 +405,69 @@ class _I2cTransformTabState extends State<I2cTransformTab> {
     );
   }
 
-  Widget _hexField(String label, TextEditingController ctrl, int maxLen) {
+  Widget _hexField(
+    String label,
+    TextEditingController ctrl,
+    int maxLen,
+    FluentDesignTokens tokens,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: TraeWorkFontSizes.bodySm)),
-        const SizedBox(height: 2),
-        SizedBox(
-          height: 28,
-          child: TextField(
-            controller: ctrl,
-            style: const TextStyle(
-              fontSize: TraeWorkFontSizes.bodyCompact,
-              fontFamily: 'Consolas',
-              fontFamilyFallback: ['Menlo', 'Courier New', 'MiSans'],
-            ),
-            textAlign: TextAlign.center,
-            decoration: const InputDecoration(
-              contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
-            inputFormatters: [
-              LengthLimitingTextInputFormatter(maxLen),
-              FilteringTextInputFormatter.allow(RegExp(r'[0-9a-fA-F]')),
-            ],
+        Text(
+          label,
+          style: fluentText(
+            size: FluentFontSizes.bodySm,
+            color: tokens.textPrimary,
           ),
+        ),
+        const SizedBox(height: 2),
+        FluentTextBox(
+          controller: ctrl,
+          height: 28,
+          mono: true,
+          textAlign: TextAlign.center,
+          fontSize: FluentFontSizes.bodyCompact,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          inputFormatters: [
+            LengthLimitingTextInputFormatter(maxLen),
+            FilteringTextInputFormatter.allow(RegExp(r'[0-9a-fA-F]')),
+          ],
         ),
       ],
     );
   }
 
-  Widget _numField(String label, TextEditingController ctrl) {
+  Widget _numField(
+    String label,
+    TextEditingController ctrl,
+    FluentDesignTokens tokens,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: TraeWorkFontSizes.bodySm)),
-        const SizedBox(height: 2),
-        SizedBox(
-          height: 28,
-          child: TextField(
-            controller: ctrl,
-            style: const TextStyle(fontSize: TraeWorkFontSizes.bodyCompact),
-            textAlign: TextAlign.center,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
+        Text(
+          label,
+          style: fluentText(
+            size: FluentFontSizes.bodySm,
+            color: tokens.textPrimary,
           ),
+        ),
+        const SizedBox(height: 2),
+        FluentTextBox(
+          controller: ctrl,
+          height: 28,
+          textAlign: TextAlign.center,
+          fontSize: FluentFontSizes.bodyCompact,
+          keyboardType: TextInputType.number,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
         ),
       ],
     );
   }
 
-  TextStyle _labelStyle(ColorScheme cs) =>
-      TextStyle(fontSize: TraeWorkFontSizes.bodySm, color: cs.onSurfaceVariant);
+  TextStyle _labelStyle(FluentDesignTokens tokens) => fluentText(
+    size: FluentFontSizes.bodySm,
+    color: tokens.textSecondary,
+  );
 }

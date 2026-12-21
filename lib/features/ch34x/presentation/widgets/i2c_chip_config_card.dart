@@ -1,8 +1,8 @@
 // 芯片配置信息卡片
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 
-import '../../../../shared/design_system/theme/app_design_tokens.dart';
+import '../../../../shared/fluent/fluent.dart';
 import '../../domain/i2c_register_map.dart';
 
 class I2cChipConfigCard extends StatelessWidget {
@@ -19,11 +19,11 @@ class I2cChipConfigCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
 
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: Padding(
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      child: FluentCard(
         padding: const EdgeInsets.all(10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -31,35 +31,28 @@ class I2cChipConfigCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.memory, size: 18, color: cs.primary),
+                Icon(
+                  FluentAppIcons.memory,
+                  size: 18,
+                  color: tokens.accentPrimary,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     config.moduleName,
-                    style: Theme.of(context).textTheme.titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w600),
+                    style: fluentText(
+                      size: FluentFontSizes.headingXs,
+                      weight: FontWeight.w600,
+                      color: tokens.textPrimary,
+                    ),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 if (config.version.isNotEmpty) ...[
                   const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: cs.primaryContainer,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      config.version,
-                      style: TextStyle(
-                        fontSize: TraeWorkFontSizes.bodySm,
-                        color: cs.onPrimaryContainer,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
+                  FluentTag(
+                    label: config.version,
+                    variant: FluentTagVariant.brand,
                   ),
                 ],
               ],
@@ -90,7 +83,7 @@ class I2cChipConfigCard extends StatelessWidget {
   }
 
   Widget _infoRow(BuildContext context, String label, String value) {
-    final cs = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
     return Padding(
       padding: const EdgeInsets.only(top: 2),
       child: Row(
@@ -99,16 +92,19 @@ class I2cChipConfigCard extends StatelessWidget {
             width: 56,
             child: Text(
               label,
-              style: TextStyle(
-                fontSize: TraeWorkFontSizes.bodyMd,
-                color: cs.onSurfaceVariant,
+              style: fluentText(
+                size: FluentFontSizes.bodyMd,
+                color: tokens.textSecondary,
               ),
             ),
           ),
           Flexible(
             child: Text(
               value,
-              style: const TextStyle(fontSize: TraeWorkFontSizes.bodyMd),
+              style: fluentText(
+                size: FluentFontSizes.bodyMd,
+                color: tokens.textPrimary,
+              ),
             ),
           ),
         ],

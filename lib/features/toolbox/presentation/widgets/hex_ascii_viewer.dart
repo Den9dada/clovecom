@@ -2,14 +2,14 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:math' as math;
 
+import 'package:clovecom_core/shared/binary/hex_lookup_tables.dart';
 import 'package:flutter/gestures.dart'
     show kPrimaryMouseButton, kSecondaryMouseButton;
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
+import '../../../../shared/fluent/fluent.dart';
 import '../../domain/hex_ascii_line_formatter.dart';
-import 'package:clovecom_core/shared/binary/hex_lookup_tables.dart';
-import '../../../../shared/design_system/theme/app_design_tokens.dart';
 
 /// 闭区间字节选区 `[start, end]`（`start <= end`）。
 typedef HexByteRange = ({int start, int end});
@@ -148,8 +148,8 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
   static const _lineHeight = 26.0;
   static const _addressColWidth = 100.0;
   static const _asciiColWidth = 132.0;
-  static const _gap = TraeWorkSpacers.s6;
-  static const _hPad = TraeWorkSpacers.s12;
+  static const _gap = FluentSpacing.s6;
+  static const _hPad = FluentSpacing.s12;
 
   final _scrollCtrl = ScrollController();
   final _horizontalCtrl = ScrollController();
@@ -255,17 +255,17 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final addrColor = cs.primary;
+    final tokens = context.fluentTokens;
+    final addrColor = tokens.accentPrimary;
     final style = _mono(context);
     if (_cache?.monoStyle != style ||
-        _cache?.hexColor != cs.onSurface ||
+        _cache?.hexColor != tokens.textPrimary ||
         _cache?.addressColor != addrColor) {
       _cache?.dispose();
       _cachedCharW = null;
       _cache = HexPainterCache(
-        hexColor: cs.onSurface,
-        asciiColor: cs.onSurface,
+        hexColor: tokens.textPrimary,
+        asciiColor: tokens.textPrimary,
         addressColor: addrColor,
         monoStyle: style,
       );
@@ -282,86 +282,101 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
 
     return TapRegion(
       onTapOutside: (_) => _focusNode.unfocus(),
-      child: Card(
-        clipBehavior: Clip.hardEdge,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final asciiWidth = (_bytesPerLine * charW + _gap).clamp(
-              _asciiColWidth,
-              double.infinity,
-            );
-            final hexWidth = (_bytesPerLine * 3 - 1) * charW;
-            final asciiGap = charW * 3;
-            final minimumWidth =
-                _hPad +
-                _addressColWidth +
-                _gap +
-                hexWidth +
-                asciiGap +
-                asciiWidth +
-                _gap;
-            final width = minimumWidth > constraints.maxWidth
-                ? minimumWidth
-                : constraints.maxWidth;
-            final hasHorizontalScroll = width > constraints.maxWidth;
-            final header = SizedBox(
-              height: _headerHeight,
-              child: ClipRect(
-                child: AnimatedBuilder(
-                  animation: _horizontalCtrl,
-                  builder: (context, child) {
-                    final dx = _horizontalCtrl.hasClients
-                        ? _horizontalCtrl.offset
-                        : 0.0;
-                    return Transform.translate(
-                      offset: Offset(-dx, 0),
-                      child: child,
-                    );
-                  },
-                  child: OverflowBox(
-                    alignment: Alignment.centerLeft,
-                    minWidth: width,
-                    maxWidth: width,
-                    child: _header(context, cs, addrColor, asciiWidth, charW),
+      child: FluentCard(
+        padding: EdgeInsets.zero,
+        child: ClipRRect(
+          borderRadius: FluentRadius.overlayBorder,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final asciiWidth = (_bytesPerLine * charW + _gap).clamp(
+                _asciiColWidth,
+                double.infinity,
+              );
+              final hexWidth = (_bytesPerLine * 3 - 1) * charW;
+              final asciiGap = charW * 3;
+              final minimumWidth =
+                  _hPad +
+                  _addressColWidth +
+                  _gap +
+                  hexWidth +
+                  asciiGap +
+                  asciiWidth +
+                  _gap;
+              final width = minimumWidth > constraints.maxWidth
+                  ? minimumWidth
+                  : constraints.maxWidth;
+              final hasHorizontalScroll = width > constraints.maxWidth;
+              final header = SizedBox(
+                height: _headerHeight,
+                child: ClipRect(
+                  child: AnimatedBuilder(
+                    animation: _horizontalCtrl,
+                    builder: (context, child) {
+                      final dx = _horizontalCtrl.hasClients
+                          ? _horizontalCtrl.offset
+                          : 0.0;
+                      return Transform.translate(
+                        offset: Offset(-dx, 0),
+                        child: child,
+                      );
+                    },
+                    child: OverflowBox(
+                      alignment: Alignment.centerLeft,
+                      minWidth: width,
+                      maxWidth: width,
+                      child: _header(
+                        context,
+                        tokens,
+                        addrColor,
+                        asciiWidth,
+                        charW,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            );
-            final body = widget.bytes.isEmpty
-                ? _empty(context, cs)
-                : Scrollbar(
-                    controller: _scrollCtrl,
-                    thumbVisibility: true,
-                    notificationPredicate: (notification) =>
-                        notification.metrics.axis == Axis.vertical &&
-                        notification.depth == 1,
-                    child: ScrollConfiguration(
-                      behavior: ScrollConfiguration.of(context)
-                          .copyWith(scrollbars: false),
-                      child: Scrollbar(
-                        controller: _horizontalCtrl,
-                        thumbVisibility: hasHorizontalScroll,
-                        notificationPredicate: (notification) =>
-                            notification.metrics.axis == Axis.horizontal,
-                        child: SingleChildScrollView(
+              );
+              final body = widget.bytes.isEmpty
+                  ? _empty(context, tokens)
+                  : FluentScrollbar(
+                      controller: _scrollCtrl,
+                      thumbVisibility: true,
+                      notificationPredicate: (notification) =>
+                          notification.metrics.axis == Axis.vertical &&
+                          notification.depth == 1,
+                      child: ScrollConfiguration(
+                        behavior: ScrollConfiguration.of(
+                          context,
+                        ).copyWith(scrollbars: false),
+                        child: FluentScrollbar(
                           controller: _horizontalCtrl,
-                          scrollDirection: Axis.horizontal,
-                          child: SizedBox(
-                            width: width,
-                            child: _buildRows(width, asciiWidth, charW, cs),
+                          thumbVisibility: hasHorizontalScroll,
+                          notificationPredicate: (notification) =>
+                              notification.metrics.axis == Axis.horizontal,
+                          child: SingleChildScrollView(
+                            controller: _horizontalCtrl,
+                            scrollDirection: Axis.horizontal,
+                            child: SizedBox(
+                              width: width,
+                              child: _buildRows(
+                                width,
+                                asciiWidth,
+                                charW,
+                                tokens,
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  );
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                header,
-                Expanded(child: body),
-              ],
-            );
-          },
+                    );
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  header,
+                  Expanded(child: body),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
@@ -371,7 +386,7 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
     double width,
     double asciiWidth,
     double charW,
-    ColorScheme cs,
+    FluentDesignTokens tokens,
   ) {
     final count = (widget.bytes.length + _bytesPerLine - 1) ~/ _bytesPerLine;
     final selection = _controller.selection;
@@ -481,7 +496,7 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
                     gap: _gap,
                     hPad: _hPad,
                     editable: widget.onByteChanged != null,
-                    cursorColor: cs.primary,
+                    cursorColor: tokens.accentPrimary,
                     charWidth: charW,
                     firstByte: firstByte,
                     cache: _cache!,
@@ -497,7 +512,7 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
 
   Widget _header(
     BuildContext c,
-    ColorScheme cs,
+    FluentDesignTokens tokens,
     Color ac,
     double asciiWidth,
     double charW,
@@ -507,8 +522,8 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
       height: _headerHeight,
       padding: const EdgeInsets.only(left: _hPad, right: _gap),
       decoration: BoxDecoration(
-        color: cs.surfaceContainerLow,
-        border: Border(bottom: BorderSide(color: cs.outlineVariant)),
+        color: tokens.bgSidebar,
+        border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
       ),
       child: Row(
         children: [
@@ -516,21 +531,26 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
             width: _addressColWidth,
             child: Align(
               alignment: Alignment.centerLeft,
-              child: Material(
-                color: ac.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(TraeWorkRadius.r4),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(TraeWorkRadius.r4),
-                  onTap: _cycleRadix,
-                  child: Padding(
+              child: GestureDetector(
+                onTap: _cycleRadix,
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: TraeWorkSpacers.s4,
+                      horizontal: FluentSpacing.s4,
                       vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      color: ac.withValues(alpha: 0.12),
+                      borderRadius: FluentRadius.smBorder,
                     ),
                     child: Text(
                       'offset($r)',
-                      style: Theme.of(c).textTheme.labelSmall
-                          ?.copyWith(color: ac, fontWeight: FontWeight.w700),
+                      style: fluentText(
+                        size: FluentFontSizes.bodyXs,
+                        color: ac,
+                        weight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ),
@@ -538,29 +558,40 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
             ),
           ),
           const SizedBox(width: _gap),
-          _buildHeaderHexRow(c, charW),
+          _buildHeaderHexRow(c, charW, tokens),
           SizedBox(width: charW * 3),
           SizedBox(
             width: asciiWidth,
-            child: Text('ASCII', style: Theme.of(c).textTheme.labelSmall),
+            child: Text(
+              'ASCII',
+              style: fluentText(
+                size: FluentFontSizes.bodyXs,
+                weight: FontWeight.w600,
+                color: tokens.textSecondary,
+              ),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _empty(BuildContext c, ColorScheme cs) => Center(
+  Widget _empty(BuildContext c, FluentDesignTokens tokens) => Center(
     child: Text(
       '拖入或导入文件后显示 HEX/ASCII 数据',
-      style: Theme.of(c).textTheme.bodyMedium
-          ?.copyWith(color: cs.onSurfaceVariant),
+      style: fluentText(
+        size: FluentFontSizes.bodyMd,
+        color: tokens.textSecondary,
+      ),
     ),
   );
 
-  Widget _buildHeaderHexRow(BuildContext c, double charW) {
-    final headerStyle = _mono(
-      c,
-    ).copyWith(color: Theme.of(c).colorScheme.onSurfaceVariant);
+  Widget _buildHeaderHexRow(
+    BuildContext c,
+    double charW,
+    FluentDesignTokens tokens,
+  ) {
+    final headerStyle = _mono(c).copyWith(color: tokens.textSecondary);
     final cellW = charW * 2;
     return Row(
       children: [
@@ -785,7 +816,6 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
 
     // --- Preview mode: enter + escape ---
     if (widget.onByteChanged == null) {
-      // Enter: move focus to next byte
       if (k == LogicalKeyboardKey.enter) {
         _discardDraft();
         if (_cursorOffset < widget.bytes.length - 1) _cursorOffset++;
@@ -794,7 +824,6 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
         return KeyEventResult.handled;
       }
 
-      // Escape: cancel selection
       if (k == LogicalKeyboardKey.escape) {
         _discardDraft();
         _cursorOffset = -1;
@@ -808,7 +837,6 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
     }
 
     // --- Edit mode: hex input ---
-    // Escape: cancel selection
     if (k == LogicalKeyboardKey.escape) {
       _discardDraft();
       _cursorOffset = -1;
@@ -818,7 +846,6 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
       return KeyEventResult.handled;
     }
 
-    // Enter: commit and move to next byte
     if (k == LogicalKeyboardKey.enter) {
       _discardDraft();
       _highNibble = true;
@@ -828,7 +855,6 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
       return KeyEventResult.handled;
     }
 
-    // Hex input: nibble-mode entry
     if (!isRepeat) {
       final h = _keyHex(k);
       if (h != null) {
@@ -915,9 +941,9 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
     }
   }
 
-  TextStyle _mono(BuildContext context) => traeworkMono(
-    size: TraeWorkFontSizes.bodyBase,
-    color: Theme.of(context).colorScheme.onSurface,
+  TextStyle _mono(BuildContext context) => fluentMono(
+    size: FluentFontSizes.bodyBase,
+    color: context.fluentTokens.textPrimary,
   ).copyWith(height: 1.35);
 }
 
@@ -1069,7 +1095,7 @@ class HexEditorPainter extends CustomPainter {
             selCols * step,
             lineHeight - 4,
           ),
-          const Radius.circular(TraeWorkRadius.r4),
+          const Radius.circular(FluentRadius.sm),
         ),
         selectionPaint,
       );
@@ -1092,7 +1118,7 @@ class HexEditorPainter extends CustomPainter {
         cv.drawRRect(
           RRect.fromRectAndRadius(
             Rect.fromLTWH(x, y + 2, _cellW, lineHeight - 4),
-            const Radius.circular(TraeWorkRadius.r4),
+            const Radius.circular(FluentRadius.sm),
           ),
           cursorFillPaint,
         );
@@ -1122,7 +1148,7 @@ class HexEditorPainter extends CustomPainter {
         cv.drawRRect(
           RRect.fromRectAndRadius(
             Rect.fromLTWH(x, y + 2, _cw, lineHeight - 4),
-            const Radius.circular(TraeWorkRadius.r4),
+            const Radius.circular(FluentRadius.sm),
           ),
           cursorFillPaint,
         );

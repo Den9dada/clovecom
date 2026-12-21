@@ -1,4 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../../shared/fluent/fluent.dart';
 import 'tools/bin_link_tool.dart';
 import 'tools/crc_tool.dart';
 import 'tools/hxe_tool.dart';
@@ -31,19 +33,19 @@ class ToolboxToolRegistry {
     ToolboxToolDefinition(
       id: hxeId,
       title: 'HxE',
-      icon: Icons.edit_note_outlined,
+      icon: FluentAppIcons.documentEdit,
       builder: (_) => const HxeTool(),
     ),
     ToolboxToolDefinition(
       id: binLinkId,
       title: 'BIN拼接',
-      icon: Icons.call_merge_outlined,
+      icon: FluentAppIcons.merge,
       builder: (_) => const BinLinkTool(),
     ),
     ToolboxToolDefinition(
       id: crcId,
       title: 'CRC计算',
-      icon: Icons.calculate_outlined,
+      icon: FluentAppIcons.calculator,
       builder: (_) => const CrcTool(),
     ),
   ];

@@ -1,9 +1,8 @@
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:typed_data';
 
 import 'package:clovecom/shared/platform/file_dialogs.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 
 import 'package:clovecom_core/shared/binary/bin_link_segment.dart';
 import 'package:clovecom_core/shared/binary/bin_link_service.dart';

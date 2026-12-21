@@ -1,9 +1,8 @@
 import 'package:clovecom/shared/platform/file_dialogs.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/theme/app_design_tokens.dart';
+import '../../../../shared/fluent/fluent.dart';
 import '../../application/toolbox_file_pool.dart';
 
 /// 工具箱右侧悬浮文件列表面板（浮层展示，打开/关闭不改变下方工具区尺寸）。
@@ -48,8 +47,7 @@ class _ToolboxFilePoolDrawerState extends State<ToolboxFilePoolDrawer> {
   @override
   Widget build(BuildContext context) {
     final pool = context.watch<ToolboxFilePool>();
-    final tokens = context.tokens;
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
     final q = _query.trim().toLowerCase();
     final filtered = [
       for (final entry in pool.entries)
@@ -59,14 +57,19 @@ class _ToolboxFilePoolDrawerState extends State<ToolboxFilePoolDrawer> {
           entry,
     ];
 
-    return Material(
+    return Container(
       key: const ValueKey('toolbox-file-pool-drawer'),
-      color: tokens.bgSidebar,
-      elevation: 10,
-      shadowColor: colors.shadow.withValues(alpha: 0.25),
-      shape: RoundedRectangleBorder(
-        borderRadius: AppRadius.lgBorder,
-        side: BorderSide(color: tokens.borderSubtle),
+      decoration: BoxDecoration(
+        color: tokens.bgSidebar,
+        borderRadius: FluentRadius.overlayBorder,
+        border: Border.all(color: tokens.borderSubtle),
+        boxShadow: [
+          BoxShadow(
+            color: tokens.shadowColor,
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -83,7 +86,7 @@ class _ToolboxFilePoolDrawerState extends State<ToolboxFilePoolDrawer> {
             child: Row(
               children: [
                 Icon(
-                  Icons.folder_copy_outlined,
+                  FluentAppIcons.folder,
                   size: 15,
                   color: tokens.textSecondary,
                 ),
@@ -92,48 +95,33 @@ class _ToolboxFilePoolDrawerState extends State<ToolboxFilePoolDrawer> {
                   child: Text(
                     '文件列表 (${pool.length})',
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: TraeWorkFontSizes.bodyMd,
-                      fontWeight: FontWeight.w600,
+                    style: fluentText(
+                      size: FluentFontSizes.bodyMd,
+                      weight: FontWeight.w600,
                       color: tokens.textPrimary,
                     ),
                   ),
                 ),
-                IconButton(
+                FluentButton.icon(
                   key: const ValueKey('toolbox-file-pool-add'),
                   tooltip: '添加文件到列表',
-                  iconSize: 16,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 26,
-                    height: 26,
-                  ),
+                  size: FluentButtonSize.sm,
                   onPressed: () => _pickFiles(pool),
-                  icon: const Icon(Icons.add),
+                  icon: FluentAppIcons.add,
                 ),
-                IconButton(
+                FluentButton.icon(
                   key: const ValueKey('toolbox-file-pool-clear'),
                   tooltip: '清空文件列表',
-                  iconSize: 15,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 26,
-                    height: 26,
-                  ),
+                  size: FluentButtonSize.sm,
                   onPressed: pool.isEmpty ? null : pool.clear,
-                  icon: const Icon(Icons.delete_sweep_outlined),
+                  icon: FluentAppIcons.deleteSweep,
                 ),
-                IconButton(
+                FluentButton.icon(
                   key: const ValueKey('toolbox-file-pool-close'),
                   tooltip: '收起文件列表',
-                  iconSize: 16,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 26,
-                    height: 26,
-                  ),
+                  size: FluentButtonSize.sm,
                   onPressed: widget.onClose,
-                  icon: const Icon(Icons.close),
+                  icon: FluentAppIcons.close,
                 ),
               ],
             ),
@@ -148,8 +136,8 @@ class _ToolboxFilePoolDrawerState extends State<ToolboxFilePoolDrawer> {
             ),
             child: Text(
               '双击载入当前页：${widget.activeToolTitle}',
-              style: TextStyle(
-                fontSize: TraeWorkFontSizes.bodyXs,
+              style: fluentText(
+                size: FluentFontSizes.bodyXs,
                 color: tokens.textMuted,
               ),
             ),
@@ -159,34 +147,30 @@ class _ToolboxFilePoolDrawerState extends State<ToolboxFilePoolDrawer> {
           if (pool.length > 4)
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
-              child: TextField(
+              child: FluentTextBox(
                 controller: _filterController,
                 onChanged: (v) => setState(() => _query = v),
-                style: const TextStyle(fontSize: TraeWorkFontSizes.bodySm),
-                decoration: InputDecoration(
-                  hintText: '筛选文件名或路径...',
-                  prefixIcon: const Icon(Icons.search, size: 15),
-                  prefixIconConstraints: const BoxConstraints(
-                    minWidth: 30,
-                    minHeight: 28,
+                height: 28,
+                fontSize: FluentFontSizes.bodySm,
+                placeholder: '筛选文件名或路径...',
+                prefix: Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: Icon(
+                    FluentAppIcons.search,
+                    size: 14,
+                    color: tokens.textSecondary,
                   ),
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 6,
-                  ),
-                  suffixIcon: _query.isEmpty
-                      ? null
-                      : IconButton(
-                          iconSize: 14,
-                          padding: EdgeInsets.zero,
-                          onPressed: () {
-                            _filterController.clear();
-                            setState(() => _query = '');
-                          },
-                          icon: const Icon(Icons.close),
-                        ),
                 ),
+                suffix: _query.isEmpty
+                    ? null
+                    : FluentButton.icon(
+                        size: FluentButtonSize.sm,
+                        icon: FluentAppIcons.close,
+                        onPressed: () {
+                          _filterController.clear();
+                          setState(() => _query = '');
+                        },
+                      ),
               ),
             ),
 
@@ -200,7 +184,7 @@ class _ToolboxFilePoolDrawerState extends State<ToolboxFilePoolDrawer> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
-                            Icons.drive_file_move_outlined,
+                            FluentAppIcons.folderOpen,
                             size: 32,
                             color: tokens.textMuted.withValues(alpha: 0.6),
                           ),
@@ -208,8 +192,8 @@ class _ToolboxFilePoolDrawerState extends State<ToolboxFilePoolDrawer> {
                           Text(
                             pool.isEmpty ? '拖入任意文件到此页，或点击右上角 + 添加' : '无匹配文件',
                             textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: TraeWorkFontSizes.bodySm,
+                            style: fluentText(
+                              size: FluentFontSizes.bodySm,
                               color: tokens.textMuted,
                             ),
                           ),
@@ -263,33 +247,30 @@ class _FilePoolItemTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
     final extLabel = entry.extension.isEmpty
         ? 'FILE'
         : entry.extension.substring(1).toUpperCase();
 
-    return Tooltip(
+    return FluentTooltip(
       message: supported
           ? '${entry.path}\n双击载入「$activeToolTitle」'
           : '${entry.path}\n当前页「$activeToolTitle」不支持此扩展名',
-      waitDuration: const Duration(milliseconds: 500),
-      child: Material(
-        color: supported
-            ? tokens.bgPanel
-            : tokens.bgPanel.withValues(alpha: 0.45),
-        shape: RoundedRectangleBorder(
-          borderRadius: AppRadius.mdBorder,
-          side: BorderSide(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: supported
+              ? tokens.bgPanel
+              : tokens.bgPanel.withValues(alpha: 0.45),
+          borderRadius: FluentRadius.mdBorder,
+          border: Border.all(
             color: supported
                 ? tokens.borderSubtle
                 : tokens.borderSubtle.withValues(alpha: 0.5),
           ),
         ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
+        child: GestureDetector(
           key: ValueKey('toolbox-file-pool-item-${entry.name}'),
-          onTap: () {},
+          behavior: HitTestBehavior.opaque,
           onDoubleTap: onOpen,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -301,19 +282,16 @@ class _FilePoolItemTile extends StatelessWidget {
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: supported
-                        ? colors.primaryContainer.withValues(alpha: 0.55)
-                        : colors.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(4),
+                    color: supported ? tokens.accentSubtle : tokens.bgHover,
+                    borderRadius: FluentRadius.smBorder,
                   ),
                   child: Text(
                     extLabel,
-                    style: TextStyle(
-                      fontFamily: DesktopTokens.monoFamily,
-                      fontSize: TraeWorkFontSizes.bodyXs,
-                      fontWeight: FontWeight.w600,
+                    style: fluentMono(
+                      size: FluentFontSizes.bodyXs,
+                      weight: FontWeight.w600,
                       color: supported
-                          ? colors.onPrimaryContainer
+                          ? tokens.accentPrimary
                           : tokens.textMuted,
                     ),
                   ),
@@ -328,9 +306,9 @@ class _FilePoolItemTile extends StatelessWidget {
                         entry.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: TraeWorkFontSizes.bodySm,
-                          fontWeight: FontWeight.w500,
+                        style: fluentText(
+                          size: FluentFontSizes.bodySm,
+                          weight: FontWeight.w500,
                           color: supported
                               ? tokens.textPrimary
                               : tokens.textMuted,
@@ -338,41 +316,30 @@ class _FilePoolItemTile extends StatelessWidget {
                       ),
                       const SizedBox(height: 1),
                       Text(
-                        supported ? entry.formattedSize : '${entry.formattedSize} · 不适用',
+                        supported
+                            ? entry.formattedSize
+                            : '${entry.formattedSize} · 不适用',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: TraeWorkFontSizes.bodyXs,
+                        style: fluentText(
+                          size: FluentFontSizes.bodyXs,
                           color: tokens.textMuted,
                         ),
                       ),
                     ],
                   ),
                 ),
-                IconButton(
+                FluentButton.icon(
                   tooltip: '载入到「$activeToolTitle」',
-                  iconSize: 15,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 24,
-                    height: 24,
-                  ),
+                  size: FluentButtonSize.sm,
                   onPressed: onOpen,
-                  icon: Icon(
-                    Icons.input_rounded,
-                    color: supported ? colors.primary : tokens.textMuted,
-                  ),
+                  icon: FluentAppIcons.input,
                 ),
-                IconButton(
+                FluentButton.icon(
                   tooltip: '从列表移除',
-                  iconSize: 14,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 22,
-                    height: 22,
-                  ),
+                  size: FluentButtonSize.sm,
                   onPressed: onRemove,
-                  icon: Icon(Icons.close, color: tokens.textMuted),
+                  icon: FluentAppIcons.close,
                 ),
               ],
             ),

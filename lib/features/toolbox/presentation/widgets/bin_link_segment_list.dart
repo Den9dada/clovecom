@@ -1,10 +1,8 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../shared/fluent/fluent.dart';
 import '../../application/bin_link_viewmodel.dart';
-import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/widgets/ds_toast.dart';
-import '../../../../shared/design_system/widgets/ds_widgets.dart';
 import 'bin_link_segment_card.dart';
 import 'bin_link_segment_colors.dart';
 
@@ -14,9 +12,10 @@ class BinLinkSegmentList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final viewModel = context.watch<BinLinkViewModel>();
-    final cs = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
 
-    return Card(
+    return FluentCard(
+      padding: EdgeInsets.zero,
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(10),
         child: Column(
@@ -24,35 +23,47 @@ class BinLinkSegmentList extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.storage_outlined, size: 18, color: cs.primary),
+                Icon(
+                  FluentAppIcons.storage,
+                  size: 18,
+                  color: tokens.accentPrimary,
+                ),
                 const SizedBox(width: 6),
                 Text(
                   'BIN Segments',
-                  style: Theme.of(context).textTheme.titleSmall,
+                  style: fluentText(
+                    size: FluentFontSizes.headingXs,
+                    weight: FontWeight.w600,
+                    color: tokens.textPrimary,
+                  ),
                 ),
                 const Spacer(),
                 Text(
                   '${viewModel.segments.length}',
-                  style: Theme.of(context).textTheme.labelSmall
-                      ?.copyWith(color: cs.onSurfaceVariant),
+                  style: fluentText(
+                    size: FluentFontSizes.bodyXs,
+                    color: tokens.textSecondary,
+                  ),
                 ),
               ],
             ),
             const SizedBox(height: 8),
             if (viewModel.segments.isEmpty)
-              const DsEmptyState(
-                icon: Icons.storage_outlined,
+              const FluentEmptyState(
+                icon: FluentAppIcons.storage,
                 title: '尚未添加片段',
-                subtitle: '点击顶部“导入BIN”或拖入文件',
-                compact: true,
+                description: '点击顶部“导入BIN”或拖入文件',
               )
             else ...[
-              const Divider(),
-              for (var i = 0; i < viewModel.segments.length; i++) ...[
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 4),
+                child: FluentDivider(),
+              ),
+              for (var i = 0; i < viewModel.segments.length; i++)
                 BinLinkSegmentCard(
                   segment: viewModel.segments[i],
                   index: i,
-                  color: binLinkSegmentColor(i, tokens: context.tokens),
+                  color: binLinkSegmentColor(i, tokens: tokens),
                   hasOverlap: viewModel.overlappingPairs.any(
                     (p) => p.i == i || p.j == i,
                   ),
@@ -78,7 +89,6 @@ class BinLinkSegmentList extends StatelessWidget {
                     );
                   },
                 ),
-              ],
             ],
           ],
         ),
@@ -100,6 +110,6 @@ class BinLinkSegmentList extends StatelessWidget {
   void _showError(BuildContext context) {
     final error = context.read<BinLinkViewModel>().lastError;
     if (error == null || error.isEmpty) return;
-    showDsToast(error, kind: DsToastKind.error);
+    showFluentToast(error, kind: FluentToastKind.error);
   }
 }

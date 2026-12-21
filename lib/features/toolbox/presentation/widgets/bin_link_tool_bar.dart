@@ -1,5 +1,6 @@
-import 'package:clovecom/shared/design_system/widgets/app_dropdown.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../../../shared/fluent/fluent.dart';
 
 class BinLinkToolBar extends StatelessWidget {
   const BinLinkToolBar({
@@ -33,73 +34,71 @@ class BinLinkToolBar extends StatelessWidget {
   );
 
   Widget _buildContent(BuildContext context, {required bool compact}) {
-    final cs = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: cs.surfaceContainerLow,
-        border: Border(bottom: BorderSide(color: cs.outlineVariant)),
+        color: tokens.bgControl,
+        border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
       ),
       child: Row(
         children: [
           if (compact)
             _compactMenu(context)
           else ...[
-            _toolButton(
-              context,
-              Icons.upload_file_outlined,
-              '导入BIN',
-              onImportBin,
+            FluentButton(
+              label: '导入BIN',
+              icon: FluentAppIcons.documentUpload,
+              variant: FluentButtonVariant.accent,
+              onPressed: onImportBin,
             ),
             const SizedBox(width: 6),
-            _toolButton(context, Icons.add, '新增HEX段', onAddHexSegment),
-            const SizedBox(width: 6),
-            _toolButton(
-              context,
-              Icons.sort,
-              '自动排列',
-              onAutoArrange,
-              isSecondary: true,
+            FluentButton(
+              label: '新增HEX段',
+              icon: FluentAppIcons.add,
+              variant: FluentButtonVariant.accent,
+              onPressed: onAddHexSegment,
             ),
             const SizedBox(width: 6),
-            _toolButton(
-              context,
-              Icons.warning_amber_outlined,
-              '检查冲突',
-              onCheckConflicts,
-              isSecondary: true,
+            FluentButton(
+              label: '自动排列',
+              icon: FluentAppIcons.sort,
+              onPressed: onAutoArrange,
             ),
             const SizedBox(width: 6),
-            _toolButton(
-              context,
-              Icons.save_alt_outlined,
-              '导出BIN',
-              canExport ? onExport : null,
+            FluentButton(
+              label: '检查冲突',
+              icon: FluentAppIcons.warning,
+              onPressed: onCheckConflicts,
+            ),
+            const SizedBox(width: 6),
+            FluentButton(
+              label: '导出BIN',
+              icon: FluentAppIcons.documentDownload,
+              variant: FluentButtonVariant.accent,
+              onPressed: canExport ? onExport : null,
             ),
           ],
           const Spacer(),
           Text(
             '填充:',
-            style: Theme.of(
-              context,
-            ).textTheme.titleSmall?.copyWith(color: cs.onSurfaceVariant),
+            style: fluentText(
+              size: FluentFontSizes.bodyMd,
+              color: tokens.textSecondary,
+            ),
           ),
           const SizedBox(width: 6),
-          _fillDropdown(context),
+          _fillDropdown(context, tokens),
         ],
       ),
     );
   }
 
   Widget _compactMenu(BuildContext context) {
-    return AppPopupMenuButton<String>(
+    return FluentMenuButton<String>(
       tooltip: '操作',
-      icon: Icon(
-        Icons.menu,
-        size: 24,
-        color: Theme.of(context).colorScheme.onSurface,
-      ),
+      icon: FluentAppIcons.menu,
       onSelected: (v) {
         switch (v) {
           case 'import':
@@ -114,120 +113,84 @@ class BinLinkToolBar extends StatelessWidget {
             if (canExport) onExport();
         }
       },
-      itemBuilder: (context) => [
-        PopupMenuItem(
+      entries: [
+        const FluentMenuItem(
           value: 'import',
-          child: Text('导入BIN', style: Theme.of(context).textTheme.titleSmall),
+          label: '导入BIN',
+          icon: FluentAppIcons.documentUpload,
         ),
-        PopupMenuItem(
+        const FluentMenuItem(
           value: 'add',
-          child: Text('新增HEX段', style: Theme.of(context).textTheme.titleSmall),
+          label: '新增HEX段',
+          icon: FluentAppIcons.add,
         ),
-        PopupMenuItem(
+        const FluentMenuItem(
           value: 'arrange',
-          child: Text('自动排列', style: Theme.of(context).textTheme.titleSmall),
+          label: '自动排列',
+          icon: FluentAppIcons.sort,
         ),
-        PopupMenuItem(
+        const FluentMenuItem(
           value: 'check',
-          child: Text('检查冲突', style: Theme.of(context).textTheme.titleSmall),
+          label: '检查冲突',
+          icon: FluentAppIcons.warning,
         ),
         if (canExport)
-          PopupMenuItem(
+          const FluentMenuItem(
             value: 'export',
-            child: Text('导出BIN', style: Theme.of(context).textTheme.titleSmall),
+            label: '导出BIN',
+            icon: FluentAppIcons.documentDownload,
           ),
       ],
     );
   }
 
-  Widget _toolButton(
-    BuildContext context,
-    IconData icon,
-    String label,
-    VoidCallback? onPressed, {
-    bool isSecondary = false,
-  }) {
-    final commonStyle =
-        (isSecondary ? OutlinedButton.styleFrom : FilledButton.styleFrom)(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
-          minimumSize: const Size(0, 28),
-          textStyle: Theme.of(context).textTheme.titleSmall,
-        );
-    if (isSecondary) {
-      return OutlinedButton.icon(
-        onPressed: onPressed,
-        icon: Icon(icon, size: 20),
-        label: Text(label),
-        style: commonStyle,
-      );
-    }
-    return FilledButton.icon(
-      onPressed: onPressed,
-      icon: Icon(icon, size: 20),
-      label: Text(label),
-      style: commonStyle,
-    );
-  }
-
-  Widget _fillDropdown(BuildContext context) {
-    return AppPopupMenuButton<int>(
-      initialValue: fillByte,
+  Widget _fillDropdown(BuildContext context, FluentDesignTokens tokens) {
+    final entries = <FluentMenuEntry<int>>[
+      for (var i = 0; i < _fillPresets.length; i++)
+        FluentMenuItem<int>(
+          value: _fillPresets[i],
+          label: _fillLabels[i],
+          selected: fillByte == _fillPresets[i],
+        ),
+      const FluentMenuDivider(),
+      const FluentMenuItem<int>(
+        value: -1,
+        label: '自定义...',
+      ),
+    ];
+    return FluentMenuButton<int>(
+      minWidth: 112,
+      alignEnd: true,
       onSelected: onFillByteChanged,
+      entries: entries,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        height: FluentControlHeight.md,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
-          border: Border.all(color: Theme.of(context).colorScheme.outline),
-          borderRadius: BorderRadius.circular(6),
+          color: tokens.bgInput,
+          border: Border.all(color: tokens.borderDefault),
+          borderRadius: FluentRadius.controlBorder,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
               fillByte.toRadixString(16).padLeft(2, '0').toUpperCase(),
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                fontFamily: 'Consolas',
-                fontFamilyFallback: const ['Menlo', 'Courier New', 'MiSans'],
+              style: fluentMono(
+                size: FluentFontSizes.bodyMd,
+                weight: FontWeight.w600,
+                color: tokens.textPrimary,
               ),
             ),
-            const SizedBox(width: 2),
+            const SizedBox(width: 4),
             Icon(
-              Icons.arrow_drop_down,
-              size: 18,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
+              FluentAppIcons.chevronDown,
+              size: 14,
+              color: tokens.textSecondary,
             ),
           ],
         ),
       ),
-      itemBuilder: (context) {
-        final items = <PopupMenuEntry<int>>[];
-        for (var i = 0; i < _fillPresets.length; i++) {
-          items.add(
-            PopupMenuItem<int>(
-              value: _fillPresets[i],
-              height: 32,
-              child: Text(
-                _fillLabels[i],
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  fontFamily: 'Consolas',
-                  fontFamilyFallback: const ['Menlo', 'Courier New', 'MiSans'],
-                ),
-              ),
-            ),
-          );
-        }
-        items.add(const PopupMenuDivider());
-        items.add(
-          PopupMenuItem<int>(
-            value: -1,
-            height: 32,
-            child: Text(
-              '自定义...',
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
-          ),
-        );
-        return items;
-      },
     );
   }
 }

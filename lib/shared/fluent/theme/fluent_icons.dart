@@ -135,4 +135,41 @@ abstract final class FluentAppIcons {
       FluentIcons.arrow_rotate_clockwise_16_regular;
   static const IconData childArrow = FluentIcons.arrow_enter_16_regular;
   static const IconData inbox = FluentIcons.box_16_regular;
+
+  // --- CH34x / 工具箱 ---
+  static const IconData table = FluentIcons.table_16_regular;
+  static const IconData documentAdd = FluentIcons.document_add_16_regular;
+  static const IconData documentEdit = FluentIcons.document_edit_16_regular;
+  static const IconData documentCopy = FluentIcons.document_copy_16_regular;
+  static const IconData documentDownload =
+      FluentIcons.document_arrow_down_16_regular;
+  static const IconData documentUpload =
+      FluentIcons.document_arrow_up_16_regular;
+  static const IconData folderUpload = FluentIcons.folder_arrow_up_16_regular;
+  static const IconData cloudUpload = FluentIcons.cloud_arrow_up_16_regular;
+  static const IconData swapHorizontal = FluentIcons.arrow_swap_16_regular;
+  static const IconData calculator = FluentIcons.calculator_16_regular;
+  static const IconData merge = FluentIcons.merge_16_regular;
+  static const IconData memory = FluentIcons.developer_board_16_regular;
+  static const IconData radar = FluentIcons.radar_20_regular;
+  static const IconData sort = FluentIcons.arrow_sort_16_regular;
+  static const IconData storage = FluentIcons.database_16_regular;
+  static const IconData keyboard = FluentIcons.keyboard_16_regular;
+  static const IconData textFields = FluentIcons.text_t_16_regular;
+  static const IconData linkOff = FluentIcons.link_dismiss_16_regular;
+  static const IconData map = FluentIcons.map_16_regular;
+  static const IconData receipt = FluentIcons.receipt_16_regular;
+  static const IconData restore = FluentIcons.arrow_reset_20_regular;
+  static const IconData circleOutlined = FluentIcons.circle_16_regular;
+  static const IconData checkboxChecked =
+      FluentIcons.checkbox_checked_16_regular;
+  static const IconData checkboxUnchecked =
+      FluentIcons.checkbox_unchecked_16_regular;
+  static const IconData checkboxIndeterminate =
+      FluentIcons.checkbox_indeterminate_16_regular;
+  static const IconData radioChecked = FluentIcons.radio_button_16_filled;
+  static const IconData radioUnchecked = FluentIcons.radio_button_16_regular;
+  static const IconData tune = FluentIcons.options_16_regular;
+  static const IconData hexagon = FluentIcons.cube_16_regular;
+  static const IconData input = FluentIcons.arrow_enter_left_20_regular;
 }

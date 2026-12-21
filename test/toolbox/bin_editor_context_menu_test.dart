@@ -8,10 +8,11 @@ import 'package:clovecom/features/toolbox/presentation/toolbox_tool_registry.dar
 import 'package:clovecom/features/toolbox/presentation/tools/hxe_tool.dart';
 import 'package:clovecom/features/toolbox/presentation/widgets/bin_editor_context_menu.dart';
 import 'package:clovecom/features/toolbox/presentation/widgets/hex_ascii_viewer.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 void main() {
@@ -175,10 +176,8 @@ void main() {
       await tester.pumpWidget(
         ChangeNotifierProvider.value(
           value: pool,
-          child: const MaterialApp(
-            home: Scaffold(
-              body: SizedBox(width: 1200, height: 800, child: HxeTool()),
-            ),
+          child: const FluentApp(
+            home: SizedBox(width: 1200, height: 800, child: HxeTool()),
           ),
         ),
       );
@@ -336,7 +335,7 @@ void main() {
       await tester.enterText(find.byKey(const ValueKey('select_range_start')), '2');
       await tester.enterText(find.byKey(const ValueKey('select_range_length')), '3');
       await tester.pump();
-      final endField = tester.widget<TextField>(
+      final endField = tester.widget<FluentTextBox>(
         find.byKey(const ValueKey('select_range_end')),
       );
       expect(endField.controller?.text, '4');
@@ -392,19 +391,17 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              width: 900,
-              height: 400,
-              child: StatefulBuilder(
-                builder: (context, setState) => HexAsciiViewer(
-                  bytes: List<int>.unmodifiable(bytes),
-                  controller: controller,
-                  onByteChanged: (index, value) {
-                    setState(() => bytes[index] = value);
-                  },
-                ),
+        FluentApp(
+          home: SizedBox(
+            width: 900,
+            height: 400,
+            child: StatefulBuilder(
+              builder: (context, setState) => HexAsciiViewer(
+                bytes: List<int>.unmodifiable(bytes),
+                controller: controller,
+                onByteChanged: (index, value) {
+                  setState(() => bytes[index] = value);
+                },
               ),
             ),
           ),
@@ -456,15 +453,13 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              width: 900,
-              height: 400,
-              child: HexAsciiViewer(
-                bytes: bytes,
-                controller: controller,
-              ),
+        FluentApp(
+          home: SizedBox(
+            width: 900,
+            height: 400,
+            child: HexAsciiViewer(
+              bytes: bytes,
+              controller: controller,
             ),
           ),
         ),

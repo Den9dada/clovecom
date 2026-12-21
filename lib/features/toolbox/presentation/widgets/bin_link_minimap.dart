@@ -1,8 +1,7 @@
-import 'package:material_ui/material_ui.dart';
-
-import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/theme/app_design_tokens.dart';
 import 'package:clovecom_core/shared/binary/bin_link_segment.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../../../shared/fluent/fluent.dart';
 import 'bin_link_segment_colors.dart';
 
 class BinLinkMinimap extends StatelessWidget {
@@ -27,7 +26,7 @@ class BinLinkMinimap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
 
     return SizedBox(
       width: width,
@@ -37,23 +36,23 @@ class BinLinkMinimap extends StatelessWidget {
             height: 28,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: cs.surfaceContainerLow,
+              color: tokens.bgControl,
               borderRadius: const BorderRadius.vertical(
                 top: Radius.circular(8),
               ),
             ),
             child: Text(
               'M',
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                fontSize: TraeWorkFontSizes.bodyXs,
-                color: cs.onSurfaceVariant,
+              style: fluentText(
+                size: FluentFontSizes.bodyXs,
+                color: tokens.textSecondary,
               ),
             ),
           ),
           Expanded(
             child: Container(
               decoration: BoxDecoration(
-                border: Border.all(color: cs.outlineVariant),
+                border: Border.all(color: tokens.borderSubtle),
                 borderRadius: const BorderRadius.vertical(
                   bottom: Radius.circular(8),
                 ),
@@ -72,9 +71,9 @@ class BinLinkMinimap extends StatelessWidget {
                       layoutRevision: layoutRevision,
                       scrollRatio: scrollRatio,
                       viewportRatio: viewportRatio,
-                      bgColor: cs.surfaceContainerLow,
-                      accentColor: cs.primary,
-                      tokens: context.tokens,
+                      bgColor: tokens.bgControl,
+                      accentColor: tokens.accentPrimary,
+                      tokens: tokens,
                     ),
                   ),
                 ),
@@ -108,7 +107,7 @@ class _MinimapPainter extends CustomPainter {
   final double viewportRatio;
   final Color bgColor;
   final Color accentColor;
-  final AppDesignTokens tokens;
+  final FluentDesignTokens tokens;
 
   @override
   void paint(Canvas canvas, Size size) {

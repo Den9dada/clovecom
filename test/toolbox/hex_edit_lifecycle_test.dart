@@ -1,7 +1,8 @@
 import 'package:clovecom/features/toolbox/domain/bin_file_entry.dart';
 import 'package:clovecom/features/toolbox/presentation/widgets/hex_ascii_viewer.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Future<void> selectFirstByte(WidgetTester tester) async {
@@ -17,24 +18,22 @@ void main() {
   testWidgets('半字节失焦丢弃，完整输入与撤销使用文档内容', (tester) async {
     final doc = BinFileEntry(name: 'a', path: '', bytes: [1, 2]);
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: StatefulBuilder(
-            builder: (context, setState) => Column(
-              children: [
-                TextButton(
-                  onPressed: () => setState(doc.undo),
-                  child: const Text('撤销'),
+      FluentApp(
+        home: StatefulBuilder(
+          builder: (context, setState) => Column(
+            children: [
+              FluentButton(
+                onPressed: () => setState(doc.undo),
+                label: '撤销',
+              ),
+              Expanded(
+                child: HexAsciiViewer(
+                  bytes: doc.currentBytes,
+                  onByteChanged: (index, value) =>
+                      setState(() => doc.replace(index, [value])),
                 ),
-                Expanded(
-                  child: HexAsciiViewer(
-                    bytes: doc.currentBytes,
-                    onByteChanged: (index, value) =>
-                        setState(() => doc.replace(index, [value])),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -66,25 +65,23 @@ void main() {
     final second = BinFileEntry(name: 'b', path: '', bytes: [1, 3]);
     var doc = first;
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: StatefulBuilder(
-            builder: (context, setState) => Column(
-              children: [
-                TextButton(
-                  onPressed: () => setState(() => doc = second),
-                  child: const Text('切换'),
+      FluentApp(
+        home: StatefulBuilder(
+          builder: (context, setState) => Column(
+            children: [
+              FluentButton(
+                onPressed: () => setState(() => doc = second),
+                label: '切换',
+              ),
+              Expanded(
+                child: HexAsciiViewer(
+                  key: ValueKey(doc),
+                  bytes: doc.currentBytes,
+                  onByteChanged: (index, value) =>
+                      setState(() => doc.replace(index, [value])),
                 ),
-                Expanded(
-                  child: HexAsciiViewer(
-                    key: ValueKey(doc),
-                    bytes: doc.currentBytes,
-                    onByteChanged: (index, value) =>
-                        setState(() => doc.replace(index, [value])),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

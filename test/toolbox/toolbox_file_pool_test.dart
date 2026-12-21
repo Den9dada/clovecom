@@ -169,10 +169,10 @@ void main() {
     final item = find.byKey(const ValueKey('toolbox-file-pool-item-fw.bin'));
     expect(item, findsOneWidget);
     final binLinkVm = _readVmInside<BinLinkViewModel>(tester, BinLinkTool);
-    final inkWell = tester.widget<InkWell>(item);
-    expect(inkWell.onDoubleTap, isNotNull);
+    final tile = tester.widget<GestureDetector>(item);
+    expect(tile.onDoubleTap, isNotNull);
     await tester.runAsync(() async {
-      inkWell.onDoubleTap!();
+      tile.onDoubleTap!();
       for (var i = 0; i < 40 && binLinkVm.segments.isEmpty; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 50));
       }

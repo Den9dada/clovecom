@@ -1,20 +1,17 @@
 import 'package:clovecom/shared/platform/file_dialogs.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../shared/design_system/desktop_theme.dart';
+import '../../../../shared/fluent/fluent.dart';
 import '../../../../shared/workbench/status_bar_service.dart';
-import '../toolbox_tool_registry.dart';
-import '../../../../shared/design_system/widgets/ds_toast.dart';
-import '../../../../shared/design_system/widgets/ds_widgets.dart';
 import '../../application/bin_link_viewmodel.dart';
+import '../toolbox_tool_registry.dart';
 import '../widgets/bin_link_minimap.dart';
 import '../widgets/bin_link_segment_layout.dart';
 import '../widgets/bin_link_segment_list.dart';
 import '../widgets/bin_link_tool_bar.dart';
 import '../widgets/hex_ascii_viewer.dart';
 import '../widgets/toolbox_tool_shell.dart';
-import '../../../../shared/design_system/widgets/tool_split_view.dart';
 
 class BinLinkTool extends StatelessWidget {
   const BinLinkTool({super.key});
@@ -28,19 +25,18 @@ class BinLinkTool extends StatelessWidget {
       allowedExtensions: const ['.bin'],
       errorOf: (vm) => vm.lastError,
       buildStatus: (ctx, vm) {
-        final tokens = ctx.tokens;
+        final tokens = ctx.fluentTokens;
         if (vm.lastError != null && vm.lastError!.isNotEmpty) {
           return StatusBarInfo(
             text: vm.lastError!,
-            icon: Icons.error_outline,
+            icon: FluentAppIcons.error,
             color: tokens.statusError,
           );
         }
         if (vm.hasConflicts) {
           return StatusBarInfo(
-            text:
-                '${vm.segments.length} 个段 | ${vm.totalUsedFormatted} | 检测到重叠',
-            icon: Icons.warning_amber,
+            text: '${vm.segments.length} 个段 | ${vm.totalUsedFormatted} | 检测到重叠',
+            icon: FluentAppIcons.warning,
             color: tokens.statusWarning,
           );
         }
@@ -48,7 +44,7 @@ class BinLinkTool extends StatelessWidget {
           var text = '${vm.segments.length} 个段 | ${vm.totalUsedFormatted}';
           final crc = vm.outputCrc32Hex;
           if (vm.outputCrc32 != null) text += ' | CRC32: $crc';
-          return StatusBarInfo(text: text, icon: Icons.call_merge_outlined);
+          return StatusBarInfo(text: text, icon: FluentAppIcons.merge);
         }
         return const StatusBarInfo(text: '就绪 — 拖入或打开 BIN 文件');
       },
@@ -57,24 +53,25 @@ class BinLinkTool extends StatelessWidget {
         dragging: false,
         onCustomFill: () {
           final ctrl = TextEditingController(text: vm.fillByteHex);
-          showDialog(
+          showFluentDialog<void>(
             context: ctx,
-            builder: (dialogCtx) => DsDialog(
+            builder: (dialogCtx) => FluentDialog(
               title: const Text('自定义填充值'),
-              content: DsInput(
+              content: FluentTextBox(
                 controller: ctrl,
                 autofocus: true,
                 expand: true,
+                mono: true,
                 placeholder: '输入单字节HEX值，如 FF',
               ),
               actions: [
-                DsButton(
+                FluentButton(
                   label: '取消',
                   onPressed: () => Navigator.pop(dialogCtx),
                 ),
-                DsButton(
+                FluentButton(
                   label: '确认',
-                  variant: DsButtonVariant.brand,
+                  variant: FluentButtonVariant.accent,
                   onPressed: () {
                     vm.setFillByte(ctrl.text);
                     Navigator.pop(dialogCtx);
@@ -83,7 +80,7 @@ class BinLinkTool extends StatelessWidget {
                 ),
               ],
             ),
-          );
+          ).whenComplete(ctrl.dispose);
         },
         onImportBin: () async {
           final paths = await FileDialogs.openPaths(
@@ -164,11 +161,11 @@ class _BinLinkToolContentState extends State<_BinLinkToolContent> {
           final vm = context.read<BinLinkViewModel>();
           final msg = vm.checkConflicts();
           if (context.mounted) {
-            showDsToast(
+            showFluentToast(
               msg,
               kind: vm.hasConflicts
-                  ? DsToastKind.warning
-                  : DsToastKind.success,
+                  ? FluentToastKind.warning
+                  : FluentToastKind.success,
             );
           }
         },
@@ -205,7 +202,7 @@ class _BinLinkToolContentState extends State<_BinLinkToolContent> {
         return Column(
           children: [
             Expanded(flex: 1, child: layout),
-            const Divider(height: 1),
+            const FluentDivider(),
             Expanded(
               flex: 4,
               child: Row(
@@ -252,19 +249,18 @@ class _BinLinkToolContentState extends State<_BinLinkToolContent> {
   }
 
   Widget _buildDragOverlay(BuildContext context) {
+    final tokens = context.fluentTokens;
     return Positioned.fill(
       child: Container(
-        color: Theme.of(
-          context,
-        ).colorScheme.primaryContainer.withValues(alpha: 0.15),
+        color: tokens.accentSubtle,
         alignment: Alignment.center,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
           decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surface,
-            borderRadius: BorderRadius.circular(12),
+            color: tokens.bgElevated,
+            borderRadius: FluentRadius.overlayBorder,
             border: Border.all(
-              color: Theme.of(context).colorScheme.primary,
+              color: tokens.accentPrimary,
               width: 2,
             ),
           ),
@@ -272,13 +268,17 @@ class _BinLinkToolContentState extends State<_BinLinkToolContent> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                Icons.upload_file,
-                color: Theme.of(context).colorScheme.primary,
+                FluentAppIcons.documentUpload,
+                color: tokens.accentPrimary,
               ),
               const SizedBox(width: 8),
               Text(
                 '拖放BIN文件到此处导入',
-                style: Theme.of(context).textTheme.titleSmall,
+                style: fluentText(
+                  size: FluentFontSizes.headingXs,
+                  weight: FontWeight.w600,
+                  color: tokens.textPrimary,
+                ),
               ),
             ],
           ),
@@ -290,35 +290,38 @@ class _BinLinkToolContentState extends State<_BinLinkToolContent> {
   void _showAddHexDialog(BuildContext context) {
     final addressCtrl = TextEditingController();
     final hexCtrl = TextEditingController();
-    showDialog(
+    showFluentDialog<void>(
       context: context,
-      builder: (ctx) => DsDialog(
+      builder: (ctx) => FluentDialog(
         title: const Text('新增HEX片段'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            DsInput(
+            FluentTextBox(
               controller: addressCtrl,
               autofocus: true,
               expand: true,
+              mono: true,
               label: '片段地址',
               placeholder: '支持十六进制(0x...)或十进制',
             ),
             const SizedBox(height: 12),
-            DsInput(
+            FluentTextBox(
               controller: hexCtrl,
               maxLines: 4,
+              minLines: 3,
               expand: true,
+              mono: true,
               label: 'HEX数据',
               placeholder: '输入十六进制字节，如: 48 65 6C 6C 6F',
             ),
           ],
         ),
         actions: [
-          DsButton(label: '取消', onPressed: () => Navigator.pop(ctx)),
-          DsButton(
+          FluentButton(label: '取消', onPressed: () => Navigator.pop(ctx)),
+          FluentButton(
             label: '添加',
-            variant: DsButtonVariant.brand,
+            variant: FluentButtonVariant.accent,
             onPressed: () async {
               final vm = context.read<BinLinkViewModel>();
               final address = addressCtrl.text;
@@ -330,12 +333,15 @@ class _BinLinkToolContentState extends State<_BinLinkToolContent> {
           ),
         ],
       ),
-    );
+    ).whenComplete(() {
+      addressCtrl.dispose();
+      hexCtrl.dispose();
+    });
   }
 
   void _showError(BuildContext context) {
     final error = context.read<BinLinkViewModel>().lastError;
     if (error == null || error.isEmpty) return;
-    showDsToast(error, kind: DsToastKind.error);
+    showFluentToast(error, kind: FluentToastKind.error);
   }
 }

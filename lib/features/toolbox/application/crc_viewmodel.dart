@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 
 import '../domain/crc_file_entry.dart';
 import 'package:clovecom_core/shared/checksum/crc_params.dart';

@@ -2,10 +2,9 @@
 //
 // 单行位域显示和编辑：位范围、字段名、权限、物理值解读、编辑输入框
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 
-import '../../../../shared/design_system/theme/app_design_tokens.dart';
-import '../../../../shared/design_system/widgets/ds_widgets.dart';
+import '../../../../shared/fluent/fluent.dart';
 import '../../domain/i2c_register_map.dart';
 
 class I2cBitFieldRow extends StatefulWidget {
@@ -28,6 +27,7 @@ class I2cBitFieldRow extends StatefulWidget {
 
 class _I2cBitFieldRowState extends State<I2cBitFieldRow> {
   late TextEditingController _controller;
+  late FocusNode _focusNode;
   int _lastValue = 0;
 
   @override
@@ -35,6 +35,11 @@ class _I2cBitFieldRowState extends State<I2cBitFieldRow> {
     super.initState();
     _lastValue = widget.bitField.extract(widget.currentFullValue);
     _controller = TextEditingController(text: _formatValue(_lastValue));
+    _focusNode = FocusNode()..addListener(_handleFocusChange);
+  }
+
+  void _handleFocusChange() {
+    if (!_focusNode.hasFocus) _onEditingComplete();
   }
 
   @override
@@ -86,9 +91,10 @@ class _I2cBitFieldRowState extends State<I2cBitFieldRow> {
   @override
   Widget build(BuildContext context) {
     final bf = widget.bitField;
-    final cs = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
     final isReadOnly = bf.isReadOnly;
     final bitStr = bf.msb == bf.lsb ? '${bf.msb}' : '${bf.msb}:${bf.lsb}';
+    final unit = _unit;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -101,17 +107,15 @@ class _I2cBitFieldRowState extends State<I2cBitFieldRow> {
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(vertical: 2),
             decoration: BoxDecoration(
-              color: cs.surfaceContainerHighest,
+              color: tokens.bgHover,
               borderRadius: BorderRadius.circular(3),
             ),
             child: Text(
               bitStr,
-              style: TextStyle(
-                fontSize: TraeWorkFontSizes.bodyMd,
-                fontFamily: 'Consolas',
-                fontFamilyFallback: const ['Menlo', 'Courier New', 'MiSans'],
-                fontWeight: FontWeight.w600,
-                color: cs.onSurface,
+              style: fluentMono(
+                size: FluentFontSizes.bodyMd,
+                weight: FontWeight.w600,
+                color: tokens.textPrimary,
               ),
             ),
           ),
@@ -126,21 +130,22 @@ class _I2cBitFieldRowState extends State<I2cBitFieldRow> {
                   children: [
                     Text(
                       bf.fieldName,
-                      style: const TextStyle(
-                        fontSize: TraeWorkFontSizes.bodyMd,
-                        fontWeight: FontWeight.w600,
+                      style: fluentText(
+                        size: FluentFontSizes.bodyMd,
+                        weight: FontWeight.w600,
+                        color: tokens.textPrimary,
                       ),
                     ),
                     const SizedBox(width: 4),
-                    _accessChip(bf.access, cs),
+                    _accessChip(bf.access),
                   ],
                 ),
                 if (bf.description.isNotEmpty)
                   Text(
                     _firstLine(bf.description),
-                    style: TextStyle(
-                      fontSize: TraeWorkFontSizes.bodySm,
-                      color: cs.onSurfaceVariant,
+                    style: fluentText(
+                      size: FluentFontSizes.bodySm,
+                      color: tokens.textSecondary,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -155,16 +160,14 @@ class _I2cBitFieldRowState extends State<I2cBitFieldRow> {
               width: 80,
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
-                color: cs.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(4),
+                color: tokens.bgHover,
+                borderRadius: FluentRadius.controlBorder,
               ),
               child: Text(
                 _formatValue(bf.extract(widget.currentFullValue)),
-                style: TextStyle(
-                  fontSize: TraeWorkFontSizes.bodyMd,
-                  fontFamily: 'Consolas',
-                  fontFamilyFallback: const ['Menlo', 'Courier New', 'MiSans'],
-                  color: cs.onSurfaceVariant,
+                style: fluentMono(
+                  size: FluentFontSizes.bodyMd,
+                  color: tokens.textSecondary,
                 ),
                 textAlign: TextAlign.center,
               ),
@@ -172,31 +175,27 @@ class _I2cBitFieldRowState extends State<I2cBitFieldRow> {
           else
             SizedBox(
               width: 110,
-              height: 30,
-              child: TextField(
+              child: FluentTextBox(
                 controller: _controller,
-                enabled: !isReadOnly,
+                focusNode: _focusNode,
+                height: 30,
+                mono: true,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: TraeWorkFontSizes.bodyMd,
-                  fontFamily: 'Consolas',
-                  fontFamilyFallback: ['Menlo', 'Courier New', 'MiSans'],
-                ),
-                decoration: InputDecoration(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 4,
-                  ),
-                  border: const OutlineInputBorder(),
-                  isDense: true,
-                  suffixText: _unit,
-                  suffixStyle: TextStyle(
-                    fontSize: TraeWorkFontSizes.bodyXs,
-                    color: cs.onSurfaceVariant,
-                  ),
-                ),
+                fontSize: FluentFontSizes.bodyMd,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                suffix: unit != null
+                    ? Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: Text(
+                          unit,
+                          style: fluentText(
+                            size: FluentFontSizes.bodyXs,
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                      )
+                    : null,
                 onSubmitted: (_) => _onEditingComplete(),
-                onEditingComplete: _onEditingComplete,
               ),
             ),
         ],
@@ -204,16 +203,18 @@ class _I2cBitFieldRowState extends State<I2cBitFieldRow> {
     );
   }
 
-  Widget _accessChip(String access, ColorScheme cs) {
+  Widget _accessChip(String access) {
     final isRO = access == 'R';
-    return DsTag(
+    return FluentTag(
       label: access,
-      variant: isRO ? DsTagVariant.warning : DsTagVariant.info,
+      variant: isRO ? FluentTagVariant.warning : FluentTagVariant.info,
     );
   }
 
   @override
   void dispose() {
+    _focusNode.removeListener(_handleFocusChange);
+    _focusNode.dispose();
     _controller.dispose();
     super.dispose();
   }

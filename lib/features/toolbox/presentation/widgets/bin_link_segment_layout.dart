@@ -1,8 +1,7 @@
-import 'package:material_ui/material_ui.dart';
-
-import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/theme/app_design_tokens.dart';
 import 'package:clovecom_core/shared/binary/bin_link_segment.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../../../shared/fluent/fluent.dart';
 import 'bin_link_segment_colors.dart';
 
 class BinLinkSegmentLayout extends StatelessWidget {
@@ -25,58 +24,59 @@ class BinLinkSegmentLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
     final enabled = segments.where((s) => s.enabled).toList();
 
-    return Card(
+    return FluentCard(
+      padding: EdgeInsets.zero,
       child: Column(
         children: [
           Container(
             height: 28,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
-              color: cs.surfaceContainerLow,
+              color: tokens.bgSidebar,
               borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(11),
+                top: Radius.circular(7),
               ),
-              border: Border(bottom: BorderSide(color: cs.outlineVariant)),
+              border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
             ),
             child: Row(
               children: [
-                Icon(Icons.map_outlined, size: 14, color: cs.primary),
+                Icon(
+                  FluentAppIcons.map,
+                  size: 14,
+                  color: tokens.accentPrimary,
+                ),
                 const SizedBox(width: 6),
                 Text(
                   'Segment Layout',
-                  style: Theme.of(context).textTheme.labelMedium,
+                  style: fluentText(
+                    size: FluentFontSizes.bodySm,
+                    weight: FontWeight.w600,
+                    color: tokens.textPrimary,
+                  ),
                 ),
                 const Spacer(),
                 Text(
                   '0x${previewBaseAddress.toRadixString(16).toUpperCase()}',
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    fontFamily: 'Consolas',
-                    fontFamilyFallback: const [
-                      'Menlo',
-                      'Courier New',
-                      'MiSans',
-                    ],
-                    color: cs.onSurfaceVariant,
+                  style: fluentMono(
+                    size: FluentFontSizes.bodyXs,
+                    color: tokens.textSecondary,
                   ),
                 ),
                 Text(
                   ' ~ ',
-                  style: Theme.of(context).textTheme.labelSmall
-                      ?.copyWith(color: cs.onSurfaceVariant),
+                  style: fluentText(
+                    size: FluentFontSizes.bodyXs,
+                    color: tokens.textSecondary,
+                  ),
                 ),
                 Text(
                   '0x${previewEndAddress.toRadixString(16).toUpperCase()}',
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    fontFamily: 'Consolas',
-                    fontFamilyFallback: const [
-                      'Menlo',
-                      'Courier New',
-                      'MiSans',
-                    ],
-                    color: cs.onSurfaceVariant,
+                  style: fluentMono(
+                    size: FluentFontSizes.bodyXs,
+                    color: tokens.textSecondary,
                   ),
                 ),
               ],
@@ -95,11 +95,11 @@ class BinLinkSegmentLayout extends StatelessWidget {
                       endAddress: previewEndAddress,
                       overlappingPairs: overlappingPairs,
                       layoutRevision: layoutRevision,
-                      bgColor: cs.surface,
-                      textColor: cs.onSurface,
-                      subtleColor: cs.onSurfaceVariant,
-                      errorColor: cs.error,
-                      tokens: context.tokens,
+                      bgColor: tokens.bgCanvas,
+                      textColor: tokens.textPrimary,
+                      subtleColor: tokens.textSecondary,
+                      errorColor: tokens.statusError,
+                      tokens: tokens,
                     ),
                   );
                 },
@@ -135,7 +135,7 @@ class _SegmentLayoutPainter extends CustomPainter {
   final Color textColor;
   final Color subtleColor;
   final Color errorColor;
-  final AppDesignTokens tokens;
+  final FluentDesignTokens tokens;
 
   static const _barH = 24.0;
 
@@ -209,10 +209,8 @@ class _SegmentLayoutPainter extends CustomPainter {
       final addrTP = TextPainter(
         text: TextSpan(
           text: addrText,
-          style: TextStyle(
-            fontSize: TraeWorkFontSizes.dataAnnotation,
-            fontFamily: 'Consolas',
-            fontFamilyFallback: const ['Menlo', 'Courier New', 'MiSans'],
+          style: fluentMono(
+            size: FluentFontSizes.dataAnnotation,
             color: dataW > 50 ? textColor : subtleColor,
           ),
         ),
@@ -234,9 +232,9 @@ class _SegmentLayoutPainter extends CustomPainter {
     final tp = TextPainter(
       text: TextSpan(
         text: '暂无启用的分段',
-        style: TextStyle(
+        style: fluentText(
           color: subtleColor,
-          fontSize: TraeWorkFontSizes.bodyMd,
+          size: FluentFontSizes.bodyMd,
         ),
       ),
       textDirection: TextDirection.ltr,

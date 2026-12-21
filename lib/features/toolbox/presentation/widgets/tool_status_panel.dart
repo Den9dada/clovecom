@@ -1,4 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../../../shared/fluent/fluent.dart';
 
 class ToolStatusPanel extends StatelessWidget {
   const ToolStatusPanel({
@@ -16,42 +18,46 @@ class ToolStatusPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
     final hasError = error != null && error!.isNotEmpty;
 
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: hasError
-            ? colorScheme.errorContainer.withValues(alpha: 0.35)
-            : colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(8),
+        color: hasError ? tokens.statusErrorBg : tokens.bgControl,
+        borderRadius: FluentRadius.overlayBorder,
         border: Border.all(
-          color: hasError ? colorScheme.error : colorScheme.outlineVariant,
+          color: hasError ? tokens.statusError : tokens.borderSubtle,
         ),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(
-            hasError ? Icons.error_outline : Icons.info_outline,
+            hasError ? FluentAppIcons.error : FluentAppIcons.info,
             size: 16,
-            color: hasError ? colorScheme.error : colorScheme.primary,
+            color: hasError ? tokens.statusError : tokens.accentPrimary,
           ),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: Theme.of(context).textTheme.labelLarge),
+                Text(
+                  title,
+                  style: fluentText(
+                    size: FluentFontSizes.bodyMd,
+                    weight: FontWeight.w600,
+                    color: tokens.textPrimary,
+                  ),
+                ),
                 const SizedBox(height: 3),
                 Text(
                   hasError ? error! : message,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: hasError
-                        ? colorScheme.error
-                        : colorScheme.onSurfaceVariant,
+                  style: fluentText(
+                    size: FluentFontSizes.bodySm,
+                    color: hasError ? tokens.statusError : tokens.textSecondary,
                   ),
                 ),
               ],
@@ -59,11 +65,11 @@ class ToolStatusPanel extends StatelessWidget {
           ),
           if (hasError && onDismissError != null) ...[
             const SizedBox(width: 8),
-            IconButton(
+            FluentButton.icon(
               onPressed: onDismissError,
               tooltip: '关闭错误提示',
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.close, size: 16),
+              size: FluentButtonSize.sm,
+              icon: FluentAppIcons.close,
             ),
           ],
         ],

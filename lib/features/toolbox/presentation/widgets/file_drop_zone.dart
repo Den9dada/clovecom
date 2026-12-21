@@ -1,9 +1,8 @@
-import 'package:desktop_drop/desktop_drop.dart';
 import 'package:clovecom/shared/platform/file_dialogs.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:desktop_drop/desktop_drop.dart';
+import 'package:flutter/widgets.dart';
 
-import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/widgets/ds_toast.dart';
+import '../../../../shared/fluent/fluent.dart';
 
 class FileDropZone extends StatefulWidget {
   const FileDropZone({
@@ -30,7 +29,7 @@ class _FileDropZoneState extends State<FileDropZone> {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
+    final tokens = context.fluentTokens;
     final borderColor = _dragging ? tokens.accentPrimary : tokens.borderDefault;
 
     return DropTarget(
@@ -50,7 +49,7 @@ class _FileDropZoneState extends State<FileDropZone> {
           color: _dragging
               ? Color.alphaBlend(tokens.accentSubtle, tokens.bgSidebar)
               : tokens.bgSidebar,
-          borderRadius: AppRadius.lgBorder,
+          borderRadius: FluentRadius.overlayBorder,
           border: Border.all(color: borderColor, width: _dragging ? 2 : 1),
         ),
         child: Column(
@@ -58,12 +57,16 @@ class _FileDropZoneState extends State<FileDropZone> {
           children: [
             Row(
               children: [
-                Icon(Icons.upload_file_outlined, color: tokens.accentPrimary),
+                Icon(FluentAppIcons.documentUpload, color: tokens.accentPrimary),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     widget.title,
-                    style: Theme.of(context).textTheme.titleSmall,
+                    style: fluentText(
+                      size: FluentFontSizes.headingXs,
+                      weight: FontWeight.w600,
+                      color: tokens.textPrimary,
+                    ),
                   ),
                 ),
               ],
@@ -71,15 +74,16 @@ class _FileDropZoneState extends State<FileDropZone> {
             const SizedBox(height: 6),
             Text(
               widget.subtitle,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              style: fluentText(
+                size: FluentFontSizes.bodySm,
                 color: tokens.textSecondary,
               ),
             ),
             const SizedBox(height: 10),
-            OutlinedButton.icon(
+            FluentButton(
+              label: '选择文件',
+              icon: FluentAppIcons.folderOpen,
               onPressed: _pickFiles,
-              icon: const Icon(Icons.folder_open_outlined, size: 16),
-              label: const Text('选择文件'),
             ),
           ],
         ),
@@ -102,7 +106,7 @@ class _FileDropZoneState extends State<FileDropZone> {
     }
     final accepted = paths.where(_isAllowed).toList();
     if (accepted.length != paths.length && mounted) {
-      showDsToast('包含不支持的文件类型，已忽略', kind: DsToastKind.warning);
+      showFluentToast('包含不支持的文件类型，已忽略', kind: FluentToastKind.warning);
     }
     if (accepted.isEmpty) {
       return;

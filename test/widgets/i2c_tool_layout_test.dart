@@ -5,8 +5,9 @@ import 'package:clovecom/features/ch34x/presentation/widgets/i2c_register_card.d
 import 'package:clovecom/features/ch34x/presentation/widgets/i2c_register_list.dart';
 import 'package:clovecom/features/ch34x/presentation/widgets/i2c_register_tab.dart';
 import 'package:clovecom/features/ch34x/presentation/widgets/i2c_transform_tab.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 class _RegisterViewModel extends I2cToolViewModel {
@@ -43,16 +44,14 @@ void main() {
     Size size = narrow,
   }) async {
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Align(
-            alignment: Alignment.topLeft,
-            child: SizedBox.fromSize(
-              size: size,
-              child: viewModel == null
-                  ? tab
-                  : ChangeNotifierProvider.value(value: viewModel, child: tab),
-            ),
+      FluentApp(
+        home: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox.fromSize(
+            size: size,
+            child: viewModel == null
+                ? tab
+                : ChangeNotifierProvider.value(value: viewModel, child: tab),
           ),
         ),
       ),
@@ -69,6 +68,8 @@ void main() {
     final scroll = find.descendant(of: list, matching: find.byType(Scrollable));
     final first = find.descendant(of: list, matching: find.text('寄存器甲'));
     await tester.scrollUntilVisible(first, 56, scrollable: scroll);
+    await tester.ensureVisible(first);
+    await tester.pumpAndSettle();
     await tester.tap(first);
     await tester.pump(const Duration(milliseconds: 350));
     expect(
@@ -81,6 +82,8 @@ void main() {
 
     final second = find.descendant(of: list, matching: find.text('寄存器乙'));
     await tester.scrollUntilVisible(second, 36, scrollable: scroll);
+    await tester.ensureVisible(second);
+    await tester.pumpAndSettle();
     await tester.tap(second);
     await tester.pump(const Duration(milliseconds: 350));
     expect(
@@ -111,11 +114,11 @@ void main() {
       matching: find.byType(SingleChildScrollView),
     );
     final nameField = find
-        .descendant(of: editor, matching: find.byType(TextField))
+        .descendant(of: editor, matching: find.byType(FluentTextBox))
         .first;
     await tester.enterText(nameField, '正在编辑');
     await mount(tester, tab, size: const Size(1080, 640));
-    expect(tester.widget<TextField>(nameField).controller?.text, '正在编辑');
+    expect(tester.widget<FluentTextBox>(nameField).controller?.text, '正在编辑');
     expect(tester.takeException(), isNull);
   });
 
@@ -130,7 +133,7 @@ void main() {
     );
     final log = find.ancestor(
       of: find.text('通信日志'),
-      matching: find.byType(Card),
+      matching: find.byType(FluentCard),
     );
     final grip = find.byWidgetPredicate(
       (widget) =>

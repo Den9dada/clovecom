@@ -1,16 +1,15 @@
 import 'dart:async';
 
+import 'package:clovecom_core/shared/binary/bin_fill_pattern.dart';
+import 'package:clovecom_core/shared/binary/hex_text_parser.dart';
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../shared/design_system/widgets/ds_toast.dart';
-import '../../../../shared/design_system/widgets/ds_widgets.dart';
+import '../../../../shared/fluent/fluent.dart';
 import '../../../../shared/workbench/status_bar_service.dart';
 import '../../application/hxe_viewmodel.dart';
 import '../../domain/bin_file_entry.dart';
-import 'package:clovecom_core/shared/binary/bin_fill_pattern.dart';
-import 'package:clovecom_core/shared/binary/hex_text_parser.dart';
 import '../toolbox_tool_registry.dart';
 import '../widgets/bin_editor_context_menu.dart';
 import '../widgets/hex_ascii_viewer.dart';
@@ -36,7 +35,7 @@ class HxeTool extends StatelessWidget {
           text: count > 0
               ? '$count 个文件 · ${vm.fileName} · ${HxeViewModel.formatBytes(vm.bytes.length)}${vm.hasUnsavedChanges ? ' · 未保存' : ''}'
               : '就绪 — 拖入 HEX/BIN 文件或在右侧文件列表中双击载入',
-          icon: count > 0 ? Icons.insert_drive_file : null,
+          icon: count > 0 ? FluentAppIcons.file : null,
         );
       },
       onImportPaths: (vm, paths) => vm.importPaths(paths),
@@ -149,13 +148,14 @@ class _HxeToolContentState extends State<_HxeToolContent> {
 
       case HexViewerAction.copyOffset:
         if (vm.bytes.isEmpty) return false;
-        final offset = _viewerController.selection?.start ??
+        final offset =
+            _viewerController.selection?.start ??
             (_viewerController.cursorOffset >= 0
                 ? _viewerController.cursorOffset
                 : 0);
         final formatted = formatBinOffset(vm.baseAddress + offset);
         unawaited(Clipboard.setData(ClipboardData(text: formatted)));
-        showDsToast('已复制当前位置：0x$formatted', kind: DsToastKind.success);
+        showFluentToast('已复制当前位置：0x$formatted', kind: FluentToastKind.success);
         return true;
 
       case HexViewerAction.exportBin:
@@ -198,13 +198,14 @@ class _HxeToolContentState extends State<_HxeToolContent> {
     final raw = clip?.text ?? '';
     final data = parseBinClipboardBytes(raw);
     if (data.isEmpty) {
-      showDsToast('剪贴板为空，无法粘贴', kind: DsToastKind.warning);
+      showFluentToast('剪贴板为空，无法粘贴', kind: FluentToastKind.warning);
       return;
     }
 
     final range = _viewerController.selection;
     if (overwrite) {
-      final start = range?.start ??
+      final start =
+          range?.start ??
           (_viewerController.cursorOffset >= 0
               ? _viewerController.cursorOffset.clamp(0, vm.bytes.length)
               : 0);
@@ -248,7 +249,7 @@ class _HxeToolContentState extends State<_HxeToolContent> {
       }
       _showError(context);
     } on FormatException catch (e) {
-      showDsToast(e.message, kind: DsToastKind.error);
+      showFluentToast(e.message, kind: FluentToastKind.error);
     }
   }
 
@@ -256,8 +257,11 @@ class _HxeToolContentState extends State<_HxeToolContent> {
     final vm = context.read<HxeViewModel>();
     if (vm.bytes.isEmpty) return;
     final current = _viewerController.selection;
-    final initialStart = current?.start ??
-        (_viewerController.cursorOffset >= 0 ? _viewerController.cursorOffset : 0);
+    final initialStart =
+        current?.start ??
+        (_viewerController.cursorOffset >= 0
+            ? _viewerController.cursorOffset
+            : 0);
     final initialEnd = current?.end ?? initialStart;
     final result = await showSelectRangeDialog(
       context,
@@ -275,32 +279,37 @@ class _HxeToolContentState extends State<_HxeToolContent> {
     final addrCtrl = TextEditingController(
       text: '0x${initialAddr.toRadixString(16).toUpperCase()}',
     );
-    showDialog<void>(
+    showFluentDialog<void>(
       context: context,
-      builder: (ctx) => DsDialog(
+      builder: (ctx) => FluentDialog(
         title: Text(batch ? '批量导出HEX - 起始地址' : '导出HEX - 起始地址'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
               '设置HEX文件的起始地址（偏移量）',
-              style: Theme.of(context).textTheme.bodySmall,
+              style: fluentText(
+                size: FluentFontSizes.bodySm,
+                color: context.fluentTokens.textSecondary,
+              ),
             ),
             const SizedBox(height: 12),
-            DsInput(
+            FluentTextBox(
               controller: addrCtrl,
               autofocus: true,
               expand: true,
+              mono: true,
               label: '起始地址',
               placeholder: '支持十六进制(0x...)或十进制',
             ),
           ],
         ),
         actions: [
-          DsButton(label: '取消', onPressed: () => Navigator.pop(ctx)),
-          DsButton(
+          FluentButton(label: '取消', onPressed: () => Navigator.pop(ctx)),
+          FluentButton(
             label: '导出',
-            variant: DsButtonVariant.brand,
+            variant: FluentButtonVariant.accent,
             onPressed: () async {
               Navigator.pop(ctx);
               int baseAddr = 0;
@@ -388,6 +397,6 @@ class _HxeToolContentState extends State<_HxeToolContent> {
   void _showError(BuildContext context) {
     final error = context.read<HxeViewModel>().lastError;
     if (error == null || error.isEmpty) return;
-    showDsToast(error, kind: DsToastKind.error);
+    showFluentToast(error, kind: FluentToastKind.error);
   }
 }

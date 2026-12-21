@@ -1,10 +1,10 @@
 import 'dart:convert';
 
-import 'package:material_ui/material_ui.dart';
-
-import '../../../../shared/design_system/theme/app_design_tokens.dart';
 import 'package:clovecom_core/shared/binary/bin_fill_pattern.dart';
 import 'package:clovecom_core/shared/binary/hex_text_parser.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../../../shared/fluent/fluent.dart';
 import 'hex_ascii_viewer.dart';
 
 /// 将字节列表格式化为空格分隔的大写十六进制文本（如 `0A FF 10`）。
@@ -47,70 +47,66 @@ Future<HexViewerAction?> showBinEditorContextMenu({
   required bool hasBytes,
   bool hasBatch = false,
 }) {
-  final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
-  final local = overlay.globalToLocal(globalPosition);
-  // 令 right > left，避免点击窗口右半区时 showMenu 默认向左展开；
-  // 靠近窗口右/下边界时仍由 Flutter 菜单布局自动钳位。
-  final position = RelativeRect.fromLTRB(
-    local.dx,
-    local.dy,
-    local.dx + 1,
-    0,
+  final tokens = context.fluentTokens;
+
+  Widget shortcutTrailing(String text, bool enabled) => Text(
+    text,
+    style: fluentText(
+      size: FluentFontSizes.bodySm,
+      color: enabled ? tokens.textSecondary : tokens.textDisabled,
+    ),
   );
 
-  PopupMenuItem<HexViewerAction> item({
+  FluentMenuItem<HexViewerAction> item({
     required HexViewerAction value,
     required String label,
     String? shortcut,
     IconData? icon,
     required bool enabled,
   }) {
-    return PopupMenuItem<HexViewerAction>(
+    return FluentMenuItem<HexViewerAction>(
       value: value,
+      label: label,
+      icon: icon,
       enabled: enabled,
-      height: 30,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      child: _ContextMenuItemRow(
-        label: label,
-        shortcut: shortcut,
-        icon: icon,
-        enabled: enabled,
-      ),
+      trailing: shortcut != null ? shortcutTrailing(shortcut, enabled) : null,
     );
   }
 
-  return showMenu<HexViewerAction>(
+  return showFluentContextMenu<HexViewerAction>(
     context: context,
-    position: position,
-    elevation: 6,
-    items: <PopupMenuEntry<HexViewerAction>>[
+    globalPosition: globalPosition,
+    minWidth: 230,
+    maxWidth: 320,
+    maxHeight: 520,
+    entries: <FluentMenuEntry<HexViewerAction>>[
       item(
         value: HexViewerAction.undo,
         label: '撤销(U)',
         shortcut: 'Ctrl+Z',
-        icon: Icons.undo,
+        icon: FluentAppIcons.undo,
         enabled: canUndo,
       ),
-      const PopupMenuDivider(height: 8),
+      const FluentMenuDivider(),
       item(
         value: HexViewerAction.cut,
         label: '剪切(T)',
         shortcut: 'Ctrl+X',
-        icon: Icons.content_cut,
+        icon: FluentAppIcons.cut,
         enabled: hasSelection,
       ),
       item(
         value: HexViewerAction.copy,
         label: '复制(C)',
         shortcut: 'Ctrl+C',
-        icon: Icons.content_copy,
+        icon: FluentAppIcons.copy,
         enabled: hasSelection,
       ),
       item(
         value: HexViewerAction.insertPaste,
         label: '插入式粘贴(I)',
         shortcut: 'Ctrl+V',
-        icon: Icons.content_paste,
+        icon: FluentAppIcons.paste,
         enabled: hasFile,
       ),
       item(
@@ -123,16 +119,16 @@ Future<HexViewerAction?> showBinEditorContextMenu({
         value: HexViewerAction.delete,
         label: '删除(D)',
         shortcut: 'Del',
-        icon: Icons.close,
+        icon: FluentAppIcons.close,
         enabled: hasSelection,
       ),
-      const PopupMenuDivider(height: 8),
+      const FluentMenuDivider(),
       item(
         value: HexViewerAction.fillSelection,
         label: '填充选区...',
         enabled: hasSelection,
       ),
-      const PopupMenuDivider(height: 8),
+      const FluentMenuDivider(),
       item(
         value: HexViewerAction.selectRange,
         label: '选择范围(B)...',
@@ -151,88 +147,33 @@ Future<HexViewerAction?> showBinEditorContextMenu({
         shortcut: 'Alt+Ins',
         enabled: hasBytes,
       ),
-      const PopupMenuDivider(height: 8),
+      const FluentMenuDivider(),
       item(
         value: HexViewerAction.exportBin,
         label: '导出BIN',
-        icon: Icons.save_alt_outlined,
+        icon: FluentAppIcons.documentDownload,
         enabled: hasFile,
       ),
       item(
         value: HexViewerAction.exportHex,
         label: '导出HEX...',
-        icon: Icons.code_outlined,
+        icon: FluentAppIcons.code,
         enabled: hasFile,
       ),
       item(
         value: HexViewerAction.exportBatchBin,
         label: '批量导出BIN',
-        icon: Icons.drive_folder_upload_outlined,
+        icon: FluentAppIcons.folderUpload,
         enabled: hasBatch,
       ),
       item(
         value: HexViewerAction.exportBatchHex,
         label: '批量导出HEX...',
-        icon: Icons.drive_folder_upload_outlined,
+        icon: FluentAppIcons.folderUpload,
         enabled: hasBatch,
       ),
     ],
   );
-}
-
-class _ContextMenuItemRow extends StatelessWidget {
-  const _ContextMenuItemRow({
-    required this.label,
-    required this.enabled,
-    this.shortcut,
-    this.icon,
-  });
-
-  final String label;
-  final String? shortcut;
-  final IconData? icon;
-  final bool enabled;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final fg = enabled ? cs.onSurface : cs.onSurface.withValues(alpha: 0.38);
-    final shortcutFg = enabled
-        ? cs.onSurfaceVariant
-        : cs.onSurface.withValues(alpha: 0.30);
-
-    return SizedBox(
-      width: 220,
-      child: Row(
-        children: [
-          SizedBox(
-            width: 18,
-            child: icon != null
-                ? Icon(icon, size: 15, color: fg)
-                : const SizedBox.shrink(),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              label,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: fg),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          if (shortcut != null) ...[
-            const SizedBox(width: 12),
-            Text(
-              shortcut!,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: shortcutFg,
-                fontSize: TraeWorkFontSizes.bodySm,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
 }
 
 /// 打开「填充选区」对话框，返回各轮覆写配置；取消时返回 `null`。
@@ -240,7 +181,7 @@ Future<List<BinFillPass>?> showFillSelectionDialog(
   BuildContext context, {
   required int selectionLength,
 }) {
-  return showDialog<List<BinFillPass>>(
+  return showFluentDialog<List<BinFillPass>>(
     context: context,
     builder: (_) => _FillSelectionDialog(selectionLength: selectionLength),
   );
@@ -339,7 +280,6 @@ class _FillSelectionDialogState extends State<_FillSelectionDialog> {
   }
 
   void _onConfirm() {
-    // 校验当前输入框的数值完整性。
     if (_currentPass.kind == BinFillPassKind.randomBytes) {
       final minVal = int.tryParse(_minController.text.trim());
       final maxVal = int.tryParse(_maxController.text.trim());
@@ -367,309 +307,262 @@ class _FillSelectionDialogState extends State<_FillSelectionDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
     final current = _currentPass;
 
-    return Dialog(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    return FluentDialog(
+      maxWidth: 520,
+      minWidth: 460,
+      error: _errorMessage,
+      title: Row(
+        children: [
+          Expanded(child: Text('填充选区（${widget.selectionLength} B）')),
+          FluentButton.icon(
+            icon: FluentAppIcons.close,
+            size: FluentButtonSize.sm,
+            tooltip: '关闭',
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '填充选区（${widget.selectionLength} B）',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close, size: 18),
-                    tooltip: '关闭',
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 左侧：次数列表与添加/删除
-                  SizedBox(
-                    width: 170,
-                    child: _DialogGroupBox(
-                      title: '次数',
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Container(
-                            height: 112,
-                            decoration: BoxDecoration(
-                              color: cs.surface,
-                              border: Border.all(color: cs.outlineVariant),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: ListView.builder(
-                              itemCount: _passes.length,
-                              itemBuilder: (context, index) {
-                                final selected = index == _selectedIndex;
-                                return InkWell(
-                                  onTap: () => _selectPass(index),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 5,
-                                    ),
-                                    color: selected
-                                        ? cs.primary.withValues(alpha: 0.18)
-                                        : null,
-                                    child: Text(
-                                      '第 ${index + 1} 次',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall
-                                          ?.copyWith(
-                                            color: selected
-                                                ? cs.primary
-                                                : cs.onSurface,
-                                            fontWeight: selected
-                                                ? FontWeight.w600
-                                                : FontWeight.normal,
-                                          ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: OutlinedButton(
-                                  onPressed: _addPass,
-                                  style: OutlinedButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 4,
-                                    ),
-                                    minimumSize: const Size(0, 28),
-                                  ),
-                                  child: const Text('添加(A)'),
+              // 左侧：次数列表与添加/删除
+              SizedBox(
+                width: 170,
+                child: _DialogGroupBox(
+                  title: '次数',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
+                        height: 112,
+                        decoration: BoxDecoration(
+                          color: tokens.bgCanvas,
+                          border: Border.all(color: tokens.borderSubtle),
+                          borderRadius: FluentRadius.controlBorder,
+                        ),
+                        child: ListView.builder(
+                          itemCount: _passes.length,
+                          itemBuilder: (context, index) {
+                            final selected = index == _selectedIndex;
+                            return FluentListItem(
+                              selected: selected,
+                              height: 28,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              margin: EdgeInsets.zero,
+                              onTap: () => _selectPass(index),
+                              child: Text(
+                                '第 ${index + 1} 次',
+                                style: fluentText(
+                                  size: FluentFontSizes.bodySm,
+                                  color: selected
+                                      ? tokens.accentPrimary
+                                      : tokens.textPrimary,
+                                  weight: selected
+                                      ? FontWeight.w600
+                                      : FontWeight.normal,
                                 ),
                               ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: OutlinedButton(
-                                  onPressed: _passes.length > 1
-                                      ? _removeSelectedPass
-                                      : null,
-                                  style: OutlinedButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 4,
-                                    ),
-                                    minimumSize: const Size(0, 28),
-                                  ),
-                                  child: const Text('删除(D)'),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                            );
+                          },
+                        ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  // 右侧：覆写内容
-                  Expanded(
-                    child: _DialogGroupBox(
-                      title: '覆写内容',
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                      const SizedBox(height: 8),
+                      Row(
                         children: [
-                          _RadioOptionRow(
-                            selected: current.kind == BinFillPassKind.hexPattern,
-                            label: '十六进制值(X):',
-                            onTap: () => setState(() {
-                              _updateCurrentPass(
-                                current.copyWith(
-                                  kind: BinFillPassKind.hexPattern,
-                                  hexPattern: current.hexPattern.isEmpty
-                                      ? '00'
-                                      : current.hexPattern,
-                                ),
-                              );
-                              _hexController.text = _currentPass.hexPattern;
-                            }),
-                          ),
-                          const SizedBox(height: 4),
-                          Padding(
-                            padding: const EdgeInsets.only(left: 22),
-                            child: TextField(
-                              key: const ValueKey('fill_hex_input'),
-                              controller: _hexController,
-                              enabled:
-                                  current.kind == BinFillPassKind.hexPattern,
-                              style: traeworkMono(
-                                size: TraeWorkFontSizes.bodyCompact,
-                                color: cs.onSurface,
-                              ),
-                              decoration: const InputDecoration(
-                                isDense: true,
-                                hintText: '如 00 或 DE AD',
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 8,
-                                ),
-                              ),
-                              onChanged: (value) {
-                                _updateCurrentPass(
-                                  current.copyWith(hexPattern: value),
-                                );
-                              },
+                          Expanded(
+                            child: FluentButton(
+                              label: '添加(A)',
+                              size: FluentButtonSize.sm,
+                              expand: true,
+                              onPressed: _addPass,
                             ),
                           ),
-                          const SizedBox(height: 10),
-                          _RadioOptionRow(
-                            selected:
-                                current.kind == BinFillPassKind.randomBytes,
-                            label: '随机字节(R):',
-                            onTap: () => setState(() {
-                              _updateCurrentPass(
-                                current.copyWith(
-                                  kind: BinFillPassKind.randomBytes,
-                                ),
-                              );
-                            }),
-                          ),
-                          const SizedBox(height: 6),
-                          Padding(
-                            padding: const EdgeInsets.only(left: 22),
-                            child: Wrap(
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 4,
-                              runSpacing: 6,
-                              children: [
-                                Text(
-                                  '范围（十进制）：',
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                                SizedBox(
-                                  width: 52,
-                                  child: TextField(
-                                    key: const ValueKey('fill_min_input'),
-                                    controller: _minController,
-                                    enabled: current.kind ==
-                                        BinFillPassKind.randomBytes,
-                                    textAlign: TextAlign.right,
-                                    style: traeworkMono(
-                                      size: TraeWorkFontSizes.bodyCompact,
-                                      color: cs.onSurface,
-                                    ),
-                                    decoration: const InputDecoration(
-                                      isDense: true,
-                                      contentPadding: EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 6,
-                                      ),
-                                    ),
-                                    onChanged: (value) {
-                                      final parsed = int.tryParse(value.trim());
-                                      if (parsed != null) {
-                                        _updateCurrentPass(
-                                          current.copyWith(minByte: parsed),
-                                        );
-                                      }
-                                    },
-                                  ),
-                                ),
-                                const Text('-'),
-                                SizedBox(
-                                  width: 52,
-                                  child: TextField(
-                                    key: const ValueKey('fill_max_input'),
-                                    controller: _maxController,
-                                    enabled: current.kind ==
-                                        BinFillPassKind.randomBytes,
-                                    textAlign: TextAlign.right,
-                                    style: traeworkMono(
-                                      size: TraeWorkFontSizes.bodyCompact,
-                                      color: cs.onSurface,
-                                    ),
-                                    decoration: const InputDecoration(
-                                      isDense: true,
-                                      contentPadding: EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 6,
-                                      ),
-                                    ),
-                                    onChanged: (value) {
-                                      final parsed = int.tryParse(value.trim());
-                                      if (parsed != null) {
-                                        _updateCurrentPass(
-                                          current.copyWith(maxByte: parsed),
-                                        );
-                                      }
-                                    },
-                                  ),
-                                ),
-                              ],
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: FluentButton(
+                              label: '删除(D)',
+                              size: FluentButtonSize.sm,
+                              expand: true,
+                              onPressed: _passes.length > 1
+                                  ? _removeSelectedPass
+                                  : null,
                             ),
                           ),
                         ],
                       ),
-                    ),
+                    ],
                   ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              _DialogGroupBox(
-                title: '预置覆写方法',
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    OutlinedButton(
-                      onPressed: () => _applyPreset(BinFillPattern.zeroPreset()),
-                      child: const Text('写入零字节(Z)'),
-                    ),
-                    const SizedBox(width: 12),
-                    OutlinedButton(
-                      onPressed: () => _applyPreset(BinFillPattern.dodPreset()),
-                      child: const Text('国防部标准(D)'),
-                    ),
-                  ],
                 ),
               ),
-              if (_errorMessage != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  _errorMessage!,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: cs.error),
-                ),
-              ],
-              const SizedBox(height: 14),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  FilledButton(onPressed: _onConfirm, child: const Text('确定')),
-                  const SizedBox(width: 8),
-                  OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('取消'),
+              const SizedBox(width: 12),
+              // 右侧：覆写内容
+              Expanded(
+                child: _DialogGroupBox(
+                  title: '覆写内容',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      FluentRadioChoice(
+                        selected: current.kind == BinFillPassKind.hexPattern,
+                        label: '十六进制值(X):',
+                        onTap: () => setState(() {
+                          _updateCurrentPass(
+                            current.copyWith(
+                              kind: BinFillPassKind.hexPattern,
+                              hexPattern: current.hexPattern.isEmpty
+                                  ? '00'
+                                  : current.hexPattern,
+                            ),
+                          );
+                          _hexController.text = _currentPass.hexPattern;
+                        }),
+                      ),
+                      const SizedBox(height: 4),
+                      Padding(
+                        padding: const EdgeInsets.only(left: 22),
+                        child: FluentTextBox(
+                          key: const ValueKey('fill_hex_input'),
+                          controller: _hexController,
+                          enabled: current.kind == BinFillPassKind.hexPattern,
+                          mono: true,
+                          height: 30,
+                          fontSize: FluentFontSizes.bodyCompact,
+                          placeholder: '如 00 或 DE AD',
+                          onChanged: (value) {
+                            _updateCurrentPass(
+                              current.copyWith(hexPattern: value),
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      FluentRadioChoice(
+                        selected: current.kind == BinFillPassKind.randomBytes,
+                        label: '随机字节(R):',
+                        onTap: () => setState(() {
+                          _updateCurrentPass(
+                            current.copyWith(
+                              kind: BinFillPassKind.randomBytes,
+                            ),
+                          );
+                        }),
+                      ),
+                      const SizedBox(height: 6),
+                      Padding(
+                        padding: const EdgeInsets.only(left: 22),
+                        child: Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 4,
+                          runSpacing: 6,
+                          children: [
+                            Text(
+                              '范围（十进制）：',
+                              style: fluentText(
+                                size: FluentFontSizes.bodySm,
+                                color: tokens.textSecondary,
+                              ),
+                            ),
+                            SizedBox(
+                              width: 56,
+                              child: FluentTextBox(
+                                key: const ValueKey('fill_min_input'),
+                                controller: _minController,
+                                enabled:
+                                    current.kind == BinFillPassKind.randomBytes,
+                                mono: true,
+                                height: 28,
+                                textAlign: TextAlign.right,
+                                fontSize: FluentFontSizes.bodyCompact,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                ),
+                                onChanged: (value) {
+                                  final parsed = int.tryParse(value.trim());
+                                  if (parsed != null) {
+                                    _updateCurrentPass(
+                                      current.copyWith(minByte: parsed),
+                                    );
+                                  }
+                                },
+                              ),
+                            ),
+                            Text(
+                              '-',
+                              style: fluentText(color: tokens.textPrimary),
+                            ),
+                            SizedBox(
+                              width: 56,
+                              child: FluentTextBox(
+                                key: const ValueKey('fill_max_input'),
+                                controller: _maxController,
+                                enabled:
+                                    current.kind == BinFillPassKind.randomBytes,
+                                mono: true,
+                                height: 28,
+                                textAlign: TextAlign.right,
+                                fontSize: FluentFontSizes.bodyCompact,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                ),
+                                onChanged: (value) {
+                                  final parsed = int.tryParse(value.trim());
+                                  if (parsed != null) {
+                                    _updateCurrentPass(
+                                      current.copyWith(maxByte: parsed),
+                                    );
+                                  }
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ],
           ),
-        ),
+          const SizedBox(height: 12),
+          _DialogGroupBox(
+            title: '预置覆写方法',
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                FluentButton(
+                  label: '写入零字节(Z)',
+                  onPressed: () => _applyPreset(BinFillPattern.zeroPreset()),
+                ),
+                const SizedBox(width: 12),
+                FluentButton(
+                  label: '国防部标准(D)',
+                  onPressed: () => _applyPreset(BinFillPattern.dodPreset()),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
+      actions: [
+        FluentButton(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        FluentButton(
+          label: '确定',
+          variant: FluentButtonVariant.accent,
+          onPressed: _onConfirm,
+        ),
+      ],
     );
   }
 }
@@ -687,7 +580,7 @@ Future<HexByteRange?> showSelectRangeDialog(
   required int initialStart,
   required int initialEnd,
 }) {
-  return showDialog<HexByteRange>(
+  return showFluentDialog<HexByteRange>(
     context: context,
     builder: (_) => _SelectRangeDialog(
       totalBytes: totalBytes,
@@ -858,150 +751,109 @@ class _SelectRangeDialogState extends State<_SelectRangeDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final monoStyle = traeworkMono(
-      size: TraeWorkFontSizes.bodyCompact,
-      color: cs.onSurface,
-    );
+    final tokens = context.fluentTokens;
 
-    return Dialog(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 320),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '选择范围',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close, size: 18),
-                    tooltip: '关闭',
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text('起始位置(S):', style: Theme.of(context).textTheme.bodySmall),
-              const SizedBox(height: 4),
-              TextField(
-                key: const ValueKey('select_range_start'),
-                controller: _startController,
-                textAlign: TextAlign.right,
-                style: monoStyle,
-                decoration: const InputDecoration(
-                  isDense: true,
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 8,
-                  ),
+    return FluentDialog(
+      maxWidth: 340,
+      minWidth: 300,
+      error: _errorMessage,
+      title: Row(
+        children: [
+          const Expanded(child: Text('选择范围')),
+          FluentButton.icon(
+            icon: FluentAppIcons.close,
+            size: FluentButtonSize.sm,
+            tooltip: '关闭',
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FluentTextBox(
+            key: const ValueKey('select_range_start'),
+            controller: _startController,
+            label: '起始位置(S):',
+            mono: true,
+            textAlign: TextAlign.right,
+            fontSize: FluentFontSizes.bodyCompact,
+            onChanged: _onStartChanged,
+          ),
+          const SizedBox(height: 10),
+          FluentRadioChoice(
+            selected: _mode == _RangeBoundMode.endOffset,
+            label: '终止位置(E):',
+            onTap: () => setState(() => _mode = _RangeBoundMode.endOffset),
+          ),
+          const SizedBox(height: 4),
+          FluentTextBox(
+            key: const ValueKey('select_range_end'),
+            controller: _endController,
+            enabled: _mode == _RangeBoundMode.endOffset,
+            mono: true,
+            textAlign: TextAlign.right,
+            fontSize: FluentFontSizes.bodyCompact,
+            onChanged: _onEndChanged,
+          ),
+          const SizedBox(height: 10),
+          FluentRadioChoice(
+            selected: _mode == _RangeBoundMode.length,
+            label: '长度(L):',
+            onTap: () => setState(() => _mode = _RangeBoundMode.length),
+          ),
+          const SizedBox(height: 4),
+          FluentTextBox(
+            key: const ValueKey('select_range_length'),
+            controller: _lengthController,
+            enabled: _mode == _RangeBoundMode.length,
+            mono: true,
+            textAlign: TextAlign.right,
+            fontSize: FluentFontSizes.bodyCompact,
+            onChanged: _onLengthChanged,
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            decoration: BoxDecoration(
+              border: Border.all(color: tokens.borderSubtle),
+              borderRadius: FluentRadius.controlBorder,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                FluentRadioChoice(
+                  selected: _radix == _RangeRadix.hex,
+                  label: '十六进制',
+                  onTap: () => _switchRadix(_RangeRadix.hex),
                 ),
-                onChanged: _onStartChanged,
-              ),
-              const SizedBox(height: 10),
-              _RadioOptionRow(
-                selected: _mode == _RangeBoundMode.endOffset,
-                label: '终止位置(E):',
-                onTap: () => setState(() => _mode = _RangeBoundMode.endOffset),
-              ),
-              const SizedBox(height: 4),
-              TextField(
-                key: const ValueKey('select_range_end'),
-                controller: _endController,
-                enabled: _mode == _RangeBoundMode.endOffset,
-                textAlign: TextAlign.right,
-                style: monoStyle,
-                decoration: const InputDecoration(
-                  isDense: true,
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 8,
-                  ),
+                FluentRadioChoice(
+                  selected: _radix == _RangeRadix.dec,
+                  label: '十进制',
+                  onTap: () => _switchRadix(_RangeRadix.dec),
                 ),
-                onChanged: _onEndChanged,
-              ),
-              const SizedBox(height: 10),
-              _RadioOptionRow(
-                selected: _mode == _RangeBoundMode.length,
-                label: '长度(L):',
-                onTap: () => setState(() => _mode = _RangeBoundMode.length),
-              ),
-              const SizedBox(height: 4),
-              TextField(
-                key: const ValueKey('select_range_length'),
-                controller: _lengthController,
-                enabled: _mode == _RangeBoundMode.length,
-                textAlign: TextAlign.right,
-                style: monoStyle,
-                decoration: const InputDecoration(
-                  isDense: true,
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 8,
-                  ),
-                ),
-                onChanged: _onLengthChanged,
-              ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                decoration: BoxDecoration(
-                  border: Border.all(color: cs.outlineVariant),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    _RadioOptionRow(
-                      selected: _radix == _RangeRadix.hex,
-                      label: '十六进制',
-                      onTap: () => _switchRadix(_RangeRadix.hex),
-                    ),
-                    _RadioOptionRow(
-                      selected: _radix == _RangeRadix.dec,
-                      label: '十进制',
-                      onTap: () => _switchRadix(_RangeRadix.dec),
-                    ),
-                    _RadioOptionRow(
-                      selected: _radix == _RangeRadix.oct,
-                      label: '八进制',
-                      onTap: () => _switchRadix(_RangeRadix.oct),
-                    ),
-                  ],
-                ),
-              ),
-              if (_errorMessage != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  _errorMessage!,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: cs.error),
+                FluentRadioChoice(
+                  selected: _radix == _RangeRadix.oct,
+                  label: '八进制',
+                  onTap: () => _switchRadix(_RangeRadix.oct),
                 ),
               ],
-              const SizedBox(height: 14),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  FilledButton(onPressed: _onConfirm, child: const Text('确定')),
-                  const SizedBox(width: 8),
-                  OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('取消'),
-                  ),
-                ],
-              ),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
+      actions: [
+        FluentButton(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        FluentButton(
+          label: '确定',
+          variant: FluentButtonVariant.accent,
+          onPressed: _onConfirm,
+        ),
+      ],
     );
   }
 }
@@ -1014,65 +866,28 @@ class _DialogGroupBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
     return Container(
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
       decoration: BoxDecoration(
-        color: cs.surfaceContainerLow,
-        border: Border.all(color: cs.outlineVariant),
-        borderRadius: BorderRadius.circular(6),
+        color: tokens.bgSidebar,
+        border: Border.all(color: tokens.borderSubtle),
+        borderRadius: FluentRadius.overlayBorder,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
             title,
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              color: cs.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
+            style: fluentText(
+              size: FluentFontSizes.bodySm,
+              color: tokens.textSecondary,
+              weight: FontWeight.w600,
             ),
           ),
           const SizedBox(height: 8),
           child,
         ],
-      ),
-    );
-  }
-}
-
-class _RadioOptionRow extends StatelessWidget {
-  const _RadioOptionRow({
-    required this.selected,
-    required this.label,
-    required this.onTap,
-  });
-
-  final bool selected;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(4),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 2),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              selected
-                  ? Icons.radio_button_checked
-                  : Icons.radio_button_unchecked,
-              size: 16,
-              color: selected ? cs.primary : cs.onSurfaceVariant,
-            ),
-            const SizedBox(width: 6),
-            Text(label, style: Theme.of(context).textTheme.bodySmall),
-          ],
-        ),
       ),
     );
   }

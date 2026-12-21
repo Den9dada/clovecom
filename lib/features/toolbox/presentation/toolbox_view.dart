@@ -1,11 +1,8 @@
 import 'package:desktop_drop/desktop_drop.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
-import '../../../shared/design_system/desktop_theme.dart';
-import '../../../shared/design_system/theme/app_design_tokens.dart';
-import '../../../shared/design_system/widgets/ds_toast.dart';
-import '../../../shared/design_system/widgets/ds_widgets.dart';
+import '../../../shared/fluent/fluent.dart';
 import '../../../shared/workbench/status_bar_service.dart';
 import '../application/toolbox_file_pool.dart';
 import 'toolbox_tool_registry.dart';
@@ -69,11 +66,11 @@ class _ToolboxViewState extends State<ToolboxView> {
     if (!mounted) return;
     if (result.rejectedPaths.isNotEmpty) {
       final count = result.rejectedPaths.length;
-      showDsToast(
+      showFluentToast(
         result.importedCount > 0
             ? '已收入右侧文件列表；另有 $count 个文件不适用于「${active.title}」'
             : '已收入右侧文件列表；「${active.title}」不支持所拖入的文件格式',
-        kind: DsToastKind.warning,
+        kind: FluentToastKind.warning,
       );
     }
   }
@@ -86,9 +83,9 @@ class _ToolboxViewState extends State<ToolboxView> {
     );
     if (!mounted) return;
     if (result.rejectedPaths.isNotEmpty) {
-      showDsToast(
+      showFluentToast(
         '「${entry.name}」不适用于「${active.title}」',
-        kind: DsToastKind.warning,
+        kind: FluentToastKind.warning,
       );
     }
   }
@@ -97,8 +94,7 @@ class _ToolboxViewState extends State<ToolboxView> {
   Widget build(BuildContext context) {
     final tools = ToolboxToolRegistry.tools;
     final active = _activeTool;
-    final tokens = context.tokens;
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
     final isVisiblePage = TickerMode.valuesOf(context).enabled;
 
     return ChangeNotifierProvider<ToolboxFilePool>.value(
@@ -124,65 +120,59 @@ class _ToolboxViewState extends State<ToolboxView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              DsSubTabBar(
-                selectedIndex: _selectedIndex,
-                onSelected: _selectTool,
-                tabs: [
+              FluentSubTabBar(
+                selectedId: active.id,
+                onSelected: (id) {
+                  final idx = ToolboxToolRegistry.slotOf(id);
+                  if (idx >= 0) _selectTool(idx);
+                },
+                items: [
                   for (final tool in tools)
-                    DsSubTabItem(label: tool.title, icon: tool.icon),
+                    FluentSubTabItem(
+                      id: tool.id,
+                      label: tool.title,
+                      icon: tool.icon,
+                    ),
                 ],
                 trailing: ListenableBuilder(
                   listenable: _filePool,
                   builder: (context, _) {
                     final count = _filePool.length;
-                    return Tooltip(
+                    return FluentTooltip(
                       message: _filePoolOpen ? '收起悬浮文件列表' : '打开悬浮文件列表',
-                      child: Material(
-                        type: MaterialType.transparency,
-                        child: InkWell(
+                      child: SizedBox(
+                        height: 26,
+                        child: FluentInteraction(
                           key: const ValueKey('toolbox-file-pool-toggle'),
-                          borderRadius: AppRadius.mdBorder,
+                          semanticsButton: true,
+                          selected: _filePoolOpen,
+                          variant: FluentInteractionVariant.standard,
+                          borderRadius: FluentRadius.mdBorder,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
                           onTap: () =>
                               setState(() => _filePoolOpen = !_filePoolOpen),
-                          child: Container(
-                            height: 26,
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            decoration: BoxDecoration(
-                              color: _filePoolOpen
-                                  ? colors.primaryContainer.withValues(
-                                      alpha: 0.7,
-                                    )
-                                  : tokens.bgSidebar,
-                              borderRadius: AppRadius.mdBorder,
-                              border: Border.all(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                FluentAppIcons.folder,
+                                size: 14,
                                 color: _filePoolOpen
-                                    ? colors.primary.withValues(alpha: 0.5)
-                                    : tokens.borderSubtle,
+                                    ? tokens.accentPrimary
+                                    : tokens.textSecondary,
                               ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.folder_copy_outlined,
-                                  size: 14,
+                              const SizedBox(width: 6),
+                              Text(
+                                count > 0 ? '文件列表 ($count)' : '文件列表',
+                                style: fluentText(
+                                  size: FluentFontSizes.bodySm,
+                                  weight: FontWeight.w500,
                                   color: _filePoolOpen
-                                      ? colors.onPrimaryContainer
-                                      : tokens.textSecondary,
+                                      ? tokens.accentPrimary
+                                      : tokens.textPrimary,
                                 ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  count > 0 ? '文件列表 ($count)' : '文件列表',
-                                  style: TextStyle(
-                                    fontSize: TraeWorkFontSizes.bodySm,
-                                    fontWeight: FontWeight.w500,
-                                    color: _filePoolOpen
-                                        ? colors.onPrimaryContainer
-                                        : tokens.textPrimary,
-                                  ),
-                                ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -200,7 +190,7 @@ class _ToolboxViewState extends State<ToolboxView> {
                         children: [
                           for (final tool in tools)
                             Padding(
-                              padding: const EdgeInsets.all(AppSpacing.s12),
+                              padding: const EdgeInsets.all(FluentSpacing.s12),
                               child: tool.builder(context),
                             ),
                         ],
@@ -227,9 +217,7 @@ class _ToolboxViewState extends State<ToolboxView> {
                       Positioned.fill(
                         child: IgnorePointer(
                           child: Container(
-                            color: colors.primaryContainer.withValues(
-                              alpha: 0.16,
-                            ),
+                            color: tokens.accentSubtle,
                             alignment: Alignment.center,
                             child: Container(
                               padding: const EdgeInsets.symmetric(
@@ -237,13 +225,15 @@ class _ToolboxViewState extends State<ToolboxView> {
                                 vertical: 18,
                               ),
                               decoration: BoxDecoration(
-                                color: colors.surface,
-                                borderRadius: BorderRadius.circular(12),
+                                color: tokens.bgElevated,
+                                borderRadius: FluentRadius.overlayBorder,
+                                border: Border.all(
+                                  color: tokens.accentPrimary,
+                                  width: 1.5,
+                                ),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: colors.shadow.withValues(
-                                      alpha: 0.18,
-                                    ),
+                                    color: tokens.shadowColor,
                                     blurRadius: 14,
                                     offset: const Offset(0, 4),
                                   ),
@@ -252,23 +242,25 @@ class _ToolboxViewState extends State<ToolboxView> {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(
-                                    Icons.cloud_upload_outlined,
+                                  Icon(
+                                    FluentAppIcons.cloudUpload,
                                     size: 46,
+                                    color: tokens.accentPrimary,
                                   ),
                                   const SizedBox(height: 10),
                                   Text(
                                     '松开以收入文件列表并载入「${active.title}」',
-                                    style: const TextStyle(
-                                      fontSize: TraeWorkFontSizes.headingSm,
-                                      fontWeight: FontWeight.w600,
+                                    style: fluentText(
+                                      size: FluentFontSizes.headingSm,
+                                      weight: FontWeight.w600,
+                                      color: tokens.textPrimary,
                                     ),
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
                                     '各工具工作区彼此隔离，可在右侧文件列表中双击复用',
-                                    style: TextStyle(
-                                      fontSize: TraeWorkFontSizes.bodySm,
+                                    style: fluentText(
+                                      size: FluentFontSizes.bodySm,
                                       color: tokens.textMuted,
                                     ),
                                   ),

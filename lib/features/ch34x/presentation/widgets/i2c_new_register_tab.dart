@@ -1,15 +1,12 @@
 // New Register 子页 — 手动创建寄存器定义并导出 Excel
 
-import 'package:material_ui/material_ui.dart';
-import 'package:provider/provider.dart';
 import 'package:clovecom/shared/platform/file_dialogs.dart';
+import 'package:flutter/widgets.dart';
+import 'package:provider/provider.dart';
 
-import '../../../../shared/design_system/desktop_theme.dart';
-import '../../../../shared/design_system/theme/app_design_tokens.dart';
-import '../../../../shared/design_system/widgets/ds_widgets.dart';
+import '../../../../shared/fluent/fluent.dart';
 import '../../application/i2c_tool_viewmodel.dart';
 import '../../domain/i2c_register_map.dart';
-import '../../../../shared/design_system/widgets/tool_split_view.dart';
 import 'i2c_register_list.dart';
 
 class I2cNewRegisterTab extends StatefulWidget {
@@ -60,24 +57,23 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
     return ToolSplitView(
       controlsWidth: 220,
-      controls: _chipForm(cs),
+      controls: _chipForm(tokens),
       result: ToolSplitView(
         controlsWidth: 240,
         compactBreakpoint: 500,
         compactResultFlex: 1,
-        controls: _regList(cs),
+        controls: _regList(tokens),
         result: _selIdx != null
             ? _editor(_selIdx!)
             : const Center(
                 child: SingleChildScrollView(
-                  child: DsEmptyState(
-                    icon: Icons.tune_outlined,
+                  child: FluentEmptyState(
+                    icon: FluentAppIcons.tune,
                     title: '未选择寄存器',
-                    subtitle: '从列表选择或新建寄存器后编辑位域定义',
-                    compact: true,
+                    description: '从列表选择或新建寄存器后编辑位域定义',
                   ),
                 ),
               ),
@@ -85,7 +81,7 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
     );
   }
 
-  Widget _chipForm(ColorScheme cs) {
+  Widget _chipForm(FluentDesignTokens tokens) {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(8),
       child: Column(
@@ -95,123 +91,112 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
             children: [
               Text(
                 '芯片配置',
-                style: TextStyle(
-                  fontSize: TraeWorkFontSizes.bodyCompact,
-                  fontWeight: FontWeight.w600,
-                  color: cs.primary,
+                style: fluentText(
+                  size: FluentFontSizes.bodyCompact,
+                  weight: FontWeight.w600,
+                  color: tokens.accentPrimary,
                 ),
               ),
               const Spacer(),
-              OutlinedButton(
+              FluentButton(
+                label: '导出Excel',
+                size: FluentButtonSize.sm,
                 onPressed: _regs.isEmpty ? null : _export,
-                child: const Text(
-                  '导出Excel',
-                  style: TextStyle(fontSize: TraeWorkFontSizes.bodySm),
-                ),
               ),
             ],
           ),
           const SizedBox(height: 8),
-          _tf('模块名称', _moduleCtrl, cs),
+          _tf('模块名称', _moduleCtrl, tokens),
           Row(
             children: [
-              Expanded(child: _tf('版本', _versionCtrl, cs)),
+              Expanded(child: _tf('版本', _versionCtrl, tokens)),
               const SizedBox(width: 8),
-              Expanded(child: _tf('接口类型', _ifCtrl, cs)),
+              Expanded(child: _tf('接口类型', _ifCtrl, tokens)),
             ],
           ),
           Row(
             children: [
-              Expanded(child: _tf('速率(kHz)', _speedCtrl, cs)),
+              Expanded(child: _tf('速率(kHz)', _speedCtrl, tokens)),
               const SizedBox(width: 8),
-              Expanded(child: _tf('设备地址', _addrCtrl, cs)),
+              Expanded(child: _tf('设备地址', _addrCtrl, tokens)),
             ],
           ),
-          _tf('基地址', _baseCtrl, cs),
+          _tf('基地址', _baseCtrl, tokens),
         ],
       ),
     );
   }
 
-  Widget _regList(ColorScheme cs) {
+  Widget _regList(FluentDesignTokens tokens) {
     return Column(
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           child: Row(
             children: [
-              IconButton(
+              FluentButton.icon(
+                size: FluentButtonSize.sm,
+                tooltip: _checked.length == _regs.length && _regs.isNotEmpty
+                    ? '取消全选'
+                    : '全选',
                 onPressed: () => setState(() {
-                  if (_checked.length == _regs.length)
+                  if (_checked.length == _regs.length) {
                     _checked.clear();
-                  else
-                    for (int i = 0; i < _regs.length; i++) _checked.add(i);
+                  } else {
+                    for (int i = 0; i < _regs.length; i++) {
+                      _checked.add(i);
+                    }
+                  }
                 }),
-                icon: Icon(
-                  _regs.isEmpty
-                      ? Icons.check_box_outline_blank
-                      : _checked.length == _regs.length
-                      ? Icons.check_box
-                      : _checked.isEmpty
-                      ? Icons.check_box_outline_blank
-                      : Icons.indeterminate_check_box,
-                  size: 18,
-                  color: cs.primary,
-                ),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                icon: _regs.isEmpty
+                    ? FluentAppIcons.checkboxUnchecked
+                    : _checked.length == _regs.length
+                    ? FluentAppIcons.checkboxChecked
+                    : _checked.isEmpty
+                    ? FluentAppIcons.checkboxUnchecked
+                    : FluentAppIcons.checkboxIndeterminate,
               ),
               if (_checked.isNotEmpty)
                 Text(
                   '${_checked.length}/${_regs.length}',
-                  style: TextStyle(
-                    fontSize: TraeWorkFontSizes.bodySm,
-                    color: cs.primary,
+                  style: fluentText(
+                    size: FluentFontSizes.bodySm,
+                    color: tokens.accentPrimary,
                   ),
                 ),
               const SizedBox(width: 4),
               Expanded(
-                child: FilledButton.icon(
+                child: FluentButton(
+                  label: '添加寄存器',
+                  icon: FluentAppIcons.add,
+                  variant: FluentButtonVariant.accent,
+                  size: FluentButtonSize.sm,
+                  expand: true,
                   onPressed: () {
                     setState(() => _regs.add(_Reg()));
                     _cache = null;
                   },
-                  icon: const Icon(Icons.add, size: 16),
-                  label: const Text(
-                    '添加寄存器',
-                    style: TextStyle(fontSize: TraeWorkFontSizes.bodySm),
-                  ),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 28),
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                  ),
                 ),
               ),
               if (_checked.isNotEmpty) ...[
                 const SizedBox(width: 4),
                 Expanded(
-                  child: OutlinedButton.icon(
+                  child: FluentButton(
+                    label: '删除(${_checked.length})',
+                    icon: FluentAppIcons.delete,
+                    variant: FluentButtonVariant.danger,
+                    size: FluentButtonSize.sm,
+                    expand: true,
                     onPressed: () => setState(() {
                       final s = _checked.toList()
                         ..sort((a, b) => b.compareTo(a));
-                      for (final i in s) _regs.removeAt(i);
+                      for (final i in s) {
+                        _regs.removeAt(i);
+                      }
                       _checked.clear();
                       _selIdx = null;
                       _cache = null;
                     }),
-                    icon: const Icon(Icons.delete_outline, size: 16),
-                    label: Text(
-                      '删除(${_checked.length})',
-                      style: TextStyle(
-                        fontSize: TraeWorkFontSizes.bodyXs,
-                        color: cs.error,
-                      ),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 28),
-                      side: BorderSide(color: cs.error.withValues(alpha: 0.4)),
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                    ),
                   ),
                 ),
               ],
@@ -235,52 +220,39 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
     );
   }
 
-  Widget _bitWidthSel(_Reg r, ColorScheme cs) {
+  Widget _bitWidthSel(_Reg r, FluentDesignTokens tokens) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           '位宽',
-          style: TextStyle(
-            fontSize: TraeWorkFontSizes.bodySm,
-            color: cs.onSurfaceVariant,
+          style: fluentText(
+            size: FluentFontSizes.bodySm,
+            color: tokens.textSecondary,
           ),
         ),
         const SizedBox(height: 3),
-        SegmentedButton<int>(
-          segments: const [
-            ButtonSegment(
-              value: 8,
-              label: Text(
-                '8',
-                style: TextStyle(fontSize: TraeWorkFontSizes.bodySm),
-              ),
-            ),
-            ButtonSegment(
-              value: 16,
-              label: Text(
-                '16',
-                style: TextStyle(fontSize: TraeWorkFontSizes.bodySm),
-              ),
-            ),
-          ],
-          selected: {r.bitWidth},
-          onSelectionChanged: (v) => setState(() {
-            r.bitWidth = v.first;
+        FluentSegmentedControl<int>(
+          height: 28,
+          selected: r.bitWidth,
+          onChanged: (v) => setState(() {
+            r.bitWidth = v;
             _cache = null;
           }),
-          style: ButtonStyle(
-            visualDensity: VisualDensity.compact,
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            minimumSize: WidgetStateProperty.all(const Size(36, 28)),
-            padding: WidgetStateProperty.all(EdgeInsets.zero),
-          ),
+          items: const [
+            (value: 8, label: '8', icon: null),
+            (value: 16, label: '16', icon: null),
+          ],
         ),
       ],
     );
   }
 
-  Widget _tf(String label, TextEditingController c, ColorScheme cs) {
+  Widget _tf(
+    String label,
+    TextEditingController c,
+    FluentDesignTokens tokens,
+  ) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Column(
@@ -288,26 +260,17 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
         children: [
           Text(
             label,
-            style: TextStyle(
-              fontSize: TraeWorkFontSizes.bodySm,
-              color: cs.onSurfaceVariant,
+            style: fluentText(
+              size: FluentFontSizes.bodySm,
+              color: tokens.textSecondary,
             ),
           ),
           const SizedBox(height: 3),
-          SizedBox(
+          FluentTextBox(
+            controller: c,
             height: 30,
-            child: TextField(
-              controller: c,
-              style: const TextStyle(fontSize: TraeWorkFontSizes.bodyMd),
-              decoration: const InputDecoration(
-                contentPadding: EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 4,
-                ),
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
-            ),
+            fontSize: FluentFontSizes.bodyMd,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
           ),
         ],
       ),
@@ -316,7 +279,7 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
 
   Widget _editor(int idx) {
     final r = _regs[idx];
-    final cs = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(8),
       child: Column(
@@ -326,31 +289,34 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
             children: [
               Text(
                 '寄存器编辑',
-                style: TextStyle(
-                  fontSize: TraeWorkFontSizes.bodyCompact,
-                  fontWeight: FontWeight.w600,
-                  color: cs.primary,
+                style: fluentText(
+                  size: FluentFontSizes.bodyCompact,
+                  weight: FontWeight.w600,
+                  color: tokens.accentPrimary,
                 ),
               ),
               const Spacer(),
-              IconButton(
+              FluentButton.icon(
+                icon: FluentAppIcons.delete,
+                variant: FluentButtonVariant.danger,
+                size: FluentButtonSize.sm,
+                tooltip: '删除寄存器',
                 onPressed: () => setState(() {
                   _regs.removeAt(idx);
                   _selIdx = null;
                   _cache = null;
                 }),
-                icon: Icon(Icons.delete_outline, size: 18, color: cs.error),
               ),
             ],
           ),
           const SizedBox(height: 6),
           Row(
             children: [
-              Expanded(child: _tf('寄存器名称', r.nCtrl, cs)),
+              Expanded(child: _tf('寄存器名称', r.nCtrl, tokens)),
               const SizedBox(width: 8),
-              SizedBox(width: 90, child: _tf('偏移(Hex)', r.oCtrl, cs)),
+              SizedBox(width: 90, child: _tf('偏移(Hex)', r.oCtrl, tokens)),
               const SizedBox(width: 8),
-              _bitWidthSel(r, cs),
+              _bitWidthSel(r, tokens),
             ],
           ),
           const SizedBox(height: 10),
@@ -358,13 +324,17 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
             children: [
               Text(
                 '位域定义',
-                style: TextStyle(
-                  fontSize: TraeWorkFontSizes.bodyMd,
-                  fontWeight: FontWeight.w600,
+                style: fluentText(
+                  size: FluentFontSizes.bodyMd,
+                  weight: FontWeight.w600,
+                  color: tokens.textPrimary,
                 ),
               ),
               const Spacer(),
-              TextButton(
+              FluentButton(
+                label: r.canAddBitField ? '+ 添加位域' : '位域已满',
+                variant: FluentButtonVariant.subtle,
+                size: FluentButtonSize.sm,
                 onPressed: r.canAddBitField
                     ? () {
                         setState(() {
@@ -373,10 +343,6 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
                         _cache = null;
                       }
                     : null,
-                child: Text(
-                  r.canAddBitField ? '+ 添加位域' : '位域已满',
-                  style: const TextStyle(fontSize: TraeWorkFontSizes.bodySm),
-                ),
               ),
             ],
           ),
@@ -385,9 +351,9 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
               padding: const EdgeInsets.all(8),
               child: Text(
                 '暂无位域，点击添加',
-                style: TextStyle(
-                  fontSize: TraeWorkFontSizes.bodySm,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                style: fluentText(
+                  size: FluentFontSizes.bodySm,
+                  color: tokens.textSecondary,
                 ),
               ),
             )
@@ -398,20 +364,18 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
                 margin: const EdgeInsets.only(top: 4),
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  border: Border.all(
-                    color: cs.outlineVariant.withValues(alpha: 0.3),
-                  ),
-                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: tokens.borderSubtle),
+                  borderRadius: FluentRadius.controlBorder,
                 ),
                 child: Column(
                   children: [
                     Row(
                       children: [
-                        Expanded(child: _tf('名称', b.nCtrl, cs)),
+                        Expanded(child: _tf('名称', b.nCtrl, tokens)),
                         const SizedBox(width: 4),
-                        SizedBox(width: 52, child: _tf('高位', b.hCtrl, cs)),
+                        SizedBox(width: 52, child: _tf('高位', b.hCtrl, tokens)),
                         const SizedBox(width: 4),
-                        SizedBox(width: 52, child: _tf('低位', b.lCtrl, cs)),
+                        SizedBox(width: 52, child: _tf('低位', b.lCtrl, tokens)),
                         const SizedBox(width: 4),
                         GestureDetector(
                           onTap: () =>
@@ -423,40 +387,39 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
                             decoration: BoxDecoration(
                               border: Border.all(
                                 color: b.a == 'R'
-                                    ? context.tokens.statusWarning.withValues(
+                                    ? tokens.statusWarning.withValues(
                                         alpha: 0.45,
                                       )
-                                    : context.tokens.statusInfo.withValues(
-                                        alpha: 0.45,
-                                      ),
+                                    : tokens.statusInfo.withValues(alpha: 0.45),
                               ),
-                              borderRadius: AppRadius.smBorder,
+                              borderRadius: FluentRadius.smBorder,
                               color: b.a == 'R'
-                                  ? context.tokens.statusWarningBg
-                                  : context.tokens.statusInfoBg,
+                                  ? tokens.statusWarningBg
+                                  : tokens.statusInfoBg,
                             ),
                             child: Text(
                               b.a,
-                              style: TextStyle(
-                                fontSize: TraeWorkFontSizes.bodyMd,
-                                fontWeight: FontWeight.w700,
+                              style: fluentText(
+                                size: FluentFontSizes.bodyMd,
+                                weight: FontWeight.w700,
                                 color: b.a == 'R'
-                                    ? context.tokens.statusWarning
-                                    : context.tokens.statusInfo,
+                                    ? tokens.statusWarning
+                                    : tokens.statusInfo,
                               ),
                             ),
                           ),
                         ),
                         const SizedBox(width: 4),
-                        Expanded(child: _tf('描述', b.dCtrl, cs)),
-                        IconButton(
+                        Expanded(child: _tf('描述', b.dCtrl, tokens)),
+                        FluentButton.icon(
+                          icon: FluentAppIcons.close,
+                          variant: FluentButtonVariant.subtle,
+                          size: FluentButtonSize.sm,
+                          tooltip: '移除位域',
                           onPressed: () {
                             setState(() => r.f.removeAt(e.key));
                             _cache = null;
                           },
-                          icon: Icon(Icons.close, size: 14, color: cs.error),
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(),
                         ),
                       ],
                     ),
@@ -477,7 +440,9 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
     _speedCtrl.dispose();
     _addrCtrl.dispose();
     _baseCtrl.dispose();
-    for (final r in _regs) r.dispose();
+    for (final r in _regs) {
+      r.dispose();
+    }
     super.dispose();
   }
 }
@@ -524,7 +489,9 @@ class _Reg {
   void dispose() {
     nCtrl.dispose();
     oCtrl.dispose();
-    for (final x in f) x.dispose();
+    for (final x in f) {
+      x.dispose();
+    }
   }
 }
 

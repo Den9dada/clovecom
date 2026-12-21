@@ -2,7 +2,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:clovecom/shared/platform/file_dialogs.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 
 import '../domain/bin_edit_operation.dart';
 import '../domain/bin_file_entry.dart';

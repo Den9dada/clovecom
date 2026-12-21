@@ -1,9 +1,7 @@
-import 'package:clovecom/shared/design_system/desktop_theme.dart';
-import 'package:clovecom/shared/design_system/theme/app_design_tokens.dart';
-import 'package:clovecom/shared/design_system/widgets/app_dropdown.dart';
-import 'package:material_ui/material_ui.dart';
-
 import 'package:clovecom_core/shared/binary/bin_link_segment.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../../../shared/fluent/fluent.dart';
 
 class BinLinkSegmentCard extends StatefulWidget {
   const BinLinkSegmentCard({
@@ -124,16 +122,16 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final tokens = context.fluentTokens;
     final seg = widget.segment;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
       decoration: BoxDecoration(
-        color: cs.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(8),
+        color: tokens.bgControl,
+        borderRadius: FluentRadius.overlayBorder,
         border: Border.all(
-          color: widget.hasOverlap ? cs.error : cs.outlineVariant,
+          color: widget.hasOverlap ? tokens.statusError : tokens.borderSubtle,
           width: widget.hasOverlap ? 1.5 : 1,
         ),
       ),
@@ -143,12 +141,12 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
           children: [
             GestureDetector(
               onTap: widget.onToggleEnabled,
-              child: Tooltip(
+              child: FluentTooltip(
                 message: seg.enabled ? '点击禁用' : '点击启用',
                 child: Container(
                   width: 16,
                   decoration: BoxDecoration(
-                    color: seg.enabled ? widget.color : cs.onSurfaceVariant,
+                    color: seg.enabled ? widget.color : tokens.textSecondary,
                     borderRadius: const BorderRadius.horizontal(
                       left: Radius.circular(7),
                     ),
@@ -167,37 +165,28 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
                       children: [
                         Icon(
                           seg.isManual
-                              ? Icons.keyboard_outlined
-                              : Icons.insert_drive_file_outlined,
+                              ? FluentAppIcons.keyboard
+                              : FluentAppIcons.file,
                           size: 16,
-                          color: seg.enabled ? cs.primary : cs.onSurfaceVariant,
+                          color: seg.enabled
+                              ? tokens.accentPrimary
+                              : tokens.textSecondary,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: _editingName
-                              ? SizedBox(
+                              ? FluentTextBox(
+                                  controller: _nameCtrl,
+                                  focusNode: _nameFocus,
+                                  autofocus: true,
                                   height: 28,
-                                  child: TextField(
-                                    controller: _nameCtrl,
-                                    focusNode: _nameFocus,
-                                    autofocus: true,
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.bodyMedium,
-                                    decoration: const InputDecoration(
-                                      isDense: true,
-                                      contentPadding: EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 4,
-                                      ),
-                                      border: OutlineInputBorder(),
-                                    ),
-                                    onSubmitted: (_) {
-                                      _nameFocus.unfocus();
-                                    },
+                                  fontSize: FluentFontSizes.bodyMd,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
                                   ),
+                                  onSubmitted: (_) => _nameFocus.unfocus(),
                                 )
-                              : Tooltip(
+                              : FluentTooltip(
                                   message: seg.name,
                                   child: GestureDetector(
                                     onTap: widget.onEditName != null
@@ -209,40 +198,28 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
                                       seg.name,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodyMedium
-                                          ?.copyWith(
-                                            color: seg.enabled
-                                                ? null
-                                                : cs.onSurfaceVariant,
-                                            decoration:
-                                                widget.onEditName != null
-                                                ? TextDecoration.underline
-                                                : null,
-                                            decorationStyle:
-                                                TextDecorationStyle.dotted,
-                                          ),
+                                      style: fluentText(
+                                        size: FluentFontSizes.bodyMd,
+                                        color: seg.enabled
+                                            ? tokens.textPrimary
+                                            : tokens.textSecondary,
+                                      ).copyWith(
+                                        decoration: widget.onEditName != null
+                                            ? TextDecoration.underline
+                                            : null,
+                                        decorationStyle:
+                                            TextDecorationStyle.dotted,
+                                      ),
                                     ),
                                   ),
                                 ),
                         ),
                         const SizedBox(width: 4),
-                        SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: IconButton(
-                            onPressed: widget.onRemove,
-                            tooltip: '删除片段',
-                            padding: EdgeInsets.zero,
-                            visualDensity: VisualDensity.compact,
-                            iconSize: 16,
-                            icon: Icon(
-                              Icons.close,
-                              size: 14,
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
+                        FluentButton.icon(
+                          onPressed: widget.onRemove,
+                          tooltip: '删除片段',
+                          size: FluentButtonSize.sm,
+                          icon: FluentAppIcons.close,
                         ),
                       ],
                     ),
@@ -256,18 +233,23 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    _addressAndAlignRow(context, cs),
+                    _addressAndAlignRow(context, tokens),
                     if (widget.hasOverlap && widget.overlapName != null) ...[
                       const SizedBox(height: 4),
                       Row(
                         children: [
-                          Icon(Icons.warning_amber, size: 12, color: cs.error),
+                          Icon(
+                            FluentAppIcons.warning,
+                            size: 12,
+                            color: tokens.statusError,
+                          ),
                           const SizedBox(width: 4),
                           Text(
                             '与 ${widget.overlapName} 重叠',
-                            style: Theme.of(
-                              context,
-                            ).textTheme.labelSmall?.copyWith(color: cs.error),
+                            style: fluentText(
+                              size: FluentFontSizes.bodyXs,
+                              color: tokens.statusError,
+                            ),
                           ),
                         ],
                       ),
@@ -282,52 +264,41 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
     );
   }
 
-  Widget _infoTag(
-    BuildContext context,
-    String label,
-    String value, {
-    VoidCallback? onTap,
-  }) {
-    final cs = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(4),
-      child: Text.rich(
-        TextSpan(
-          text: '$label: ',
-          style: Theme.of(
-            context,
-          ).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
-          children: [
-            TextSpan(
-              text: value,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                fontFamily: 'Consolas',
-                fontFamilyFallback: const ['Menlo', 'Courier New', 'MiSans'],
-                color: onTap != null ? cs.primary : null,
-                decoration: onTap != null ? TextDecoration.underline : null,
-                decorationStyle: TextDecorationStyle.dotted,
-              ),
-            ),
-          ],
+  Widget _infoTag(BuildContext context, String label, String value) {
+    final tokens = context.fluentTokens;
+    return Text.rich(
+      TextSpan(
+        text: '$label: ',
+        style: fluentText(
+          size: FluentFontSizes.bodyMd,
+          color: tokens.textSecondary,
         ),
+        children: [
+          TextSpan(
+            text: value,
+            style: fluentMono(
+              size: FluentFontSizes.bodyMd,
+              color: tokens.textPrimary,
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _addressAndAlignRow(BuildContext context, ColorScheme cs) {
+  Widget _addressAndAlignRow(BuildContext context, FluentDesignTokens tokens) {
     const controlHeight = 28.0;
-    final tokens = context.tokens;
     final seg = widget.segment;
-    final labelStyle = Theme.of(
-      context,
-    ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant);
+    final labelStyle = fluentText(
+      size: FluentFontSizes.bodySm,
+      color: tokens.textSecondary,
+    );
     final hasPreset = _alignPresets.any((p) => p.$1 == seg.alignment);
-    final items = <DropdownMenuItem<int>>[
+    final items = <FluentComboItem<int>>[
       for (final p in _alignPresets)
-        DropdownMenuItem<int>(value: p.$1, child: Text(p.$2)),
+        FluentComboItem<int>(value: p.$1, label: p.$2),
       if (!hasPreset)
-        DropdownMenuItem<int>(value: seg.alignment, child: const Text('自定义')),
+        FluentComboItem<int>(value: seg.alignment, label: '自定义'),
     ];
 
     return Row(
@@ -336,40 +307,14 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
         Text('地址', style: labelStyle),
         const SizedBox(width: 6),
         Expanded(
-          child: SizedBox(
+          child: FluentTextBox(
+            controller: _addrCtrl,
+            focusNode: _addrFocus,
             height: controlHeight,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _addrFocus.requestFocus,
-              child: ListenableBuilder(
-                listenable: _addrFocus,
-                builder: (context, _) => InputDecorator(
-                  expands: true,
-                  isFocused: _addrFocus.hasFocus,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    filled: true,
-                    fillColor: tokens.bgInput,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                  ),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextField(
-                      controller: _addrCtrl,
-                      focusNode: _addrFocus,
-                      maxLines: 1,
-                      style: traeworkMono(
-                        size: TraeWorkFontSizes.bodyMd,
-                        color: tokens.textPrimary,
-                      ),
-                      decoration: null,
-                      cursorColor: tokens.accentPrimary,
-                      onSubmitted: (_) => _addrFocus.unfocus(),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            mono: true,
+            fontSize: FluentFontSizes.bodyMd,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            onSubmitted: (_) => _addrFocus.unfocus(),
           ),
         ),
         const SizedBox(width: 8),
@@ -377,25 +322,12 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
         const SizedBox(width: 6),
         SizedBox(
           width: 78,
-          height: controlHeight,
-          child: AppDropdownFormField<int>(
+          child: FluentComboBox<int>(
             value: seg.alignment,
-            onChanged: widget.onAlignmentChanged == null
-                ? null
-                : (v) {
-                    if (v != null) widget.onAlignmentChanged!(v);
-                  },
-            style: traeworkText(
-              size: TraeWorkFontSizes.bodyMd,
-              color: tokens.textPrimary,
-            ),
-            decoration: InputDecoration(
-              isDense: true,
-              filled: true,
-              fillColor: tokens.bgInput,
-              contentPadding: const EdgeInsets.only(left: 8, right: 2),
-              constraints: const BoxConstraints.tightFor(height: controlHeight),
-            ),
+            height: controlHeight,
+            expand: true,
+            enabled: widget.onAlignmentChanged != null,
+            onChanged: widget.onAlignmentChanged,
             items: items,
           ),
         ),
