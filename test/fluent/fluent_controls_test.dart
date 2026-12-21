@@ -1,0 +1,281 @@
+import 'package:clovecom/shared/fluent/fluent.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  Widget wrap(Widget child) => FluentApp(
+    home: Center(child: child),
+  );
+
+  testWidgets('FluentButton 渲染各变体并在 busy 时拦截点击', (tester) async {
+    var tapped = 0;
+    await tester.pumpWidget(
+      wrap(
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FluentButton(
+              label: '主操作',
+              variant: FluentButtonVariant.accent,
+              onPressed: () => tapped++,
+            ),
+            FluentButton(
+              label: '处理中',
+              busy: true,
+              onPressed: () => tapped++,
+            ),
+          ],
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('主操作'));
+    await tester.pump();
+    expect(tapped, 1);
+
+    await tester.tap(find.text('处理中'));
+    await tester.pump();
+    expect(tapped, 1);
+    expect(find.byType(FluentProgressRing), findsOneWidget);
+  });
+
+  testWidgets('FluentCheckbox、FluentToggleSwitch、FluentRadioChoice 状态切换', (
+    tester,
+  ) async {
+    bool? checked = false;
+    var toggled = false;
+    var radioIndex = 0;
+
+    await tester.pumpWidget(
+      wrap(
+        StatefulBuilder(
+          builder: (context, setState) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              FluentCheckbox(
+                value: checked,
+                label: '启用校验',
+                onChanged: (v) => setState(() => checked = v),
+              ),
+              FluentToggleSwitch(
+                value: toggled,
+                label: '自动重连',
+                onChanged: (v) => setState(() => toggled = v),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FluentRadioChoice(
+                    label: 'HEX',
+                    selected: radioIndex == 0,
+                    onTap: () => setState(() => radioIndex = 0),
+                  ),
+                  FluentRadioChoice(
+                    label: 'ASCII',
+                    selected: radioIndex == 1,
+                    onTap: () => setState(() => radioIndex = 1),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('启用校验'));
+    await tester.tap(find.text('自动重连'));
+    await tester.tap(find.text('ASCII'));
+    await tester.pumpAndSettle();
+
+    expect(checked, isTrue);
+    expect(toggled, isTrue);
+    expect(radioIndex, 1);
+  });
+
+  testWidgets('FluentSlider 支持拖拽与键盘微调', (tester) async {
+    double value = 0.5;
+    await tester.pumpWidget(
+      wrap(
+        SizedBox(
+          width: 220,
+          child: StatefulBuilder(
+            builder: (context, setState) => FluentSlider(
+              value: value,
+              onChanged: (v) => setState(() => value = v),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final rect = tester.getRect(find.byType(FluentSlider));
+    await tester.tapAt(Offset(rect.left + rect.width * 0.9, rect.center.dy));
+    await tester.pump();
+    expect(value, greaterThan(0.75));
+
+    final before = value;
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pump();
+    expect(value, lessThan(before));
+  });
+
+  testWidgets('FluentDialog busy 阻止关闭且 FluentDialogAction 保留错误', (
+    tester,
+  ) async {
+    final action = FluentDialogAction();
+    addTearDown(action.dispose);
+
+    final ok = await action.run(() async {
+      throw StateError('端口被占用');
+    });
+    expect(ok, isFalse);
+    expect(action.error, contains('端口被占用'));
+
+    await tester.pumpWidget(
+      wrap(
+        Builder(
+          builder: (context) => FluentButton(
+            label: '打开对话框',
+            onPressed: () => showFluentDialog<void>(
+              context: context,
+              builder: (_) => const FluentDialog(
+                title: Text('导出确认'),
+                busy: true,
+                error: '写入失败',
+                content: Text('正在导出...'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('打开对话框'));
+    await tester.pumpAndSettle();
+    expect(find.text('导出确认'), findsOneWidget);
+    expect(find.text('写入失败'), findsOneWidget);
+
+    final popScope = tester.widget<PopScope>(find.byType(PopScope));
+    expect(popScope.canPop, isFalse);
+  });
+
+  testWidgets('FluentComboBox 打开并选择选项', (tester) async {
+    int selected = 9600;
+    await tester.pumpWidget(
+      wrap(
+        StatefulBuilder(
+          builder: (context, setState) => FluentComboBox<int>(
+            value: selected,
+            items: const [
+              FluentComboItem(value: 9600, label: '9600'),
+              FluentComboItem(value: 115200, label: '115200'),
+            ],
+            onChanged: (v) => setState(() => selected = v),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('9600'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('115200'));
+    await tester.pumpAndSettle();
+    expect(selected, 115200);
+  });
+
+  testWidgets('FluentMenuButton 支持嵌套子菜单悬停展开与点击回调', (tester) async {
+    String? picked;
+    await tester.pumpWidget(
+      wrap(
+        FluentMenuButton<String>(
+          entries: const [
+            FluentMenuSubmenu(
+              label: '明暗模式',
+              children: [
+                FluentMenuItem(value: 'dark', label: '深色'),
+              ],
+            ),
+          ],
+          onSelected: (v) => picked = v,
+          child: const Text('外观'),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('外观'));
+    await tester.pumpAndSettle();
+
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await gesture.addPointer(location: Offset.zero);
+    addTearDown(gesture.removePointer);
+    await gesture.moveTo(tester.getCenter(find.text('明暗模式')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('深色'), findsOneWidget);
+    await tester.tap(find.text('深色'));
+    await tester.pumpAndSettle();
+    expect(picked, 'dark');
+  });
+
+  testWidgets('FluentToastHost 去重、剥离前缀与单击关闭', (tester) async {
+    await tester.pumpWidget(wrap(const SizedBox.shrink()));
+    showFluentToast('Bad state: 连接已断开', kind: FluentToastKind.error);
+    showFluentToast('连接已断开', kind: FluentToastKind.error);
+    await tester.pump(const Duration(milliseconds: 220));
+
+    expect(find.text('连接已断开'), findsOneWidget);
+
+    await tester.tap(find.text('连接已断开'));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('连接已断开'), findsNothing);
+  });
+
+  testWidgets('FluentListItem、FluentSubTabBar、FluentExpander 与 FluentTooltip', (
+    tester,
+  ) async {
+    var tabId = 'a';
+    await tester.pumpWidget(
+      wrap(
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            StatefulBuilder(
+              builder: (context, setState) => FluentSubTabBar(
+                items: const [
+                  FluentSubTabItem(id: 'a', label: '串口'),
+                  FluentSubTabItem(id: 'b', label: '网络'),
+                ],
+                selectedId: tabId,
+                onSelected: (id) => setState(() => tabId = id),
+              ),
+            ),
+            FluentListItem(
+              selected: true,
+              onTap: () {},
+              child: const Text('COM9'),
+            ),
+            const FluentExpander(
+              header: Text('高级选项'),
+              child: Text('折叠内容'),
+            ),
+            const FluentTooltip(
+              message: '提示说明',
+              child: Text('悬停目标'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('网络'));
+    await tester.pump();
+    expect(tabId, 'b');
+
+    await tester.tap(find.text('高级选项'));
+    await tester.pumpAndSettle();
+    expect(find.text('折叠内容'), findsOneWidget);
+  });
+}

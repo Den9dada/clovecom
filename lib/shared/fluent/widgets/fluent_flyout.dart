@@ -1,0 +1,995 @@
+/// Fluent 2 浮层菜单与下拉框系统（独立 `OverlayEntry`，规避 Windows `ui::AXTree` 问题）。
+///
+/// 包含：
+/// - [FluentMenuEntry]（`FluentMenuItem` / `FluentMenuSubmenu` / `FluentMenuDivider` / `FluentMenuHeader`）
+/// - [FluentMenuButton]（按钮触发锚定浮层菜单，支持多级子菜单）
+/// - [FluentComboBox]（完全替代 `DsSelect` / `AppDropdownFormField` / `DropdownMenu`）
+/// - [showFluentContextMenu]（任意全局坐标弹出右键上下文菜单）
+library;
+
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import '../theme/fluent_icons.dart';
+import '../theme/fluent_theme.dart';
+import '../theme/fluent_tokens.dart';
+import 'fluent_tooltip.dart';
+
+const Color _kTransparent = Color(0x00000000);
+
+/// 菜单项抽象基类。
+sealed class FluentMenuEntry<T> {
+  const FluentMenuEntry();
+}
+
+/// 可点击菜单项。
+class FluentMenuItem<T> extends FluentMenuEntry<T> {
+  const FluentMenuItem({
+    this.key,
+    required this.label,
+    this.value,
+    this.icon,
+    this.leading,
+    this.trailing,
+    this.selected = false,
+    this.enabled = true,
+    this.danger = false,
+    this.onTap,
+  });
+
+  final Key? key;
+  final String label;
+  final T? value;
+  final IconData? icon;
+  final Widget? leading;
+  final Widget? trailing;
+  final bool selected;
+  final bool enabled;
+  final bool danger;
+  final VoidCallback? onTap;
+}
+
+/// 嵌套子菜单项。
+class FluentMenuSubmenu<T> extends FluentMenuEntry<T> {
+  const FluentMenuSubmenu({
+    this.key,
+    required this.label,
+    required this.children,
+    this.icon,
+    this.leading,
+    this.enabled = true,
+    this.minWidth = 200,
+  });
+
+  final Key? key;
+  final String label;
+  final List<FluentMenuEntry<T>> children;
+  final IconData? icon;
+  final Widget? leading;
+  final bool enabled;
+  final double minWidth;
+}
+
+/// 菜单分隔线。
+class FluentMenuDivider<T> extends FluentMenuEntry<T> {
+  const FluentMenuDivider();
+}
+
+/// 菜单分组标题。
+class FluentMenuHeader<T> extends FluentMenuEntry<T> {
+  const FluentMenuHeader(this.label);
+  final String label;
+}
+
+/// 在指定全局坐标弹出 Fluent 2 右键/上下文菜单。
+Future<T?> showFluentContextMenu<T>({
+  required BuildContext context,
+  required Offset globalPosition,
+  required List<FluentMenuEntry<T>> entries,
+  double minWidth = 172,
+  double maxWidth = 300,
+  double maxHeight = 420,
+}) {
+  final completer = Completer<T?>();
+  final overlay = Overlay.of(context, rootOverlay: true);
+  final theme = FluentTheme.of(context);
+  late OverlayEntry entry;
+  var closed = false;
+
+  void close([T? value]) {
+    if (closed) return;
+    closed = true;
+    entry.remove();
+    if (!completer.isCompleted) completer.complete(value);
+  }
+
+  entry = OverlayEntry(
+    builder: (overlayContext) => _FluentMenuOverlay<T>(
+      theme: theme,
+      anchorRect: Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 0, 0),
+      entries: entries,
+      minWidth: minWidth,
+      maxWidth: maxWidth,
+      maxHeight: maxHeight,
+      matchAnchorWidth: false,
+      onClose: close,
+    ),
+  );
+  overlay.insert(entry);
+  return completer.future;
+}
+
+/// 按钮/任意子件触发的 Fluent 2 浮层菜单。
+class FluentMenuButton<T> extends StatefulWidget {
+  const FluentMenuButton({
+    super.key,
+    required this.entries,
+    this.onSelected,
+    this.child,
+    this.icon,
+    this.tooltip,
+    this.enabled = true,
+    this.minWidth = 180,
+    this.maxWidth = 320,
+    this.maxHeight = 440,
+    this.anchorKey,
+    this.alignEnd = false,
+  });
+
+  final List<FluentMenuEntry<T>> entries;
+  final ValueChanged<T>? onSelected;
+  final Widget? child;
+  final IconData? icon;
+  final String? tooltip;
+  final bool enabled;
+  final double minWidth;
+  final double maxWidth;
+  final double maxHeight;
+  final GlobalKey? anchorKey;
+  final bool alignEnd;
+
+  @override
+  State<FluentMenuButton<T>> createState() => FluentMenuButtonState<T>();
+}
+
+class FluentMenuButtonState<T> extends State<FluentMenuButton<T>> {
+  OverlayEntry? _entry;
+  bool _hovered = false;
+
+  bool get isOpen => _entry != null;
+
+  void openMenu() {
+    if (!widget.enabled || _entry != null) return;
+    final targetContext = widget.anchorKey?.currentContext ?? context;
+    final box = targetContext.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    final topLeft = box.localToGlobal(Offset.zero);
+    final anchorRect = topLeft & box.size;
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final theme = FluentTheme.of(context);
+
+    _entry = OverlayEntry(
+      builder: (_) => _FluentMenuOverlay<T>(
+        theme: theme,
+        anchorRect: anchorRect,
+        entries: widget.entries,
+        minWidth: widget.minWidth,
+        maxWidth: widget.maxWidth,
+        maxHeight: widget.maxHeight,
+        matchAnchorWidth: false,
+        alignEnd: widget.alignEnd,
+        onClose: (selected) {
+          closeMenu();
+          if (selected != null) widget.onSelected?.call(selected);
+        },
+      ),
+    );
+    overlay.insert(_entry!);
+    setState(() {});
+  }
+
+  void closeMenu() {
+    if (_entry == null) return;
+    _entry!.remove();
+    _entry = null;
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _entry?.remove();
+    _entry = null;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.fluentTokens;
+    final trigger =
+        widget.child ??
+        Container(
+          width: FluentControlHeight.md,
+          height: FluentControlHeight.md,
+          decoration: BoxDecoration(
+            color: isOpen
+                ? tokens.bgActive
+                : (_hovered && widget.enabled ? tokens.bgHover : _kTransparent),
+            borderRadius: FluentRadius.controlBorder,
+          ),
+          child: Icon(
+            widget.icon ?? FluentAppIcons.more,
+            size: 15,
+            color: widget.enabled ? tokens.textSecondary : tokens.textDisabled,
+          ),
+        );
+
+    Widget result = Semantics(
+      container: true,
+      button: true,
+      enabled: widget.enabled,
+      label: widget.tooltip,
+      child: MouseRegion(
+        cursor: widget.enabled
+            ? SystemMouseCursors.click
+            : SystemMouseCursors.basic,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: widget.enabled ? () => isOpen ? closeMenu() : openMenu() : null,
+          child: trigger,
+        ),
+      ),
+    );
+
+    if (widget.tooltip != null && widget.tooltip!.isNotEmpty) {
+      result = FluentTooltip(message: widget.tooltip!, child: result);
+    }
+    return result;
+  }
+}
+
+class _FluentMenuOverlay<T> extends StatefulWidget {
+  const _FluentMenuOverlay({
+    required this.theme,
+    required this.anchorRect,
+    required this.entries,
+    required this.minWidth,
+    required this.maxWidth,
+    required this.maxHeight,
+    required this.matchAnchorWidth,
+    this.alignEnd = false,
+    required this.onClose,
+  });
+
+  final FluentThemeData theme;
+  final Rect anchorRect;
+  final List<FluentMenuEntry<T>> entries;
+  final double minWidth;
+  final double maxWidth;
+  final double maxHeight;
+  final bool matchAnchorWidth;
+  final bool alignEnd;
+  final ValueChanged<T?> onClose;
+
+  @override
+  State<_FluentMenuOverlay<T>> createState() => _FluentMenuOverlayState<T>();
+}
+
+class _FluentMenuOverlayState<T> extends State<_FluentMenuOverlay<T>> {
+  final FocusNode _focusNode = FocusNode();
+  FluentMenuSubmenu<T>? _activeSubmenu;
+  Rect? _submenuAnchorRect;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focusNode.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  void _openSubmenu(FluentMenuSubmenu<T> submenu, Rect rowRect) {
+    setState(() {
+      _activeSubmenu = submenu;
+      _submenuAnchorRect = rowRect;
+    });
+  }
+
+  void _clearSubmenu() {
+    if (_activeSubmenu != null) {
+      setState(() {
+        _activeSubmenu = null;
+        _submenuAnchorRect = null;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FluentTheme(
+      data: widget.theme,
+      child: Focus(
+        focusNode: _focusNode,
+        onKeyEvent: (node, event) {
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.escape) {
+            widget.onClose(null);
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: ExcludeSemantics(
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: () => widget.onClose(null),
+                  onSecondaryTapDown: (_) => widget.onClose(null),
+                ),
+              ),
+              CustomSingleChildLayout(
+                delegate: _AnchoredPopupDelegate(
+                  anchorRect: widget.anchorRect,
+                  minWidth: widget.matchAnchorWidth
+                      ? widget.anchorRect.width
+                      : widget.minWidth,
+                  maxWidth: widget.matchAnchorWidth
+                      ? widget.anchorRect.width
+                      : widget.maxWidth,
+                  maxHeight: widget.maxHeight,
+                  alignEnd: widget.alignEnd,
+                ),
+                child: _FluentMenuSurface<T>(
+                  entries: widget.entries,
+                  activeSubmenu: _activeSubmenu,
+                  onHoverPlainItem: _clearSubmenu,
+                  onOpenSubmenu: _openSubmenu,
+                  onSelectItem: (item) {
+                    item.onTap?.call();
+                    widget.onClose(item.value);
+                  },
+                ),
+              ),
+              if (_activeSubmenu != null && _submenuAnchorRect != null)
+                CustomSingleChildLayout(
+                  delegate: _SubmenuPopupDelegate(
+                    anchorRect: _submenuAnchorRect!,
+                    minWidth: _activeSubmenu!.minWidth,
+                    maxWidth: widget.maxWidth,
+                    maxHeight: widget.maxHeight,
+                  ),
+                  child: _FluentMenuSurface<T>(
+                    entries: _activeSubmenu!.children,
+                    onSelectItem: (item) {
+                      item.onTap?.call();
+                      widget.onClose(item.value);
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FluentMenuSurface<T> extends StatelessWidget {
+  const _FluentMenuSurface({
+    required this.entries,
+    this.activeSubmenu,
+    this.onHoverPlainItem,
+    this.onOpenSubmenu,
+    required this.onSelectItem,
+  });
+
+  final List<FluentMenuEntry<T>> entries;
+  final FluentMenuSubmenu<T>? activeSubmenu;
+  final VoidCallback? onHoverPlainItem;
+  final void Function(FluentMenuSubmenu<T>, Rect)? onOpenSubmenu;
+  final ValueChanged<FluentMenuItem<T>> onSelectItem;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.fluentTokens;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tokens.bgElevated,
+        borderRadius: FluentRadius.overlayBorder,
+        border: Border.all(color: tokens.surfaceStrokeFlyout),
+        boxShadow: [
+          BoxShadow(
+            color: tokens.shadowColor,
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: SingleChildScrollView(
+          child: IntrinsicWidth(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final entry in entries)
+                  switch (entry) {
+                    FluentMenuDivider<T>() => Container(
+                      height: 1,
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 4,
+                      ),
+                      color: tokens.borderSubtle,
+                    ),
+                    FluentMenuHeader<T>(label: final label) => Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 6, 10, 3),
+                      child: Text(
+                        label,
+                        style: fluentText(
+                          size: FluentFontSizes.bodyXs,
+                          weight: FontWeight.w600,
+                          color: tokens.textMuted,
+                        ),
+                      ),
+                    ),
+                    FluentMenuSubmenu<T>() => _SubmenuRow<T>(
+                      submenu: entry,
+                      active: identical(entry, activeSubmenu),
+                      onOpen: (rect) => onOpenSubmenu?.call(entry, rect),
+                    ),
+                    FluentMenuItem<T>() => _MenuItemRow<T>(
+                      item: entry,
+                      onHover: onHoverPlainItem,
+                      onSelect: () => onSelectItem(entry),
+                    ),
+                  },
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MenuItemRow<T> extends StatefulWidget {
+  const _MenuItemRow({
+    required this.item,
+    this.onHover,
+    required this.onSelect,
+  });
+
+  final FluentMenuItem<T> item;
+  final VoidCallback? onHover;
+  final VoidCallback onSelect;
+
+  @override
+  State<_MenuItemRow<T>> createState() => _MenuItemRowState<T>();
+}
+
+class _MenuItemRowState<T> extends State<_MenuItemRow<T>> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.fluentTokens;
+    final item = widget.item;
+    final enabled = item.enabled;
+    final bg = _hovered && enabled
+        ? (item.danger ? tokens.statusErrorBg : tokens.bgHover)
+        : (item.selected ? tokens.accentSubtle : _kTransparent);
+    final fg = !enabled
+        ? tokens.textDisabled
+        : item.danger
+        ? tokens.statusError
+        : item.selected
+        ? tokens.accentPrimary
+        : tokens.textPrimary;
+
+    return MouseRegion(
+      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onEnter: (_) {
+        widget.onHover?.call();
+        if (enabled) setState(() => _hovered = true);
+      },
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        key: item.key,
+        behavior: HitTestBehavior.opaque,
+        onTap: enabled ? widget.onSelect : null,
+        child: Container(
+          height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: FluentRadius.controlBorder,
+          ),
+          child: Row(
+            children: [
+              if (item.leading != null) ...[
+                item.leading!,
+                const SizedBox(width: 8),
+              ] else if (item.icon != null) ...[
+                Icon(
+                  item.icon,
+                  size: 14,
+                  color: item.danger ? tokens.statusError : fg,
+                ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: Text(
+                  item.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: fluentText(
+                    size: FluentFontSizes.bodyMd,
+                    weight: item.selected ? FontWeight.w600 : FontWeight.w400,
+                    color: fg,
+                  ),
+                ),
+              ),
+              if (item.trailing != null) ...[
+                const SizedBox(width: 8),
+                item.trailing!,
+              ] else if (item.selected) ...[
+                const SizedBox(width: 8),
+                Icon(
+                  FluentAppIcons.check,
+                  size: 13,
+                  color: tokens.accentPrimary,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SubmenuRow<T> extends StatefulWidget {
+  const _SubmenuRow({
+    required this.submenu,
+    required this.active,
+    required this.onOpen,
+  });
+
+  final FluentMenuSubmenu<T> submenu;
+  final bool active;
+  final ValueChanged<Rect> onOpen;
+
+  @override
+  State<_SubmenuRow<T>> createState() => _SubmenuRowState<T>();
+}
+
+class _SubmenuRowState<T> extends State<_SubmenuRow<T>> {
+  bool _hovered = false;
+
+  void _triggerOpen() {
+    if (!widget.submenu.enabled) return;
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    widget.onOpen(box.localToGlobal(Offset.zero) & box.size);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.fluentTokens;
+    final sub = widget.submenu;
+    final bg = (widget.active || _hovered) && sub.enabled
+        ? tokens.bgHover
+        : _kTransparent;
+    final fg = sub.enabled ? tokens.textPrimary : tokens.textDisabled;
+
+    return MouseRegion(
+      cursor: sub.enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onEnter: (_) {
+        setState(() => _hovered = true);
+        _triggerOpen();
+      },
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        key: sub.key,
+        behavior: HitTestBehavior.opaque,
+        onTap: _triggerOpen,
+        child: Container(
+          height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: FluentRadius.controlBorder,
+          ),
+          child: Row(
+            children: [
+              if (sub.leading != null) ...[
+                sub.leading!,
+                const SizedBox(width: 8),
+              ] else if (sub.icon != null) ...[
+                Icon(sub.icon, size: 14, color: tokens.textSecondary),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: Text(
+                  sub.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: fluentText(size: FluentFontSizes.bodyMd, color: fg),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Icon(
+                FluentAppIcons.chevronRight,
+                size: 13,
+                color: tokens.textSecondary,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AnchoredPopupDelegate extends SingleChildLayoutDelegate {
+  _AnchoredPopupDelegate({
+    required this.anchorRect,
+    required this.minWidth,
+    required this.maxWidth,
+    required this.maxHeight,
+    this.alignEnd = false,
+  });
+
+  final Rect anchorRect;
+  final double minWidth;
+  final double maxWidth;
+  final double maxHeight;
+  final bool alignEnd;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints(
+        minWidth: minWidth.clamp(0.0, constraints.maxWidth),
+        maxWidth: maxWidth.clamp(minWidth, constraints.maxWidth),
+        maxHeight: maxHeight.clamp(48.0, constraints.maxHeight - 12),
+      );
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    const pad = 6.0;
+    final desiredX = alignEnd
+        ? anchorRect.right - childSize.width
+        : anchorRect.left;
+    final maxX = (size.width - childSize.width - pad).clamp(
+      pad,
+      double.infinity,
+    );
+    final x = desiredX.clamp(pad, maxX);
+
+    final belowY = anchorRect.bottom + 4;
+    final aboveY = anchorRect.top - childSize.height - 4;
+    final fitsBelow = belowY + childSize.height <= size.height - pad;
+    final fitsAbove = aboveY >= pad;
+    final y = (fitsBelow || !fitsAbove)
+        ? belowY.clamp(pad, (size.height - childSize.height - pad).clamp(pad, double.infinity))
+        : aboveY;
+    return Offset(x, y);
+  }
+
+  @override
+  bool shouldRelayout(_AnchoredPopupDelegate old) =>
+      old.anchorRect != anchorRect ||
+      old.minWidth != minWidth ||
+      old.maxWidth != maxWidth ||
+      old.maxHeight != maxHeight ||
+      old.alignEnd != alignEnd;
+}
+
+class _SubmenuPopupDelegate extends SingleChildLayoutDelegate {
+  _SubmenuPopupDelegate({
+    required this.anchorRect,
+    required this.minWidth,
+    required this.maxWidth,
+    required this.maxHeight,
+  });
+
+  final Rect anchorRect;
+  final double minWidth;
+  final double maxWidth;
+  final double maxHeight;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints(
+        minWidth: minWidth.clamp(0.0, constraints.maxWidth),
+        maxWidth: maxWidth.clamp(minWidth, constraints.maxWidth),
+        maxHeight: maxHeight.clamp(48.0, constraints.maxHeight - 12),
+      );
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    const pad = 6.0;
+    final rightX = anchorRect.right + 4;
+    final leftX = anchorRect.left - childSize.width - 4;
+    final fitsRight = rightX + childSize.width <= size.width - pad;
+    final x = fitsRight ? rightX : leftX.clamp(pad, size.width - childSize.width - pad);
+    final maxY = (size.height - childSize.height - pad).clamp(
+      pad,
+      double.infinity,
+    );
+    final y = (anchorRect.top - 4).clamp(pad, maxY);
+    return Offset(x, y);
+  }
+
+  @override
+  bool shouldRelayout(_SubmenuPopupDelegate old) =>
+      old.anchorRect != anchorRect ||
+      old.minWidth != minWidth ||
+      old.maxWidth != maxWidth ||
+      old.maxHeight != maxHeight;
+}
+
+/// Fluent 2 下拉选项定义（零 `DropdownMenuItem` 耦合）。
+class FluentComboItem<T> {
+  const FluentComboItem({
+    required this.value,
+    required this.label,
+    this.icon,
+    this.enabled = true,
+  });
+
+  final T value;
+  final String label;
+  final IconData? icon;
+  final bool enabled;
+}
+
+/// Fluent 2 下拉选择框（取代 `DsSelect` / `AppDropdownFormField` / `DropdownMenu`）。
+class FluentComboBox<T> extends StatefulWidget {
+  const FluentComboBox({
+    super.key,
+    required this.items,
+    required this.value,
+    this.onChanged,
+    this.placeholder = '请选择',
+    this.label,
+    this.errorText,
+    this.enabled = true,
+    this.expand = false,
+    this.height = FluentControlHeight.md,
+    this.maxMenuHeight = 320,
+  });
+
+  final List<FluentComboItem<T>> items;
+  final T? value;
+  final ValueChanged<T>? onChanged;
+  final String placeholder;
+  final String? label;
+  final String? errorText;
+  final bool enabled;
+  final bool expand;
+  final double height;
+  final double maxMenuHeight;
+
+  @override
+  State<FluentComboBox<T>> createState() => _FluentComboBoxState<T>();
+}
+
+class _FluentComboBoxState<T> extends State<FluentComboBox<T>> {
+  final GlobalKey _anchorKey = GlobalKey();
+  OverlayEntry? _entry;
+  bool _hovered = false;
+  bool _focused = false;
+
+  bool get _isOpen => _entry != null;
+
+  FluentComboItem<T>? get _selectedItem {
+    for (final item in widget.items) {
+      if (item.value == widget.value) return item;
+    }
+    return null;
+  }
+
+  void _open() {
+    if (!widget.enabled || widget.onChanged == null || _entry != null) return;
+    final box = _anchorKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    final rect = box.localToGlobal(Offset.zero) & box.size;
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final theme = FluentTheme.of(context);
+
+    final entries = [
+      for (final item in widget.items)
+        FluentMenuItem<T>(
+          value: item.value,
+          label: item.label,
+          icon: item.icon,
+          selected: item.value == widget.value,
+          enabled: item.enabled,
+        ),
+    ];
+
+    _entry = OverlayEntry(
+      builder: (_) => _FluentMenuOverlay<T>(
+        theme: theme,
+        anchorRect: rect,
+        entries: entries,
+        minWidth: rect.width,
+        maxWidth: rect.width.clamp(200.0, 460.0),
+        maxHeight: widget.maxMenuHeight,
+        matchAnchorWidth: true,
+        onClose: (selected) {
+          _close();
+          if (selected != null) widget.onChanged?.call(selected);
+        },
+      ),
+    );
+    overlay.insert(_entry!);
+    setState(() {});
+  }
+
+  void _close() {
+    if (_entry == null) return;
+    _entry!.remove();
+    _entry = null;
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _entry?.remove();
+    _entry = null;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.fluentTokens;
+    final enabled = widget.enabled && widget.onChanged != null;
+    final hasError = widget.errorText != null && widget.errorText!.isNotEmpty;
+    final selected = _selectedItem;
+
+    final bg = !enabled
+        ? tokens.controlFillDisabled
+        : _isOpen
+        ? tokens.controlFillTertiary
+        : _hovered
+        ? tokens.controlFillSecondary
+        : tokens.controlFillDefault;
+
+    final border = hasError
+        ? tokens.statusError
+        : !enabled
+        ? tokens.borderSubtle
+        : (_focused || _isOpen)
+        ? tokens.accentPrimary
+        : (_hovered ? tokens.borderStrong : tokens.controlStrokeDefault);
+
+    Widget control = Semantics(
+      container: true,
+      button: true,
+      enabled: enabled,
+      label: widget.label ?? widget.placeholder,
+      value: selected?.label,
+      child: FocusableActionDetector(
+        enabled: enabled,
+        mouseCursor: enabled
+            ? SystemMouseCursors.click
+            : SystemMouseCursors.basic,
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.arrowDown): ActivateIntent(),
+        },
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              _isOpen ? _close() : _open();
+              return null;
+            },
+          ),
+        },
+        onShowHoverHighlight: (v) => setState(() => _hovered = v),
+        onShowFocusHighlight: (v) => setState(() => _focused = v),
+        child: GestureDetector(
+          key: _anchorKey,
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: enabled ? () => _isOpen ? _close() : _open() : null,
+          child: Container(
+            height: widget.height,
+            padding: const EdgeInsets.symmetric(horizontal: FluentSpacing.s8),
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: FluentRadius.controlBorder,
+              border: Border.all(
+                color: border,
+                width: (_focused || _isOpen) && enabled ? 1.5 : 1,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
+              children: [
+                if (selected?.icon != null) ...[
+                  Icon(
+                    selected!.icon,
+                    size: 14,
+                    color: enabled ? tokens.textSecondary : tokens.textDisabled,
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                Flexible(
+                  fit: widget.expand ? FlexFit.tight : FlexFit.loose,
+                  child: Text(
+                    selected?.label ?? widget.placeholder,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: fluentText(
+                      size: FluentFontSizes.bodyMd,
+                      color: !enabled
+                          ? tokens.textDisabled
+                          : selected == null
+                          ? tokens.textMuted
+                          : tokens.textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Icon(
+                  FluentAppIcons.chevronDown,
+                  size: 13,
+                  color: enabled ? tokens.textSecondary : tokens.textDisabled,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (widget.label == null && !hasError) return control;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: widget.expand
+          ? CrossAxisAlignment.stretch
+          : CrossAxisAlignment.start,
+      children: [
+        if (widget.label != null) ...[
+          Text(
+            widget.label!,
+            style: fluentText(
+              size: FluentFontSizes.bodySm,
+              weight: FontWeight.w500,
+              color: enabled ? tokens.textSecondary : tokens.textDisabled,
+            ),
+          ),
+          const SizedBox(height: FluentSpacing.s4),
+        ],
+        control,
+        if (hasError) ...[
+          const SizedBox(height: FluentSpacing.s4),
+          Text(
+            widget.errorText!,
+            style: fluentText(
+              size: FluentFontSizes.bodySm,
+              color: tokens.statusError,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}

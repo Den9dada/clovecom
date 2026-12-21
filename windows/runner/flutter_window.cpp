@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <optional>
 
+#include <flutter/standard_method_codec.h>
+
 #include "app_update.h"
 #include "flutter/generated_plugin_registrant.h"
 
@@ -15,18 +17,51 @@ namespace {
 
 constexpr UINT_PTR kWin10ChildSubclassId = 1;
 constexpr int kWin10ResizeBorderDp = 3;
+constexpr DWORD kDwmwaUseImmersiveDarkMode = 20;
+constexpr DWORD kDwmwaWindowCornerPreference = 33;
+constexpr DWORD kDwmwaBorderColor = 34;
+constexpr DWORD kDwmwaSystemBackdropType = 38;
+constexpr DWORD kDwmwcpRound = 2;
+constexpr DWORD kDwmsbtMainWindow = 2;
 
-bool IsWindows10Desktop() {
+std::optional<OSVERSIONINFOW> QueryWindowsVersion() {
   using RtlGetVersionFn = LONG(WINAPI*)(OSVERSIONINFOW*);
   HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
-  if (!ntdll) return false;
+  if (!ntdll) return std::nullopt;
   auto* fn = reinterpret_cast<RtlGetVersionFn>(
       GetProcAddress(ntdll, "RtlGetVersion"));
-  if (!fn) return false;
+  if (!fn) return std::nullopt;
   OSVERSIONINFOW info{};
   info.dwOSVersionInfoSize = sizeof(info);
-  if (fn(&info) != 0) return false;
-  return info.dwMajorVersion == 10 && info.dwBuildNumber < 22000;
+  if (fn(&info) != 0) return std::nullopt;
+  return info;
+}
+
+bool IsWindows10Desktop() {
+  const auto info = QueryWindowsVersion();
+  if (!info.has_value()) return false;
+  return info->dwMajorVersion == 10 && info->dwBuildNumber < 22000;
+}
+
+bool IsWindows11OrLater() {
+  const auto info = QueryWindowsVersion();
+  if (!info.has_value()) return false;
+  return info->dwMajorVersion > 10 ||
+         (info->dwMajorVersion == 10 && info->dwBuildNumber >= 22000);
+}
+
+bool IsWindows11_22H2OrLater() {
+  const auto info = QueryWindowsVersion();
+  if (!info.has_value()) return false;
+  return info->dwMajorVersion > 10 ||
+         (info->dwMajorVersion == 10 && info->dwBuildNumber >= 22621);
+}
+
+uint32_t RgbToColorRef(int64_t rgb) {
+  const uint32_t r = static_cast<uint32_t>((rgb >> 16) & 0xFF);
+  const uint32_t g = static_cast<uint32_t>((rgb >> 8) & 0xFF);
+  const uint32_t b = static_cast<uint32_t>(rgb & 0xFF);
+  return (b << 16) | (g << 8) | r;
 }
 
 UINT GetWindowDpiSafe(HWND hwnd) {
@@ -145,6 +180,8 @@ bool FlutterWindow::OnCreate() {
   app_update_channel_ = CreateAppUpdateChannel(
       flutter_controller_->engine()->messenger(), GetHandle());
   is_win10_ = IsWindows10Desktop();
+  is_win11_ = IsWindows11OrLater();
+  is_win11_22h2_ = IsWindows11_22H2OrLater();
   child_view_hwnd_ = flutter_controller_->view()->GetNativeWindow();
   SetChildContent(child_view_hwnd_);
   if (is_win10_ && child_view_hwnd_) {
@@ -152,7 +189,68 @@ bool FlutterWindow::OnCreate() {
                       kWin10ChildSubclassId,
                       reinterpret_cast<DWORD_PTR>(GetHandle()));
     ApplyWin10DwmFrame(GetHandle());
+  } else if (is_win11_) {
+    ApplyWin11ThemeAttributes(dark_mode_, border_color_bgr_);
+    if (is_win11_22h2_) {
+      ApplyWin11Backdrop();
+    }
   }
+
+  window_backdrop_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(),
+          "clovecom/window_backdrop",
+          &flutter::StandardMethodCodec::GetInstance());
+  window_backdrop_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        const std::string& method = call.method_name();
+        if (method == "queryCapabilities") {
+          flutter::EncodableMap payload;
+          payload[flutter::EncodableValue("isWindows11")] =
+              flutter::EncodableValue(is_win11_);
+          payload[flutter::EncodableValue("micaSupported")] =
+              flutter::EncodableValue(is_win11_22h2_);
+          result->Success(flutter::EncodableValue(payload));
+          return;
+        }
+        if (method == "syncTheme") {
+          const auto* args =
+              std::get_if<flutter::EncodableMap>(call.arguments());
+          if (!args) {
+            result->Error("invalid_args", "Expected map arguments");
+            return;
+          }
+          bool is_dark = dark_mode_;
+          if (auto it = args->find(flutter::EncodableValue("isDark"));
+              it != args->end()) {
+            if (const auto* val = std::get_if<bool>(&it->second)) {
+              is_dark = *val;
+            }
+          }
+          std::optional<uint32_t> border_bgr;
+          if (auto it = args->find(flutter::EncodableValue("borderColorRgb"));
+              it != args->end()) {
+            if (const auto* val = std::get_if<int32_t>(&it->second)) {
+              border_bgr = RgbToColorRef(*val);
+            } else if (const auto* val64 = std::get_if<int64_t>(&it->second)) {
+              border_bgr = RgbToColorRef(*val64);
+            }
+          }
+          dark_mode_ = is_dark;
+          border_color_bgr_ = border_bgr;
+          if (is_win11_) {
+            ApplyWin11ThemeAttributes(dark_mode_, border_color_bgr_);
+            if (is_win11_22h2_) {
+              ApplyWin11Backdrop();
+            }
+          }
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
+        result->NotImplemented();
+      });
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     // 窗口由 window_manager 完成无边框配置后显示，避免原生标题栏闪现。
@@ -166,12 +264,38 @@ bool FlutterWindow::OnCreate() {
   return true;
 }
 
+void FlutterWindow::ApplyWin11Backdrop() {
+  HWND hwnd = GetHandle();
+  if (!hwnd || !is_win11_22h2_) return;
+  const MARGINS margins = {-1, -1, -1, -1};
+  DwmExtendFrameIntoClientArea(hwnd, &margins);
+  const DWORD backdrop = kDwmsbtMainWindow;
+  DwmSetWindowAttribute(hwnd, kDwmwaSystemBackdropType, &backdrop,
+                        sizeof(backdrop));
+}
+
+void FlutterWindow::ApplyWin11ThemeAttributes(
+    bool is_dark, std::optional<uint32_t> border_color_bgr) {
+  HWND hwnd = GetHandle();
+  if (!hwnd || !is_win11_) return;
+  const BOOL dark = is_dark ? TRUE : FALSE;
+  DwmSetWindowAttribute(hwnd, kDwmwaUseImmersiveDarkMode, &dark, sizeof(dark));
+  const DWORD corner = kDwmwcpRound;
+  DwmSetWindowAttribute(hwnd, kDwmwaWindowCornerPreference, &corner,
+                        sizeof(corner));
+  if (border_color_bgr.has_value()) {
+    const COLORREF color = *border_color_bgr;
+    DwmSetWindowAttribute(hwnd, kDwmwaBorderColor, &color, sizeof(color));
+  }
+}
+
 void FlutterWindow::OnDestroy() {
   if (is_win10_ && child_view_hwnd_) {
     RemoveWindowSubclass(child_view_hwnd_, Win10ChildViewSubclassProc,
                          kWin10ChildSubclassId);
     child_view_hwnd_ = nullptr;
   }
+  window_backdrop_channel_.reset();
   app_update_channel_.reset();
   serial_ports_.reset();
   if (flutter_controller_) {
@@ -209,6 +333,12 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       if (hit != HTNOWHERE) {
         return hit;
       }
+    }
+  }
+  if (is_win11_22h2_) {
+    if ((message == WM_SHOWWINDOW && wparam == TRUE) ||
+        message == WM_DWMCOMPOSITIONCHANGED) {
+      ApplyWin11Backdrop();
     }
   }
   // Give Flutter, including plugins, an opportunity to handle window messages.

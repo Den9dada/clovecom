@@ -5,7 +5,9 @@
 #include <flutter/flutter_view_controller.h>
 #include <flutter/method_channel.h>
 
+#include <cstdint>
 #include <memory>
+#include <optional>
 
 #include "win32_window.h"
 #include "serial_ports.h"
@@ -25,15 +27,25 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  void ApplyWin11Backdrop();
+  void ApplyWin11ThemeAttributes(bool is_dark,
+                                 std::optional<uint32_t> border_color_bgr);
+
   std::unique_ptr<SerialPorts> serial_ports_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       app_update_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      window_backdrop_channel_;
   // The project to run.
   flutter::DartProject project_;
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
   bool is_win10_ = false;
+  bool is_win11_ = false;
+  bool is_win11_22h2_ = false;
+  bool dark_mode_ = false;
+  std::optional<uint32_t> border_color_bgr_;
   HWND child_view_hwnd_ = nullptr;
 };
 
