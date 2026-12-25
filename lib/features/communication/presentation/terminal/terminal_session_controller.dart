@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
@@ -25,18 +26,13 @@ class TerminalSessionController extends ChangeNotifier {
     int cols = 100,
     int rows = 30,
     TerminalEngineFactory? engineFactory,
-  }) {
-    final factory = engineFactory ?? GhosttyTerminalEngine.new;
-    engine = factory(
-      cols: cols,
-      rows: rows,
-      onRenderHoldChanged: _onRenderHoldChanged,
-      onBell: _onBell,
-      onTitleChanged: _onTitleChanged,
-    );
+  }) : _initialCols = cols,
+       _initialRows = rows,
+       _engineFactory = engineFactory ?? GhosttyTerminalEngine.new {
+    _engine = _createEngine();
     _replayRecentRx();
     // 历史回放期间产生的旧查询回包不得发送给当前设备
-    engine.clearPendingPtyWrites();
+    _engine!.clearPendingPtyWrites();
     _subscription = session.packets.listen(_onPacket);
     // 立即同步首屏（含回放内容）
     _syncNow();
@@ -44,6 +40,12 @@ class TerminalSessionController extends ChangeNotifier {
 
   /// 默认回放热区最近 64 KB 的 RX 字节。
   static const int replayMaxBytes = 64 * 1024;
+
+  /// 非可见终端后台延迟吸收缓冲上限（2 MiB，超限丢弃最旧未渲染终端字节，原始记录仍由调试历史持久化）。
+  static const int maxPendingBytes = 2 * 1024 * 1024;
+
+  /// 已断开且切到后台的终端会话释放原生 16 MiB scrollback 前的宽限期。
+  static const Duration idleHibernateGrace = Duration(seconds: 30);
 
   /// Mode 2026（RENDER_HOLD）最大挂起保护时长，防止对端异常中断导致界面永久冻结。
   static const Duration renderHoldMaxDuration = Duration(milliseconds: 1000);
@@ -59,8 +61,89 @@ class TerminalSessionController extends ChangeNotifier {
   }
 
   final OpenCommunicationSession session;
-  late final TerminalEngine engine;
+  final int _initialCols;
+  final int _initialRows;
+  final TerminalEngineFactory _engineFactory;
+  TerminalEngine? _engine;
+  bool _hibernated = false;
+  Timer? _hibernateTimer;
   StreamSubscription<RawPacket>? _subscription;
+
+  TerminalEngine get engine => _wakeIfHibernated();
+  bool get isHibernated => _hibernated;
+
+  TerminalEngine _createEngine() => _engineFactory(
+    cols: _initialCols,
+    rows: _initialRows,
+    onRenderHoldChanged: _onRenderHoldChanged,
+    onBell: _onBell,
+    onTitleChanged: _onTitleChanged,
+  );
+
+  TerminalEngine _wakeIfHibernated() {
+    _hibernateTimer?.cancel();
+    _hibernateTimer = null;
+    final existing = _engine;
+    if (existing != null && !existing.disposed) {
+      _hibernated = false;
+      return existing;
+    }
+    final recreated = _createEngine();
+    _engine = recreated;
+    _hibernated = false;
+    _lastSyncedSchemeId = null;
+    _replayRecentRx();
+    recreated.clearPendingPtyWrites();
+    _dirty = true;
+    return recreated;
+  }
+
+  @override
+  void addListener(VoidCallback listener) {
+    super.addListener(listener);
+    if (!_disposed && _hibernated) {
+      _wakeIfHibernated();
+    } else {
+      _hibernateTimer?.cancel();
+      _hibernateTimer = null;
+    }
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (!_disposed && !hasListeners) {
+      evaluateIdleHibernate();
+    }
+  }
+
+  /// 评估离线后台终端休眠：仅当无 UI 监听者且通信连接已断开时，在宽限期后释放 16 MiB 原生回滚堆。
+  void evaluateIdleHibernate({Duration? gracePeriod}) {
+    if (_disposed || _hibernated || hasListeners) return;
+    if (session.connection?.connected == true) {
+      _hibernateTimer?.cancel();
+      _hibernateTimer = null;
+      return;
+    }
+    if (_hibernateTimer != null) return;
+    _hibernateTimer = Timer(gracePeriod ?? idleHibernateGrace, () {
+      _hibernateTimer = null;
+      if (_disposed || _hibernated || hasListeners) return;
+      if (session.connection?.connected == true) return;
+      _hibernateNow();
+    });
+  }
+
+  void _hibernateNow() {
+    if (_disposed || _hibernated) return;
+    _hibernated = true;
+    _pendingBytes.clear();
+    _pendingByteCount = 0;
+    _renderHoldWatchdog?.cancel();
+    _renderHoldWatchdog = null;
+    _engine?.dispose();
+    _engine = null;
+  }
 
   bool _disposed = false;
   bool _dirty = false;
@@ -77,18 +160,30 @@ class TerminalSessionController extends ChangeNotifier {
   bool _searchPumpScheduled = false;
   String? _lastSyncedSchemeId;
 
+  // 隐藏/非活跃终端延迟吸收队列（有界 2 MiB）
+  final Queue<List<int>> _pendingBytes = Queue<List<int>>();
+  int _pendingByteCount = 0;
+
+  // 缓存原生查询结果，避免在 Widget build / 监听回调中频繁跨 FFI 查询
+  bool _cachedMouseTracking = false;
+  TerminalMouseCursor _cachedMouseShape = TerminalMouseCursor.text;
+
   int get repaintVersion => _repaintVersion;
   final ValueNotifier<int> _repaintListenable = ValueNotifier<int>(0);
   ValueListenable<int> get repaintListenable => _repaintListenable;
+  final ValueNotifier<TerminalScrollbarSnapshot> _scrollbarListenable =
+      ValueNotifier<TerminalScrollbarSnapshot>(TerminalScrollbarSnapshot.empty);
+  ValueListenable<TerminalScrollbarSnapshot> get scrollbarListenable =>
+      _scrollbarListenable;
   TerminalSyncMetrics? get lastSync => _lastSync;
   TerminalSearchSnapshot get searchSnapshot => _searchSnapshot;
   int get bellCount => engine.bellCount;
   String get terminalTitle => engine.title;
-  bool get isMouseTracking => engine.isMouseTracking;
+  bool get isMouseTracking => _cachedMouseTracking;
   bool get hasSelection => engine.hasSelection;
   TerminalColorsSnapshot? get colors => engine.colors;
-  TerminalScrollbarSnapshot get scrollbar => engine.scrollbar;
-  TerminalMouseCursor get mouseShape => engine.mouseShape;
+  TerminalScrollbarSnapshot get scrollbar => _scrollbarListenable.value;
+  TerminalMouseCursor get mouseShape => _cachedMouseShape;
   TerminalSelectionAutoscroll get selectionAutoscroll =>
       engine.selectionAutoscroll;
 
@@ -268,6 +363,16 @@ class TerminalSessionController extends ChangeNotifier {
 
   void _onPacket(RawPacket packet) {
     if (_disposed || packet.bytes.isEmpty) return;
+    // 无 UI 监听者（例如切回调试模式或被同组其他标签遮挡）时，延迟吸收到有界环形字节缓冲，
+    // 避免隐藏终端在主线程每包同步调用 FFI 与搜索 pump。
+    if (!hasListeners) {
+      _enqueuePendingBytes(packet.bytes);
+      _dirty = true;
+      return;
+    }
+    if (_pendingBytes.isNotEmpty) {
+      _flushPendingBytes();
+    }
     engine.writeBytes(
       packet.bytes,
       implicitCrOnLf: session.display.terminalImplicitCrOnLf,
@@ -277,6 +382,41 @@ class TerminalSessionController extends ChangeNotifier {
       _scheduleSearchPump();
     }
     _markDirty();
+  }
+
+  void _enqueuePendingBytes(List<int> chunk) {
+    if (chunk.length >= maxPendingBytes) {
+      _pendingBytes.clear();
+      final tail = chunk is Uint8List
+          ? Uint8List.sublistView(chunk, chunk.length - maxPendingBytes)
+          : chunk.sublist(chunk.length - maxPendingBytes);
+      _pendingBytes.addLast(tail);
+      _pendingByteCount = maxPendingBytes;
+      return;
+    }
+    _pendingBytes.addLast(chunk);
+    _pendingByteCount += chunk.length;
+    while (_pendingByteCount > maxPendingBytes && _pendingBytes.isNotEmpty) {
+      _pendingByteCount -= _pendingBytes.removeFirst().length;
+    }
+  }
+
+  void _flushPendingBytes() {
+    if (_pendingBytes.isEmpty) return;
+    final implicitCrOnLf = session.display.terminalImplicitCrOnLf;
+    final activeEngine = engine;
+    // 逐块喂入（engine 内部按 64 KiB 固定分块写入原生缓冲），不再合并分配数 MiB 临时大数组。
+    while (_pendingBytes.isNotEmpty) {
+      activeEngine.writeBytes(
+        _pendingBytes.removeFirst(),
+        implicitCrOnLf: implicitCrOnLf,
+      );
+    }
+    _pendingByteCount = 0;
+    _drainPtyReplies();
+    if (activeEngine.searchQuery.isNotEmpty) {
+      _scheduleSearchPump();
+    }
   }
 
   void _drainPtyReplies() {
@@ -515,9 +655,13 @@ class TerminalSessionController extends ChangeNotifier {
     }
   }
 
-  /// 重新切回终端视图时，将后台期间累积的原生状态立即同步一次。
+  /// 重新切回终端视图时，将后台期间累积的待吸收字节与原生状态立即同步一次。
   void syncIfNeeded() {
-    if (_disposed || !_dirty) return;
+    if (_disposed) return;
+    if (_hibernated) {
+      _wakeIfHibernated();
+    }
+    if (!_dirty && _pendingBytes.isEmpty) return;
     _syncNow();
   }
 
@@ -537,8 +681,20 @@ class TerminalSessionController extends ChangeNotifier {
 
   void _syncNow() {
     if (_disposed) return;
+    if (_pendingBytes.isNotEmpty) {
+      _flushPendingBytes();
+    }
     _dirty = false;
     _lastSync = engine.syncRenderState();
+    _cachedMouseTracking = engine.isMouseTracking;
+    _cachedMouseShape = engine.mouseShape;
+    final nextBar = engine.scrollbar;
+    final prevBar = _scrollbarListenable.value;
+    if (prevBar.total != nextBar.total ||
+        prevBar.len != nextBar.len ||
+        prevBar.offset != nextBar.offset) {
+      _scrollbarListenable.value = nextBar;
+    }
     _repaintVersion++;
     _repaintListenable.value = _repaintVersion;
     notifyListeners();
@@ -554,12 +710,18 @@ class TerminalSessionController extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _hibernateTimer?.cancel();
+    _hibernateTimer = null;
+    _pendingBytes.clear();
+    _pendingByteCount = 0;
     _renderHoldWatchdog?.cancel();
     _renderHoldWatchdog = null;
     unawaited(_subscription?.cancel());
     _subscription = null;
+    _scrollbarListenable.dispose();
     _repaintListenable.dispose();
-    engine.dispose();
+    _engine?.dispose();
+    _engine = null;
     super.dispose();
   }
 }

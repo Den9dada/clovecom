@@ -347,23 +347,64 @@ class SessionSendController extends ChangeNotifier {
     }
   }
 
-  Uint8List encodeWireBytes() => buildSendWireBytes(
-    draft: session.draft,
-    hex: display.sendHex,
-    appendCR: display.appendCR,
-    appendLF: display.appendLF,
-    checksum: display.sendChecksum,
-  );
+  String? _cachedDraft;
+  bool? _cachedHex;
+  bool? _cachedCr;
+  bool? _cachedLf;
+  SessionSendChecksum? _cachedChecksum;
+  Uint8List? _cachedWireBytes;
+  String? _cachedWireError;
 
-  ({int? bytes, String? error}) previewWire() {
-    if (session.draft.isEmpty && !display.appendCR && !display.appendLF) {
-      return (bytes: 0, error: null);
+  void _ensureWireCache() {
+    final draft = session.draft;
+    final hex = display.sendHex;
+    final cr = display.appendCR;
+    final lf = display.appendLF;
+    final checksum = display.sendChecksum;
+    if (_cachedDraft == draft &&
+        _cachedHex == hex &&
+        _cachedCr == cr &&
+        _cachedLf == lf &&
+        _cachedChecksum == checksum) {
+      return;
+    }
+    _cachedDraft = draft;
+    _cachedHex = hex;
+    _cachedCr = cr;
+    _cachedLf = lf;
+    _cachedChecksum = checksum;
+    if (draft.isEmpty && !cr && !lf) {
+      _cachedWireBytes = Uint8List(0);
+      _cachedWireError = null;
+      return;
     }
     try {
-      return (bytes: encodeWireBytes().length, error: null);
+      _cachedWireBytes = buildSendWireBytes(
+        draft: draft,
+        hex: hex,
+        appendCR: cr,
+        appendLF: lf,
+        checksum: checksum,
+      );
+      _cachedWireError = null;
     } on FormatException catch (e) {
-      return (bytes: null, error: e.message);
+      _cachedWireBytes = null;
+      _cachedWireError = e.message;
     }
+  }
+
+  Uint8List encodeWireBytes() {
+    _ensureWireCache();
+    final err = _cachedWireError;
+    if (err != null) throw FormatException(err);
+    return _cachedWireBytes ?? Uint8List(0);
+  }
+
+  ({int? bytes, String? error}) previewWire() {
+    _ensureWireCache();
+    final err = _cachedWireError;
+    if (err != null) return (bytes: null, error: err);
+    return (bytes: _cachedWireBytes?.length ?? 0, error: null);
   }
 
   void setDraft(String text) {

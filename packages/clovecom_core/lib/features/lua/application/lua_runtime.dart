@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 
+import '../../../shared/platform/runtime_artifact_locator.dart';
 import '../../../shared/scripting/lua_script_contract.dart';
 import '../../../shared/transport/connections.dart';
 import '../../../shared/transport/lua_source.dart';
@@ -149,41 +150,17 @@ class LuaRuntime {
   }
 
   ({String executable, String sdk}) get paths {
-    final appDir = File(Platform.resolvedExecutable).parent;
-    final app = appDir.path;
-    final parentApp = appDir.parent.path;
-    final executableCandidates = [
-      ?_executable,
-      '$app/lua/clovecom_lua_runner.exe',
-      // CLI 位于 <安装目录>/bin/clovecom.exe 时，向上一级目录查找共享 lua/ 资源。
-      '$parentApp/lua/clovecom_lua_runner.exe',
-      if (!const bool.fromEnvironment('dart.vm.product')) ...[
-        '${Directory.current.path}/build/lua_runner/Release/clovecom_lua_runner.exe',
-        '${Directory.current.path}/build/lua_runner/clovecom_lua_runner',
-      ],
-    ];
-    final executable = executableCandidates
-        .where((path) => File(path).existsSync())
-        .firstOrNull;
-    final sdkCandidates = [
-      ?_sdk,
-      if (executable != null) '${File(executable).parent.path}/host_sdk.lua',
-      if (!const bool.fromEnvironment('dart.vm.product'))
-        '${Directory.current.path}/native/lua_runner/host_sdk.lua',
-    ];
-    final sdk = sdkCandidates
-        .where((path) => File(path).existsSync())
-        .firstOrNull;
-    if (executable == null || sdk == null) {
+    final resolved = RuntimeArtifactLocator.locateLuaRunner(
+      executableOverride: _executable,
+      sdkOverride: _sdk,
+    );
+    if (resolved == null) {
       throw const LuaHostError(
         'RuntimeUnavailable',
         'Lua 工作进程未随应用安装，请重新构建 Windows 应用',
       );
     }
-    return (
-      executable: File(executable).absolute.path,
-      sdk: File(sdk).absolute.path,
-    );
+    return resolved;
   }
 
   Future<List<ScriptDiagnostic>> validate(InteractionProtocol protocol) async {

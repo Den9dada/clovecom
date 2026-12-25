@@ -85,8 +85,9 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode(debugLabel: 'TerminalSearchFocus');
 
-  // 右键菜单
-  TerminalScrollbarSnapshot? _lastScrollbar;
+  // 右键菜单与外壳局部状态快照
+  bool _lastScrollbarVisible = false;
+  TerminalMouseCursor _lastMouseShape = TerminalMouseCursor.text;
   TerminalSearchSnapshot? _lastSearchSnap;
   bool _lastMouseTracking = false;
   int _lastSearchTrigger = 0;
@@ -146,7 +147,9 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
       );
       _controllerOrNull = controller;
       _lastBellCount = controller.bellCount;
-      _lastScrollbar = controller.scrollbar;
+      final bar = controller.scrollbar;
+      _lastScrollbarVisible = bar.total > bar.len;
+      _lastMouseShape = controller.mouseShape;
       _lastSearchSnap = controller.searchSnapshot;
       _lastMouseTracking = controller.isMouseTracking;
       controller.addListener(_onTerminalChanged);
@@ -224,13 +227,11 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
       _triggerBellFlash();
       needsShellRebuild = true;
     }
+    // 滚动条 total/offset 高频变化由 scrollbarListenable 局部驱动，此处仅在可见态切换时调整画布右边距。
     final nextBar = _controller.scrollbar;
-    final prevBar = _lastScrollbar;
-    if (prevBar == null ||
-        prevBar.total != nextBar.total ||
-        prevBar.len != nextBar.len ||
-        prevBar.offset != nextBar.offset) {
-      _lastScrollbar = nextBar;
+    final nextScrollbarVisible = nextBar.total > nextBar.len;
+    if (_lastScrollbarVisible != nextScrollbarVisible) {
+      _lastScrollbarVisible = nextScrollbarVisible;
       needsShellRebuild = true;
     }
     final nextSearch = _controller.searchSnapshot;
@@ -241,6 +242,11 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
     final nextMouse = _controller.isMouseTracking;
     if (_lastMouseTracking != nextMouse) {
       _lastMouseTracking = nextMouse;
+      needsShellRebuild = true;
+    }
+    final nextMouseShape = _controller.mouseShape;
+    if (_lastMouseShape != nextMouseShape) {
+      _lastMouseShape = nextMouseShape;
       needsShellRebuild = true;
     }
     // 纯画布内容刷新已通过 repaintListenable 直达 RenderTerminalBox，无需整树 setState。
@@ -974,42 +980,54 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
               ),
             ),
 
-          // 右侧原生回滚滚动条（支持拖拽滑块、点击轨道跳转及悬停滚轮/触控板滚动）
-          if (scrollbar.total > scrollbar.len)
-            Positioned(
-              top: 2,
-              right: 2,
-              bottom: 2,
-              width: 10,
-              child: Listener(
-                behavior: HitTestBehavior.translucent,
-                onPointerSignal: _handlePointerSignal,
-                onPointerPanZoomUpdate: _handlePointerPanZoomUpdate,
-                child: _TerminalScrollbar(
-                  scrollbar: scrollbar,
-                  trackColor:
-                      scheme.scrollbarTrack ??
-                      tokens.textPrimary.withValues(alpha: 0.06),
-                  thumbColor:
-                      scheme.scrollbarThumb ??
-                      tokens.textSecondary.withValues(alpha: 0.45),
-                  onScrollToRow: _controller.scrollToRow,
-                ),
-              ),
+          // 右侧原生回滚滚动条与非底部回滚提示胶囊：通过 scrollbarListenable 局部订阅，
+          // 流式日志输出时不再触发主终端视图整树 setState。
+          Positioned.fill(
+            child: ValueListenableBuilder<TerminalScrollbarSnapshot>(
+              valueListenable: _controller.scrollbarListenable,
+              builder: (context, bar, _) {
+                final showBar = bar.total > bar.len;
+                if (!showBar && bar.isAtBottom) return const SizedBox.shrink();
+                return Stack(
+                  children: [
+                    if (showBar)
+                      Positioned(
+                        top: 2,
+                        right: 2,
+                        bottom: 2,
+                        width: 10,
+                        child: Listener(
+                          behavior: HitTestBehavior.translucent,
+                          onPointerSignal: _handlePointerSignal,
+                          onPointerPanZoomUpdate: _handlePointerPanZoomUpdate,
+                          child: _TerminalScrollbar(
+                            scrollbar: bar,
+                            trackColor:
+                                scheme.scrollbarTrack ??
+                                tokens.textPrimary.withValues(alpha: 0.06),
+                            thumbColor:
+                                scheme.scrollbarThumb ??
+                                tokens.textSecondary.withValues(alpha: 0.45),
+                            onScrollToRow: _controller.scrollToRow,
+                          ),
+                        ),
+                      ),
+                    if (!bar.isAtBottom)
+                      Positioned(
+                        right: showBar ? 22 : 16,
+                        bottom: 14,
+                        child: FluentButton(
+                          label: '回到最新 (下方 ${bar.linesBelow} 行)',
+                          icon: FluentAppIcons.arrowDown,
+                          variant: FluentButtonVariant.accent,
+                          onPressed: _controller.scrollToBottom,
+                        ),
+                      ),
+                  ],
+                );
+              },
             ),
-
-          // 非底部回滚提示胶囊
-          if (!scrollbar.isAtBottom)
-            Positioned(
-              right: scrollbar.total > scrollbar.len ? 22 : 16,
-              bottom: 14,
-              child: FluentButton(
-                label: '回到最新 (下方 ${scrollbar.linesBelow} 行)',
-                icon: FluentAppIcons.arrowDown,
-                variant: FluentButtonVariant.accent,
-                onPressed: _controller.scrollToBottom,
-              ),
-            ),
+          ),
 
           // 右键菜单锚点
           sessionMenuAnchor(_contextMenuItems),
@@ -1252,21 +1270,40 @@ class _TerminalScrollbarState extends State<_TerminalScrollbar> {
   bool _hovering = false;
   bool _dragging = false;
   double _dragOffset = 0;
+  int? _lockedMaxOffset;
+  final StableScrollbarThumbModel _thumbModel = StableScrollbarThumbModel();
+
+  void _endDrag() {
+    if (!_dragging) return;
+    _thumbModel.endDrag();
+    _lockedMaxOffset = null;
+    setState(() => _dragging = false);
+  }
 
   @override
   Widget build(BuildContext context) {
     final sb = widget.scrollbar;
-    if (sb.total <= sb.len || sb.maxOffset <= 0) return const SizedBox.shrink();
+    if (sb.total <= sb.len || sb.maxOffset <= 0) {
+      if (!_dragging) _thumbModel.reset();
+      return const SizedBox.shrink();
+    }
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final trackHeight = constraints.maxHeight;
         if (trackHeight <= 0) return const SizedBox.shrink();
 
-        final rawThumbH = trackHeight * (sb.len / sb.total);
-        final thumbHeight = rawThumbH.clamp(24.0, trackHeight);
+        final thumbHeight = _thumbModel.resolveThumbLength(
+          trackLength: trackHeight,
+          rawRatio: sb.len / sb.total,
+        );
         final travel = (trackHeight - thumbHeight).clamp(0.0, trackHeight);
-        final ratio = (sb.offset / sb.maxOffset).clamp(0.0, 1.0);
+        final effectiveMaxOffset = _dragging
+            ? (_lockedMaxOffset ?? sb.maxOffset)
+            : sb.maxOffset;
+        final ratio = effectiveMaxOffset > 0
+            ? (sb.offset / effectiveMaxOffset).clamp(0.0, 1.0)
+            : 1.0;
         final thumbTop = travel * ratio;
 
         void seekToLocalY(double localY, double offset) {
@@ -1284,6 +1321,8 @@ class _TerminalScrollbarState extends State<_TerminalScrollbar> {
             dragStartBehavior: DragStartBehavior.down,
             onTapUp: (d) => seekToLocalY(d.localPosition.dy, thumbHeight / 2),
             onVerticalDragStart: (d) {
+              _thumbModel.beginDrag(fallbackThumbLength: thumbHeight);
+              _lockedMaxOffset = sb.maxOffset;
               setState(() => _dragging = true);
               final y = d.localPosition.dy;
               final onThumb = y >= thumbTop && y <= thumbTop + thumbHeight;
@@ -1294,9 +1333,11 @@ class _TerminalScrollbarState extends State<_TerminalScrollbar> {
             },
             onVerticalDragUpdate: (d) =>
                 seekToLocalY(d.localPosition.dy, _dragOffset),
-            onVerticalDragEnd: (_) => setState(() => _dragging = false),
-            onVerticalDragCancel: () => setState(() => _dragging = false),
-            child: DecoratedBox(
+            onVerticalDragEnd: (_) => _endDrag(),
+            onVerticalDragCancel: _endDrag,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              curve: Curves.easeOutCubic,
               decoration: BoxDecoration(
                 color: (_hovering || _dragging)
                     ? widget.trackColor
@@ -1306,16 +1347,25 @@ class _TerminalScrollbarState extends State<_TerminalScrollbar> {
               child: Stack(
                 children: [
                   Positioned(
-                    left: 1.5,
-                    right: 1.5,
+                    left: 0,
+                    right: 0,
                     top: thumbTop,
                     height: thumbHeight,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: (_hovering || _dragging)
-                            ? widget.thumbColor.withValues(alpha: 0.85)
-                            : widget.thumbColor,
-                        borderRadius: BorderRadius.circular(4),
+                    child: AnimatedPadding(
+                      duration: const Duration(milliseconds: 140),
+                      curve: Curves.easeOutCubic,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: (_hovering || _dragging) ? 1.5 : 3.0,
+                      ),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 140),
+                        curve: Curves.easeOutCubic,
+                        decoration: BoxDecoration(
+                          color: (_hovering || _dragging)
+                              ? widget.thumbColor.withValues(alpha: 0.85)
+                              : widget.thumbColor,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
                       ),
                     ),
                   ),

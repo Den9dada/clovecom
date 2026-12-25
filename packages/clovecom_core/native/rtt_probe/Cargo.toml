@@ -1,0 +1,19 @@
+[package]
+name = "clovecom_rtt_probe"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "CloveCOM RTT multi-probe sidecar powered by probe-rs"
+
+[dependencies]
+base64 = "0.22"
+object = { version = "0.36", default-features = false, features = ["read_core", "elf"] }
+probe-rs = "0.32.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = true

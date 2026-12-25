@@ -1,20 +1,44 @@
+import 'dart:collection';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart' as crypto;
+
 import 'bin_edit_operation.dart';
 
 /// 十六进制编辑文档（支持 HEX / BIN），统一维护内容、基址、编辑历史和保存基线。
+///
+/// 深化策略：
+/// - 仅保留单一紧凑 [Uint8List] 作为当前字节内容（移除未使用的原始副本与全量基线副本）；
+/// - `保存基线` 采用「长度 + SHA-256 摘要」表征，32 MiB 固件加载内存从 96–128 MiB 降至 32 MiB；
+/// - 等长 `replace` 在无并发导出快照共享时原地更新（CoW 写时复制），消除单字节编辑全量克隆；
+/// - 编辑撤销栈受 `maxHistoryBytes`（默认 16 MiB）字节预算约束，超出时淘汰最旧记录。
 class BinFileEntry {
+  static const int defaultMaxHistoryBytes = 16 * 1024 * 1024;
+
   final String name;
   final String path;
   final String extension;
   final int baseAddress;
-  final List<int> originalBytes;
-  List<int> _currentBytes;
-  List<int> _savedBytes;
-  final List<BinEditOperation> _history = [];
+  final int maxHistoryBytes;
+
+  Uint8List _currentRaw;
+  late Uint8List _currentView;
+  bool _sharedWithSnapshot = false;
+
+  int _savedLength;
+  late crypto.Digest _savedDigest;
+
+  final ListQueue<BinEditOperation> _history = ListQueue<BinEditOperation>();
+  int _historyBytes = 0;
   int _revision = 0;
   bool _dirty = false;
 
-  List<int> get currentBytes => _currentBytes;
+  List<int> get currentBytes {
+    _sharedWithSnapshot = true;
+    return _currentView;
+  }
   List<BinEditOperation> get history => List.unmodifiable(_history);
+  int get historyBytes => _historyBytes;
   int get revision => _revision;
   bool get hasUnsavedChanges => _dirty;
 
@@ -24,13 +48,24 @@ class BinFileEntry {
     required List<int> bytes,
     this.extension = 'bin',
     this.baseAddress = 0,
-  }) : originalBytes = List.unmodifiable(bytes),
-       _currentBytes = List.unmodifiable(bytes),
-       _savedBytes = List.unmodifiable(bytes);
+    this.maxHistoryBytes = defaultMaxHistoryBytes,
+  }) : _currentRaw = _toCompactBytes(bytes),
+       _savedLength = bytes.length {
+    _currentView = _currentRaw.asUnmodifiableView();
+    _savedDigest = _digestBytes(_currentRaw);
+  }
+
+  /// 获取用于异步导出/后台任务的只读快照，同时标记 CoW 保护，
+  /// 防止后续原地 `replace` 污染正在写盘的缓冲区。
+  Uint8List takeExportSnapshot() {
+    _sharedWithSnapshot = true;
+    return _currentView;
+  }
 
   void insert(int address, List<int> bytes) {
     final normalized = _normalizeBytes(bytes);
-    final updated = _spliceBytes(_currentBytes, address, 0, normalized);
+    if (normalized.isEmpty) return;
+    final updated = _spliceBytes(_currentRaw, address, 0, normalized);
     _commit(
       updated,
       BinEditOperation(
@@ -44,20 +79,43 @@ class BinFileEntry {
 
   void replace(int address, List<int> bytes) {
     final normalized = _normalizeBytes(bytes);
-    final updated = _spliceBytes(
-      _currentBytes,
-      address,
-      normalized.length,
-      normalized,
-    );
-    final previous = _currentBytes.sublist(address, address + normalized.length);
-    _commit(
-      updated,
+    if (address < 0 || address + normalized.length > _currentRaw.length) {
+      throw RangeError.range(
+        address,
+        0,
+        _currentRaw.length - normalized.length,
+        'address',
+      );
+    }
+    if (normalized.isEmpty) return;
+    var changed = false;
+    for (var i = 0; i < normalized.length; i++) {
+      if (_currentRaw[address + i] != normalized[i]) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) return;
+
+    final previous = Uint8List.fromList(
+      Uint8List.sublistView(_currentRaw, address, address + normalized.length),
+    ).asUnmodifiableView();
+
+    Uint8List target;
+    if (_sharedWithSnapshot) {
+      target = Uint8List.fromList(_currentRaw);
+      _sharedWithSnapshot = false;
+    } else {
+      target = _currentRaw;
+    }
+    target.setRange(address, address + normalized.length, normalized);
+    _commitInPlaceOrReplace(
+      target,
       BinEditOperation(
         type: BinEditOperationType.replace,
         address: address,
         length: normalized.length,
-        deltaBytes: List.unmodifiable(previous),
+        deltaBytes: previous,
       ),
     );
   }
@@ -66,15 +124,17 @@ class BinFileEntry {
     if (length <= 0) {
       throw RangeError.value(length, 'length', '删除长度必须大于 0');
     }
-    final updated = _spliceBytes(_currentBytes, address, length, const []);
-    final previous = _currentBytes.sublist(address, address + length);
+    final updated = _spliceBytes(_currentRaw, address, length, const []);
+    final previous = Uint8List.fromList(
+      Uint8List.sublistView(_currentRaw, address, address + length),
+    ).asUnmodifiableView();
     _commit(
       updated,
       BinEditOperation(
         type: BinEditOperationType.delete,
         address: address,
         length: length,
-        deltaBytes: List.unmodifiable(previous),
+        deltaBytes: previous,
       ),
     );
   }
@@ -83,77 +143,148 @@ class BinFileEntry {
   void splice(int address, int deleteLength, List<int> insertBytes) {
     final normalized = _normalizeBytes(insertBytes);
     final updated = _spliceBytes(
-      _currentBytes,
+      _currentRaw,
       address,
       deleteLength,
       normalized,
     );
-    final previous = _currentBytes.sublist(address, address + deleteLength);
+    final previous = Uint8List.fromList(
+      Uint8List.sublistView(_currentRaw, address, address + deleteLength),
+    ).asUnmodifiableView();
     _commit(
       updated,
       BinEditOperation(
         type: BinEditOperationType.splice,
         address: address,
         length: normalized.length,
-        deltaBytes: List.unmodifiable(previous),
+        deltaBytes: previous,
       ),
     );
   }
 
   void undo() {
     if (_history.isEmpty) return;
-    final operation = _history.last;
+    final operation = _history.removeLast();
+    _historyBytes -= operation.deltaBytes.length;
+
+    if (operation.type == BinEditOperationType.replace &&
+        !_sharedWithSnapshot) {
+      _currentRaw.setRange(
+        operation.address,
+        operation.address + operation.deltaBytes.length,
+        operation.deltaBytes,
+      );
+      _revision++;
+      _dirty = !_matchesSavedBaseline(_currentRaw);
+      return;
+    }
+
     final updated = switch (operation.type) {
       BinEditOperationType.insert => _spliceBytes(
-        _currentBytes,
+        _currentRaw,
         operation.address,
         operation.length,
         const [],
       ),
       BinEditOperationType.replace => _spliceBytes(
-        _currentBytes,
+        _currentRaw,
         operation.address,
         operation.deltaBytes.length,
         operation.deltaBytes,
       ),
       BinEditOperationType.delete => _spliceBytes(
-        _currentBytes,
+        _currentRaw,
         operation.address,
         0,
         operation.deltaBytes,
       ),
       BinEditOperationType.splice => _spliceBytes(
-        _currentBytes,
+        _currentRaw,
         operation.address,
         operation.length,
         operation.deltaBytes,
       ),
     };
-    _history.removeLast();
-    _currentBytes = List.unmodifiable(updated);
+    _currentRaw = updated;
+    _currentView = _currentRaw.asUnmodifiableView();
+    _sharedWithSnapshot = false;
     _revision++;
-    _dirty = !_sameBytes(_currentBytes, _savedBytes);
+    _dirty = !_matchesSavedBaseline(_currentRaw);
   }
 
   /// 保存导出时的快照；异步写入期间的新编辑仍属于未保存修改。
   void markSaved(List<int> exportedBytes) {
-    _savedBytes = List.unmodifiable(exportedBytes);
-    _dirty = !_sameBytes(_currentBytes, _savedBytes);
+    if (identical(exportedBytes, _currentView)) {
+      _savedLength = _currentRaw.length;
+      _savedDigest = _digestBytes(_currentRaw);
+      _dirty = false;
+      return;
+    }
+    _savedLength = exportedBytes.length;
+    _savedDigest = _digestBytes(exportedBytes);
+    _dirty = !_matchesSavedBaseline(_currentRaw);
   }
 
-  void _commit(List<int> updated, BinEditOperation operation) {
-    if (_sameBytes(updated, _currentBytes)) return;
-    _currentBytes = List.unmodifiable(updated);
-    _history.add(operation);
+  void _commit(Uint8List updated, BinEditOperation operation) {
+    if (_sameBytes(updated, _currentRaw)) return;
+    _currentRaw = updated;
+    _currentView = _currentRaw.asUnmodifiableView();
+    _sharedWithSnapshot = false;
+    _pushHistory(operation);
     _revision++;
-    _dirty = !_sameBytes(_currentBytes, _savedBytes);
+    _dirty = !_matchesSavedBaseline(_currentRaw);
+  }
+
+  void _commitInPlaceOrReplace(Uint8List target, BinEditOperation operation) {
+    _currentRaw = target;
+    // O(1) 零拷贝新视图包装，保持 Selector「真实编辑必换 bytes 引用身份」的不变量。
+    _currentView = _currentRaw.asUnmodifiableView();
+    _pushHistory(operation);
+    _revision++;
+    _dirty = !_matchesSavedBaseline(_currentRaw);
+  }
+
+  void _pushHistory(BinEditOperation operation) {
+    final opBytes = operation.deltaBytes.length;
+    if (opBytes > maxHistoryBytes) {
+      // 单次操作超过总撤销预算：允许编辑执行，但清空旧栈避免撤销序列断裂。
+      _history.clear();
+      _historyBytes = 0;
+      return;
+    }
+    _history.addLast(operation);
+    _historyBytes += opBytes;
+    while (_historyBytes > maxHistoryBytes && _history.isNotEmpty) {
+      final evicted = _history.removeFirst();
+      _historyBytes -= evicted.deltaBytes.length;
+    }
+  }
+
+  bool _matchesSavedBaseline(Uint8List bytes) {
+    if (bytes.length != _savedLength) return false;
+    return _digestBytes(bytes) == _savedDigest;
+  }
+
+  static crypto.Digest _digestBytes(List<int> bytes) =>
+      crypto.sha256.convert(bytes);
+
+  static Uint8List _toCompactBytes(List<int> bytes) {
+    final copy = Uint8List(bytes.length);
+    if (bytes is Uint8List) {
+      copy.setAll(0, bytes);
+    } else {
+      for (var i = 0; i < bytes.length; i++) {
+        copy[i] = bytes[i] & 0xFF;
+      }
+    }
+    return copy;
   }
 
   static List<int> _normalizeBytes(List<int> bytes) =>
-      List<int>.unmodifiable(<int>[for (final b in bytes) b & 0xFF]);
+      _toCompactBytes(bytes).asUnmodifiableView();
 
-  static List<int> _spliceBytes(
-    List<int> source,
+  static Uint8List _spliceBytes(
+    Uint8List source,
     int address,
     int deleteLength,
     List<int> insertBytes,
@@ -169,14 +300,28 @@ class BinFileEntry {
         'deleteLength',
       );
     }
-    return <int>[
-      ...source.sublist(0, address),
-      ...insertBytes,
-      ...source.sublist(address + deleteLength),
-    ];
+    final newLen = source.length - deleteLength + insertBytes.length;
+    final out = Uint8List(newLen);
+    if (address > 0) {
+      out.setRange(0, address, source, 0);
+    }
+    if (insertBytes.isNotEmpty) {
+      out.setRange(address, address + insertBytes.length, insertBytes);
+    }
+    final tailStart = address + deleteLength;
+    if (tailStart < source.length) {
+      out.setRange(
+        address + insertBytes.length,
+        newLen,
+        source,
+        tailStart,
+      );
+    }
+    return out;
   }
 
-  static bool _sameBytes(List<int> a, List<int> b) {
+  static bool _sameBytes(Uint8List a, Uint8List b) {
+    if (identical(a, b)) return true;
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
       if (a[i] != b[i]) return false;

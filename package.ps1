@@ -210,13 +210,12 @@ try {
     [void][IO.Directory]::CreateDirectory($artifacts)
     & (Join-Path $projectRoot 'scripts\packaging\copy-clean-payload.ps1') `
         -ReleaseDirectory $release `
-        -DestinationDirectory $payload
-    foreach ($required in @('clovecom.exe', 'flutter_windows.dll', 'data\app.so', 'data\icudtl.dat', 'data\flutter_assets', 'bin\clovecom.exe', 'lib\clovecom_serial_loop.dll')) {
+        -DestinationDirectory $payload `
+        -Profile 'full' `
+        -VcRuntimeDirectory $crt `
+        -ProjectRoot $projectRoot
+    foreach ($required in @('clovecom.exe', 'flutter_windows.dll', 'data\app.so', 'data\icudtl.dat', 'data\flutter_assets', 'bin\clovecom.exe', 'lib\clovecom_serial_loop.dll', 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')) {
         if (-not (Test-Path -LiteralPath (Join-Path $payload $required))) { throw "分发资源复制不完整：$required" }
-    }
-    Get-ChildItem -LiteralPath $crt -Filter '*.dll' | Copy-Item -Destination $payload
-    foreach ($required in @('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')) {
-        if (-not (Test-Path -LiteralPath (Join-Path $payload $required))) { throw "VC++ 运行库缺失：$required" }
     }
     $stem = "CloveCOM-$version-windows-x64"
     if ($makeZip) {
@@ -227,8 +226,15 @@ try {
             [IO.Compression.CompressionLevel]::Optimal, $false)
     }
     if ($makeNsis) {
-        Write-Host '生成 NSIS 单 EXE 自解压运行包……'
-        Invoke-Checked $nsis @('/V2', '/INPUTCHARSET', 'UTF8', "/DPAYLOAD_DIR=$payload",
+        Write-Host '生成 NSIS 单 EXE 自解压运行包（按 portable-exe 清单裁剪不可达 CLI）……'
+        $portablePayload = Join-Path $work 'payload-portable'
+        & (Join-Path $projectRoot 'scripts\packaging\copy-clean-payload.ps1') `
+            -ReleaseDirectory $release `
+            -DestinationDirectory $portablePayload `
+            -Profile 'portable-exe' `
+            -VcRuntimeDirectory $crt `
+            -ProjectRoot $projectRoot
+        Invoke-Checked $nsis @('/V2', '/INPUTCHARSET', 'UTF8', "/DPAYLOAD_DIR=$portablePayload",
             "/DOUTPUT_FILE=$artifacts\$stem-portable.exe", "/DAPP_VERSION=$version",
             "/DAPP_ICON=$projectRoot\windows\runner\resources\app_icon.ico", "$projectRoot\scripts\packaging\portable.nsi")
     }

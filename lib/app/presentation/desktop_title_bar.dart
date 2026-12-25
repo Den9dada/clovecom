@@ -196,7 +196,7 @@ class _DesktopTitleBarState extends State<DesktopTitleBar> with WindowListener {
               tooltip:
                   '外观：${appTheme.activeTheme.name}（${appTheme.modeLabel}）',
               icon: FluentAppIcons.theme,
-              entries: buildFluentThemeMenuEntries(
+              entriesBuilder: () => buildFluentThemeMenuEntries(
                 mode: appTheme.mode,
                 lightThemeId: appTheme.lightTheme.id,
                 darkThemeId: appTheme.darkTheme.id,

@@ -497,10 +497,10 @@ class DebugSessionController extends ChangeNotifier {
     return (shouldRestore: false, anchor: null);
   }
 
-  /// 清除历史锚点并回到实时最新窗口。
+  /// 清除历史锚点并回到实时最新窗口（显式恢复实时跟底）。
   void returnToLatest() {
     session.historyAnchor = null;
-    resetWindow();
+    resetWindow(follow: true);
   }
 
   /// 统一裁决会话数据/发布事件对应的视口动作，收敛状态迁移不变量。

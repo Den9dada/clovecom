@@ -8,12 +8,328 @@ import 'package:clovecom_core/features/communication/application/communication_r
 
 import '../../../shared/fluent/fluent.dart';
 import '../application/communication_sessions.dart';
+import '../application/session_layout.dart';
 import 'connection_editor.dart';
 import 'session_tag_picker.dart';
 
 enum _SessionAction { open, duplicate, delete, create, configure }
 
-const Color _kTransparent = Color(0x00000000);
+/// 统一弹出通信会话右键菜单（会话列表与顶部标签栏共用，行为完全一致）。
+///
+/// - [connection] 为 `null`（右键空白处）时，仅展示「新建会话」；
+/// - [connection] 非空（右键具体会话项/标签）时，展示「新建会话 / 打开会话 / 复制会话 / 删除会话 / 会话配置」。
+Future<void> showSessionContextMenu({
+  required BuildContext context,
+  required CommunicationSessions sessions,
+  required Offset globalPosition,
+  ConnectionSnapshot? connection,
+  SessionGroup? targetGroup,
+  ValueChanged<String>? onSelect,
+}) async {
+  final runtime = sessions.runtime;
+  ConnectionSnapshot? findById(String id) =>
+      runtime.snapshot.connections.where((item) => item.id == id).firstOrNull;
+
+  final action = await showFluentContextMenu<_SessionAction>(
+    context: context,
+    globalPosition: globalPosition,
+    entries: [
+      const FluentMenuItem<_SessionAction>(
+        value: _SessionAction.create,
+        label: '新建会话',
+      ),
+      if (connection != null) ...[
+        const FluentMenuItem<_SessionAction>(
+          value: _SessionAction.open,
+          label: '打开会话',
+        ),
+        const FluentMenuItem<_SessionAction>(
+          value: _SessionAction.duplicate,
+          label: '复制会话',
+        ),
+        FluentMenuItem<_SessionAction>(
+          value: _SessionAction.delete,
+          label: '删除会话',
+          enabled: connection.completelyClosed,
+          danger: true,
+        ),
+        const FluentMenuItem<_SessionAction>(
+          value: _SessionAction.configure,
+          label: '会话配置',
+        ),
+      ],
+    ],
+  );
+  if (!context.mounted || action == null) return;
+  if (action == _SessionAction.create) {
+    await showSessionConfigureDialog(context: context, sessions: sessions);
+    return;
+  }
+  final current = findById(connection!.id);
+  if (current == null) return;
+  switch (action) {
+    case _SessionAction.open:
+      onSelect?.call(current.id);
+      try {
+        await sessions.connect(
+          current.id,
+          targetGroup ?? sessions.layout.groups.first,
+        );
+      } catch (error) {
+        if (context.mounted) {
+          showFluentToast(error.toString(), kind: FluentToastKind.error);
+        }
+      }
+    case _SessionAction.duplicate:
+      final id = 'connection-${DateTime.now().microsecondsSinceEpoch}';
+      final name = '${current.definition.name}（副本）';
+      runtime.addConnection(
+        current.definition.withIdentity(id: id, name: name),
+      );
+    case _SessionAction.delete:
+      try {
+        runtime.removeConnection(current.id);
+      } catch (error) {
+        showFluentToast('$error', kind: FluentToastKind.error);
+      }
+    case _SessionAction.configure:
+      await showSessionConfigureDialog(
+        context: context,
+        sessions: sessions,
+        connection: current,
+      );
+    case _SessionAction.create:
+      break;
+  }
+}
+
+/// 统一弹出新建/编辑会话配置弹窗（会话列表与顶部标签栏共用）。
+Future<void> showSessionConfigureDialog({
+  required BuildContext context,
+  required CommunicationSessions sessions,
+  ConnectionSnapshot? connection,
+}) {
+  final runtime = sessions.runtime;
+  ConnectionSnapshot? findById(String id) =>
+      runtime.snapshot.connections.where((item) => item.id == id).firstOrNull;
+  int? parseTagColor(String text) {
+    final hex = text.trim().replaceFirst(RegExp(r'^#'), '');
+    if (!RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(hex)) return null;
+    return 0xff000000 | int.parse(hex, radix: 16);
+  }
+
+  unawaited(runtime.refreshInterfaceAvailability());
+  final initialColor = connection == null
+      ? sessions.nextTagColor()
+      : sessions.tagColor(connection.id);
+  final initialIcon = connection == null
+      ? CommunicationSessions.defaultTagIcon
+      : sessions.tagIcon(connection.id);
+  final initialHex = formatTagColorHex(initialColor);
+  String? colorDraft;
+  String iconDraft = initialIcon;
+  String? error;
+  return showFluentDialog<void>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setDialogState) {
+        final definition = connection?.definition;
+        final editable = connection?.completelyClosed ?? true;
+        final tokens = context.fluentTokens;
+        return ConnectionEditor(
+          definition: definition,
+          runtime: runtime,
+          tagColorField: SessionTagField(
+            initialColor: initialColor,
+            initialIcon: initialIcon,
+            defaultIconKey: CommunicationSessions.defaultTagIcon,
+            onColorChanged: (value) => colorDraft = value,
+            onIconChanged: (value) => iconDraft = value,
+          ),
+          onError: (failure) =>
+              setDialogState(() => error = failure.toString()),
+          onSubmit: (value) {
+            final color = parseTagColor(colorDraft ?? initialHex);
+            if (color == null) {
+              throw const FormatException('请输入六位十六进制颜色，例如 #3A78D4');
+            }
+            if (definition == null) {
+              runtime.addConnection(value);
+            } else {
+              final current = findById(definition.id);
+              if (current == null) throw StateError('会话已删除');
+              if (!identical(current.definition, definition)) {
+                throw StateError('会话配置已变更，请重新打开');
+              }
+              runtime.updateConnection(value);
+            }
+            if (colorDraft != null) sessions.setTagColor(value.id, color);
+            if (iconDraft != initialIcon) {
+              sessions.setTagIcon(value.id, iconDraft);
+            }
+            Navigator.pop(context);
+          },
+          builder: (save, fields) => Center(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Container(
+                key: const ValueKey('session-configuration-dialog'),
+                width: 620,
+                height: 600,
+                decoration: BoxDecoration(
+                  color: tokens.bgElevated,
+                  borderRadius: FluentRadius.overlayBorder,
+                  border: Border.all(color: tokens.borderStrong),
+                  boxShadow: [
+                    BoxShadow(
+                      color: tokens.shadowColor.withValues(
+                        alpha: tokens.isDark ? 0.55 : 0.16,
+                      ),
+                      blurRadius: 28,
+                      spreadRadius: 2,
+                      offset: const Offset(0, 10),
+                    ),
+                    BoxShadow(
+                      color: tokens.shadowColor.withValues(
+                        alpha: tokens.isDark ? 0.35 : 0.08,
+                      ),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: FluentRadius.overlayBorder,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 14, 12, 12),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                definition == null ? '新建会话' : '会话配置',
+                                style: fluentText(
+                                  size: FluentFontSizes.headingSm,
+                                  weight: FontWeight.w600,
+                                  color: tokens.textPrimary,
+                                ),
+                              ),
+                            ),
+                            FluentButton.icon(
+                              icon: FluentAppIcons.close,
+                              tooltip: '关闭',
+                              size: FluentButtonSize.sm,
+                              onPressed: () => Navigator.pop(context),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(height: 1, color: tokens.borderSubtle),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (!editable)
+                                Container(
+                                  margin: const EdgeInsets.only(bottom: 12),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: tokens.bgControl,
+                                    borderRadius: FluentRadius.mdBorder,
+                                    border: Border.all(
+                                      color: tokens.borderSubtle,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        FluentAppIcons.info,
+                                        size: 14,
+                                        color: tokens.textSecondary,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          '请在会话中断开连接后再编辑。',
+                                          style: fluentText(
+                                            size: FluentFontSizes.bodySm,
+                                            color: tokens.textSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              Expanded(
+                                child: AbsorbPointer(
+                                  absorbing: !editable,
+                                  child: ExcludeFocus(
+                                    excluding: !editable,
+                                    child: fields,
+                                  ),
+                                ),
+                              ),
+                              if (error != null) ...[
+                                const SizedBox(height: 8),
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxHeight: 60,
+                                  ),
+                                  child: SingleChildScrollView(
+                                    primary: false,
+                                    child: FluentErrorMessage(error!),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                      Container(height: 1, color: tokens.borderSubtle),
+                      Container(
+                        color: tokens.bgSidebar,
+                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            FluentButton(
+                              label: editable ? '取消' : '关闭',
+                              onPressed: () => Navigator.pop(context),
+                            ),
+                            if (editable) ...[
+                              const SizedBox(width: 8),
+                              FluentButton(
+                                label: '保存',
+                                variant: FluentButtonVariant.accent,
+                                onPressed: () {
+                                  if (error != null) {
+                                    setDialogState(() => error = null);
+                                  }
+                                  save();
+                                },
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}
 
 /// 已保存的会话列表，包含尚未打开的会话。
 class CommunicationSessionList extends StatefulWidget {
@@ -61,7 +377,6 @@ class CommunicationSessionListState extends State<CommunicationSessionList> {
   VoidCallback get onCollapse => widget.onCollapse;
   String? get selectedId => widget.selectedId;
   ValueChanged<String> get onSelect => widget.onSelect;
-  CommunicationRuntime get _runtime => sessions.runtime;
 
   void _handlePointerDown(PointerDownEvent event, String id) {
     if ((event.buttons & kSecondaryMouseButton) != 0) return;
@@ -240,289 +555,22 @@ class CommunicationSessionListState extends State<CommunicationSessionList> {
     BuildContext context,
     Offset pointer, [
     ConnectionSnapshot? connection,
-  ]) async {
-    final action = await showFluentContextMenu<_SessionAction>(
-      context: context,
-      globalPosition: pointer,
-      entries: [
-        const FluentMenuItem<_SessionAction>(
-          value: _SessionAction.create,
-          label: '新建会话',
-        ),
-        if (connection != null) ...[
-          const FluentMenuItem<_SessionAction>(
-            value: _SessionAction.open,
-            label: '打开会话',
-          ),
-          const FluentMenuItem<_SessionAction>(
-            value: _SessionAction.duplicate,
-            label: '复制会话',
-          ),
-          FluentMenuItem<_SessionAction>(
-            value: _SessionAction.delete,
-            label: '删除会话',
-            enabled: connection.completelyClosed,
-            danger: true,
-          ),
-          const FluentMenuItem<_SessionAction>(
-            value: _SessionAction.configure,
-            label: '会话配置',
-          ),
-        ],
-      ],
-    );
-    if (!context.mounted || action == null) return;
-    if (action == _SessionAction.create) {
-      await _configure(context);
-      return;
-    }
-    final current = _find(connection!.id);
-    if (current == null) return;
-    switch (action) {
-      case _SessionAction.open:
-        await _open(context, current.id);
-      case _SessionAction.duplicate:
-        _duplicate(current.definition);
-      case _SessionAction.delete:
-        _delete(current);
-      case _SessionAction.configure:
-        await _configure(context, current);
-      case _SessionAction.create:
-        break;
-    }
-  }
-
-  ConnectionSnapshot? _find(String id) =>
-      _runtime.snapshot.connections.where((item) => item.id == id).firstOrNull;
-
-  void _duplicate(ConnectionDefinition source) {
-    final id = 'connection-${DateTime.now().microsecondsSinceEpoch}';
-    final name = '${source.name}（副本）';
-    _runtime.addConnection(source.withIdentity(id: id, name: name));
-  }
-
-  int? _parseTagColor(String text) {
-    final hex = text.trim().replaceFirst(RegExp(r'^#'), '');
-    if (!RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(hex)) return null;
-    return 0xff000000 | int.parse(hex, radix: 16);
-  }
+  ]) => showSessionContextMenu(
+    context: context,
+    sessions: sessions,
+    globalPosition: pointer,
+    connection: connection,
+    onSelect: onSelect,
+  );
 
   Future<void> _configure(
     BuildContext context, [
     ConnectionSnapshot? connection,
-  ]) {
-    unawaited(_runtime.refreshInterfaceAvailability());
-    final initialColor = connection == null
-        ? sessions.nextTagColor()
-        : sessions.tagColor(connection.id);
-    final initialIcon = connection == null
-        ? CommunicationSessions.defaultTagIcon
-        : sessions.tagIcon(connection.id);
-    final initialHex = formatTagColorHex(initialColor);
-    String? colorDraft;
-    String iconDraft = initialIcon;
-    String? error;
-    return showFluentDialog<void>(
-      context: context,
-      barrierColor: _kTransparent,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          final definition = connection?.definition;
-          final editable = connection?.completelyClosed ?? true;
-          final tokens = context.fluentTokens;
-          return ConnectionEditor(
-            definition: definition,
-            runtime: _runtime,
-            tagColorField: SessionTagField(
-              initialColor: initialColor,
-              initialIcon: initialIcon,
-              defaultIconKey: CommunicationSessions.defaultTagIcon,
-              onColorChanged: (value) => colorDraft = value,
-              onIconChanged: (value) => iconDraft = value,
-            ),
-            onError: (failure) =>
-                setDialogState(() => error = failure.toString()),
-            onSubmit: (value) {
-              final color = _parseTagColor(colorDraft ?? initialHex);
-              if (color == null) {
-                throw const FormatException('请输入六位十六进制颜色，例如 #3A78D4');
-              }
-              if (definition == null) {
-                _runtime.addConnection(value);
-              } else {
-                final current = _find(definition.id);
-                if (current == null) throw StateError('会话已删除');
-                if (!identical(current.definition, definition)) {
-                  throw StateError('会话配置已变更，请重新打开');
-                }
-                _runtime.updateConnection(value);
-              }
-              if (colorDraft != null) sessions.setTagColor(value.id, color);
-              if (iconDraft != initialIcon) {
-                sessions.setTagIcon(value.id, iconDraft);
-              }
-              Navigator.pop(context);
-            },
-            builder: (save, fields) => Center(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: ClipRRect(
-                  borderRadius: FluentRadius.overlayBorder,
-                  child: Container(
-                    key: const ValueKey('session-configuration-dialog'),
-                    width: 620,
-                    height: 600,
-                    decoration: BoxDecoration(
-                      color: tokens.bgElevated,
-                      borderRadius: FluentRadius.overlayBorder,
-                      border: Border.all(color: tokens.surfaceStrokeFlyout),
-                      boxShadow: [
-                        BoxShadow(
-                          color: tokens.shadowColor,
-                          blurRadius: 24,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 14, 12, 12),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  definition == null ? '新建会话' : '会话配置',
-                                  style: fluentText(
-                                    size: FluentFontSizes.headingSm,
-                                    weight: FontWeight.w600,
-                                    color: tokens.textPrimary,
-                                  ),
-                                ),
-                              ),
-                              FluentButton.icon(
-                                icon: FluentAppIcons.close,
-                                tooltip: '关闭',
-                                size: FluentButtonSize.sm,
-                                onPressed: () => Navigator.pop(context),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Container(height: 1, color: tokens.borderSubtle),
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                if (!editable)
-                                  Container(
-                                    margin: const EdgeInsets.only(bottom: 12),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 8,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: tokens.bgControl,
-                                      borderRadius: FluentRadius.mdBorder,
-                                      border: Border.all(
-                                        color: tokens.borderSubtle,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          FluentAppIcons.info,
-                                          size: 14,
-                                          color: tokens.textSecondary,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: Text(
-                                            '请在会话中断开连接后再编辑。',
-                                            style: fluentText(
-                                              size: FluentFontSizes.bodySm,
-                                              color: tokens.textSecondary,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                Expanded(
-                                  child: AbsorbPointer(
-                                    absorbing: !editable,
-                                    child: ExcludeFocus(
-                                      excluding: !editable,
-                                      child: fields,
-                                    ),
-                                  ),
-                                ),
-                                if (error != null) ...[
-                                  const SizedBox(height: 8),
-                                  ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxHeight: 60,
-                                    ),
-                                    child: SingleChildScrollView(
-                                      primary: false,
-                                      child: FluentErrorMessage(error!),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                        Container(height: 1, color: tokens.borderSubtle),
-                        Container(
-                          color: tokens.bgSidebar,
-                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              FluentButton(
-                                label: editable ? '取消' : '关闭',
-                                onPressed: () => Navigator.pop(context),
-                              ),
-                              if (editable) ...[
-                                const SizedBox(width: 8),
-                                FluentButton(
-                                  label: '保存',
-                                  variant: FluentButtonVariant.accent,
-                                  onPressed: () {
-                                    if (error != null) {
-                                      setDialogState(() => error = null);
-                                    }
-                                    save();
-                                  },
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  void _delete(ConnectionSnapshot connection) {
-    if (_find(connection.id) == null) return;
-    try {
-      _runtime.removeConnection(connection.id);
-    } catch (error) {
-      showFluentToast('$error', kind: FluentToastKind.error);
-    }
-  }
+  ]) => showSessionConfigureDialog(
+    context: context,
+    sessions: sessions,
+    connection: connection,
+  );
 }
 
 /// 单行会话项：独立订阅选中状态与悬停态，点击切换选中时仅重绘受影响的两行。

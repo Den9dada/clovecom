@@ -322,6 +322,10 @@ class GhosttyTerminalEngine implements TerminalEngine {
   /// 默认单会话原生回滚内存上限（16 MB）。
   static const int defaultScrollbackMaxBytes = 16 * 1024 * 1024;
 
+  /// 单次 FFI 写入原生 `writeBuf` 的固定分块上限（64 KiB），
+  /// 防止大批量回放/刷新导致原生 scratchpad 永久膨胀至数 MiB。
+  static const int maxWriteChunkBytes = 64 * 1024;
+
   /// DEC Private Mode 2004（Bracketed Paste），按 modes.h 编码规则 `value & 0x7FFF`。
   static const int _modeBracketedPaste = 2004;
 
@@ -462,6 +466,7 @@ class GhosttyTerminalEngine implements TerminalEngine {
   ffi.Pointer<vt.GhosttyRenderStateRowId> get _rowIdBuf => _native.rowIdBuf!;
   ffi.Pointer<vt.GhosttyRenderStateRowSelection> get _rowSelBuf =>
       _native.rowSelBuf!;
+  ffi.Pointer<_GhosttyCellsView> get _cellsViewBuf => _native.cellsViewBuf!;
   ffi.Pointer<vt.GhosttyStyle> get _styleBuf => _native.styleBuf!;
   ffi.Pointer<vt.GhosttyTerminalScrollbar> get _scrollbarBuf =>
       _native.scrollbarBuf!;
@@ -509,6 +514,9 @@ class GhosttyTerminalEngine implements TerminalEngine {
   final List<Uint8List> _pendingPtyWrites = <Uint8List>[];
   static const int _maxRowTimestamps = 8192;
   final LinkedHashMap<(int, int), DateTime> _rowTimestamps = LinkedHashMap();
+  static const int _maxCachedRowSnapshots = 512;
+  final LinkedHashMap<(int, int), ({Uint64List rawCells, TerminalRowSnapshot snapshot})>
+  _rowSnapshotCache = LinkedHashMap();
 
   late List<TerminalRowSnapshot?> _rowsData;
   TerminalCursorSnapshot _cursor = TerminalCursorSnapshot.hidden;
@@ -726,9 +734,20 @@ class GhosttyTerminalEngine implements TerminalEngine {
         payload = expanded;
       }
     }
-    _ensureWriteCapacity(payload.length);
-    _writeBuf.asTypedList(payload.length).setAll(0, payload);
-    vt.ghostty_terminal_vt_write(_terminal, _writeBuf, payload.length);
+    final total = payload.length;
+    final chunkCap = total < maxWriteChunkBytes ? total : maxWriteChunkBytes;
+    _ensureWriteCapacity(chunkCap);
+    final nativeView = _writeBuf.asTypedList(_writeBufCap);
+    var offset = 0;
+    while (offset < total) {
+      final end = (offset + maxWriteChunkBytes) < total
+          ? (offset + maxWriteChunkBytes)
+          : total;
+      final len = end - offset;
+      nativeView.setRange(0, len, payload, offset);
+      vt.ghostty_terminal_vt_write(_terminal, _writeBuf, len);
+      offset = end;
+    }
     _mouseEncoderDirty = true;
   }
 
@@ -754,6 +773,7 @@ class GhosttyTerminalEngine implements TerminalEngine {
     if (clampedCols == _cols && clampedRows == _rows) return;
     _cols = clampedCols;
     _rows = clampedRows;
+    _rowSnapshotCache.clear();
     vt.ghostty_terminal_resize(
       _terminal,
       clampedCols,
@@ -781,6 +801,7 @@ class GhosttyTerminalEngine implements TerminalEngine {
     if (_disposed) return;
     vt.ghostty_terminal_reset(_terminal);
     _rowTimestamps.clear();
+    _rowSnapshotCache.clear();
     _mouseEncoderDirty = true;
   }
 
@@ -2054,6 +2075,34 @@ class GhosttyTerminalEngine implements TerminalEngine {
       selEnd = _rowSelBuf.ref.end_x;
     }
 
+    final rowKey = (id0, id1);
+
+    // 批量获取当前行 raw 单元格数组，若与缓存的同 ID 行字节完全一致则直接复用快照与 version，
+    // 彻底跳过逐格 FFI 读取并保持 RenderTerminalBox._rowCache 滚屏高命中率。
+    Uint64List? rawCellsCopy;
+    if (cols > 0 &&
+        vt.ghostty_render_state_row_get(
+              _rowIter,
+              vt.GhosttyRenderStateRowData
+                  .GHOSTTY_RENDER_STATE_ROW_DATA_CELLS_RAW,
+              _cellsViewBuf.cast(),
+            ) ==
+            vt.GhosttyResult.GHOSTTY_SUCCESS) {
+      final view = _cellsViewBuf.ref;
+      if (view.len == cols && view.ptr != ffi.nullptr) {
+        final rawView = view.ptr.asTypedList(cols);
+        final cached = _rowSnapshotCache.remove(rowKey);
+        if (cached != null && _sameRawCells(cached.rawCells, rawView)) {
+          _rowSnapshotCache[rowKey] = cached;
+          cached.snapshot
+            ..selectionStartCol = selStart
+            ..selectionEndCol = selEnd;
+          return cached.snapshot;
+        }
+        rawCellsCopy = Uint64List.fromList(rawView);
+      }
+    }
+
     _rowCellsHolder.value = _rowCells;
     vt.ghostty_render_state_row_get(
       _rowIter,
@@ -2193,13 +2242,12 @@ class GhosttyTerminalEngine implements TerminalEngine {
       x++;
     }
 
-    final rowKey = (id0, id1);
     final rowTimestamp = _rowTimestamps[rowKey] ??= DateTime.now();
     if (_rowTimestamps.length > _maxRowTimestamps) {
       _rowTimestamps.remove(_rowTimestamps.keys.first);
     }
 
-    return TerminalRowSnapshot(
+    final snapshot = TerminalRowSnapshot(
       id0: id0,
       id1: id1,
       cells: cells,
@@ -2209,6 +2257,24 @@ class GhosttyTerminalEngine implements TerminalEngine {
       selectionStartCol: selStart,
       selectionEndCol: selEnd,
     );
+
+    if (rawCellsCopy != null) {
+      _rowSnapshotCache.remove(rowKey);
+      _rowSnapshotCache[rowKey] = (rawCells: rawCellsCopy, snapshot: snapshot);
+      if (_rowSnapshotCache.length > _maxCachedRowSnapshots) {
+        _rowSnapshotCache.remove(_rowSnapshotCache.keys.first);
+      }
+    }
+
+    return snapshot;
+  }
+
+  static bool _sameRawCells(Uint64List a, Uint64List b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   static TerminalColor _readStyleColor(vt.GhosttyStyleColor color) {

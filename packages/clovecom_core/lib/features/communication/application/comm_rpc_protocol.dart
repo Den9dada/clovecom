@@ -1,4 +1,5 @@
 import '../../../shared/transport/connection_definition.dart';
+import 'communication_transport.dart' show InterfaceRegistry;
 
 /// 独立无头 CLI 守护进程状态文件名（位于共享数据目录根部）。
 const String daemonStateFileName = '.clovecom-cli-daemon.json';
@@ -82,86 +83,34 @@ class DaemonConnectionSummary {
 }
 
 /// 序列化 [ConnectionDefinition] 用于 CLI 客户端与本地 RPC 宿主之间的传输。
-Map<String, Object?> encodeDefinitionForDaemon(ConnectionDefinition def) {
-  if (def.serial case final s?) {
-    return {
-      'id': def.id,
-      'name': def.name,
-      'kind': 'serial',
-      'serial': {
-        'serialPort': s.serialPort,
-        'baudRate': s.baudRate,
-        'dataBits': s.dataBits,
-        'stopBits': s.stopBits,
-        'parity': s.parity,
-        'flowControl': s.flowControl,
-      },
-    };
-  }
-  return {
-    'id': def.id,
-    'name': def.name,
-    'kind': 'network',
-    'protocol': def.protocol!.name,
-    'tcpClient': def.tcpClient.toJson(),
-    'tcpServer': def.tcpServer.toJson(),
-    'udp': def.udp.toJson(),
-  };
-}
+///
+/// 直接委托 [InterfaceRegistry.standard]，避免与持久化编解码器分叉。
+Map<String, Object?> encodeDefinitionForDaemon(ConnectionDefinition def) =>
+    InterfaceRegistry.standard.encode(def);
 
 ConnectionDefinition decodeDefinitionFromDaemon(Map<String, dynamic> json) {
-  final id = json['id'] as String;
-  final name = json['name'] as String;
-  final kind = json['kind'] as String;
-  if (kind == 'serial') {
-    final s = Map<String, dynamic>.from(json['serial'] as Map);
-    return ConnectionDefinition.forSerial(
-      id: id,
-      name: name,
-      params: SerialInterfaceParams(
-        serialPort: s['serialPort'] as String,
-        baudRate: (s['baudRate'] as num?)?.toInt() ?? 115200,
-        dataBits: (s['dataBits'] as num?)?.toInt() ?? 8,
-        stopBits: (s['stopBits'] as num?)?.toInt() ?? 1,
-        parity: (s['parity'] as num?)?.toInt() ?? 0,
-        flowControl: s['flowControl'] as String? ?? 'none',
+  // 兼容旧版 RPC 报文（kind == 'network' + protocol 字段）。
+  if (json['kind'] == 'network') {
+    final protocol = InterfaceProtocol.values.byName(
+      json['protocol'] as String,
+    );
+    return ConnectionDefinition.network(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      protocol: protocol,
+      tcpClient: TcpClientPrefs.fromJson(
+        Map<String, dynamic>.from(json['tcpClient'] as Map? ?? const {}),
+      ),
+      tcpServer: TcpServerPrefs.fromJson(
+        Map<String, dynamic>.from(json['tcpServer'] as Map? ?? const {}),
+      ),
+      udp: UdpPrefs.fromJson(
+        Map<String, dynamic>.from(json['udp'] as Map? ?? const {}),
       ),
     );
   }
-  final protocol = InterfaceProtocol.values.byName(json['protocol'] as String);
-  return ConnectionDefinition.network(
-    id: id,
-    name: name,
-    protocol: protocol,
-    tcpClient: TcpClientPrefs.fromJson(
-      Map<String, dynamic>.from(json['tcpClient'] as Map? ?? const {}),
-    ),
-    tcpServer: TcpServerPrefs.fromJson(
-      Map<String, dynamic>.from(json['tcpServer'] as Map? ?? const {}),
-    ),
-    udp: UdpPrefs.fromJson(
-      Map<String, dynamic>.from(json['udp'] as Map? ?? const {}),
-    ),
-  );
+  return InterfaceRegistry.standard.decode(json);
 }
 
-String describeConnectionParams(ConnectionDefinition def) {
-  if (def.serial case final s?) {
-    const parityShort = ['N', 'O', 'E', 'M', 'S'];
-    final pChar = (s.parity >= 0 && s.parity < parityShort.length)
-        ? parityShort[s.parity]
-        : 'N';
-    final flow = s.flowControl == 'none' ? '' : ' ${s.flowControl}';
-    return '${s.baudRate} ${s.dataBits}$pChar${s.stopBits}$flow';
-  }
-  return switch (def.protocol) {
-    InterfaceProtocol.tcpClient =>
-      'tcp ${def.tcpClient.remoteHost}:${def.tcpClient.remotePort}'
-          '${def.tcpClient.autoReconnect ? ' [auto-reconnect]' : ''}',
-    InterfaceProtocol.tcpServer =>
-      'tcp-server ${def.tcpServer.nicKey.isEmpty ? '*' : def.tcpServer.nicKey}:${def.tcpServer.localPort}',
-    InterfaceProtocol.udp =>
-      'udp(${def.udp.mode.name}) ${def.udp.targetHost}:${def.udp.targetPort}',
-    null => def.driverId,
-  };
-}
+String describeConnectionParams(ConnectionDefinition def) =>
+    InterfaceRegistry.standard.describe(def);

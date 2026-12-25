@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 
 import '../domain/crc_file_entry.dart';
+import 'package:clovecom_core/shared/binary/byte_source.dart';
 import 'package:clovecom_core/shared/checksum/crc_params.dart';
 import 'package:clovecom_core/shared/checksum/crc_calculator.dart';
 
@@ -297,13 +298,52 @@ class CrcViewModel extends ChangeNotifier {
     _CrcSource? source,
     List<int>? cached,
     CrcParams params,
-  ) => Isolate.run(() => _calculate(source, cached, params));
+  ) {
+    if (cached == null && source != null && source.files.isNotEmpty) {
+      final view = source.files.length == 1
+          ? source.files.single
+          : ConcatByteSource(source.files).asListView();
+      final transfers = <TransferableTypedData>[
+        for (final file in source.files)
+          TransferableTypedData.fromList([
+            file is Uint8List ? file : Uint8List.fromList(file),
+          ]),
+      ];
+      return Isolate.run(() {
+        final acc = CrcCalculator.start(params);
+        var hasBytes = false;
+        for (final t in transfers) {
+          final bytes = t.materialize().asUint8List();
+          if (bytes.isNotEmpty) {
+            hasBytes = true;
+            acc.add(bytes);
+          }
+        }
+        return (decoded: null, result: hasBytes ? acc.finish() : null);
+      }).then((res) => (decoded: view, result: res.result));
+    }
+    return Isolate.run(() => _calculate(source, cached, params));
+  }
 
   static _CrcCalculation _calculate(
     _CrcSource? source,
     List<int>? cached,
     CrcParams params,
   ) {
+    if (cached == null && source != null && source.files.isNotEmpty) {
+      final view = source.files.length == 1
+          ? source.files.single
+          : ConcatByteSource(source.files).asListView();
+      final acc = CrcCalculator.start(params);
+      var hasBytes = false;
+      for (final file in source.files) {
+        if (file.isNotEmpty) {
+          hasBytes = true;
+          acc.add(file);
+        }
+      }
+      return (decoded: view, result: hasBytes ? acc.finish() : null);
+    }
     final bytes = cached ?? (source == null ? null : _decode(source));
     return (
       decoded: cached == null ? bytes : null,
@@ -317,13 +357,7 @@ class CrcViewModel extends ChangeNotifier {
     if (source.hex case final text?) return _parseHex(text);
     if (source.ascii case final text?)
       return text.isEmpty ? null : text.codeUnits;
-    if (source.files.isEmpty) return null;
-    if (source.files.length == 1) return source.files.single;
-    final bytes = BytesBuilder(copy: false);
-    for (final file in source.files) {
-      bytes.add(file);
-    }
-    return bytes.takeBytes().asUnmodifiableView();
+    return null;
   }
 
   @override

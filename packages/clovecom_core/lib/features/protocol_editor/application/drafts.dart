@@ -1,11 +1,27 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../../../shared/platform/observable.dart';
 import '../domain/protocol.dart';
 import 'project_defaults.dart';
 
-Map<String, dynamic> _copy(Map<String, dynamic> json) =>
-    jsonDecode(jsonEncode(json)) as Map<String, dynamic>;
+Object? _cloneJsonValue(Object? value) {
+  if (value is Map<String, dynamic>) return _copy(value);
+  if (value is Map) {
+    return <String, dynamic>{
+      for (final entry in value.entries)
+        '${entry.key}': _cloneJsonValue(entry.value),
+    };
+  }
+  if (value is List) {
+    return <dynamic>[for (final item in value) _cloneJsonValue(item)];
+  }
+  return value;
+}
+
+Map<String, dynamic> _copy(Map<String, dynamic> json) => <String, dynamic>{
+  for (final entry in json.entries) entry.key: _cloneJsonValue(entry.value),
+};
 
 /// 草稿可暂时无效；只有 build/保存才进入已校验运行模型。
 abstract class EditableDraft<T> {
@@ -21,12 +37,22 @@ abstract class EditableDraft<T> {
   bool _isNew;
   final void Function()? onChanged;
   int _revision = 0;
+  int? _cachedDirtyRevision;
+  bool _cachedDirty = false;
   int get revision => _revision;
   String get id => _data['id'] as String;
-  bool get isDirty => _isNew || jsonEncode(_data) != _baseline;
+  bool get isDirty {
+    if (_isNew) return true;
+    if (_cachedDirtyRevision != _revision) {
+      _cachedDirty = jsonEncode(_data) != _baseline;
+      _cachedDirtyRevision = _revision;
+    }
+    return _cachedDirty;
+  }
   Map<String, dynamic> get values => _copy(_data);
   void changed() {
     _revision++;
+    _cachedDirtyRevision = null;
     onChanged?.call();
   }
 
@@ -42,6 +68,7 @@ abstract class EditableDraft<T> {
       _data = _copy(value);
     }
     _isNew = false;
+    _cachedDirtyRevision = null;
     onChanged?.call();
   }
 
@@ -257,7 +284,14 @@ class ProtocolDraft extends EditableDraft<ProtocolDefinition> {
   CoverageEditorState coverageEditor(String source) =>
       _coverageAnalysis(_messageData).editor(source);
 
+  int? _cachedIssuesRevision;
+  List<ProtocolDraftIssue> _cachedIssues = const [];
+  int? _cachedSelectedIssuesRevision;
+  int? _cachedSelectedIssuesMessage;
+  List<ProtocolDraftIssue> _cachedSelectedIssues = const [];
+
   List<ProtocolDraftIssue> get issues {
+    if (_cachedIssuesRevision == revision) return _cachedIssues;
     final result = <ProtocolDraftIssue>[];
     final messages = _messages == null ? [_data] : _messages!;
     for (final raw in messages) {
@@ -306,19 +340,32 @@ class ProtocolDraft extends EditableDraft<ProtocolDefinition> {
         );
       }
     }
-    return List.unmodifiable(result);
+    _cachedIssues = List.unmodifiable(result);
+    _cachedIssuesRevision = revision;
+    return _cachedIssues;
   }
 
-  List<ProtocolDraftIssue> get selectedIssues => issues
-      .where(
-        (issue) =>
-            issue.messageId == '${_messageData['id']}' ||
-            issue.code == 'protocol',
-      )
-      .toList();
+  List<ProtocolDraftIssue> get selectedIssues {
+    if (_cachedSelectedIssuesRevision == revision &&
+        _cachedSelectedIssuesMessage == _selectedMessage) {
+      return _cachedSelectedIssues;
+    }
+    final targetId = '${_messageData['id']}';
+    _cachedSelectedIssues = List.unmodifiable(
+      issues.where(
+        (issue) => issue.messageId == targetId || issue.code == 'protocol',
+      ),
+    );
+    _cachedSelectedIssuesRevision = revision;
+    _cachedSelectedIssuesMessage = _selectedMessage;
+    return _cachedSelectedIssues;
+  }
 
   @override
   List<String> validate() => issues.map((issue) => issue.display).toList();
+
+  /// 独立测试预览通知通道：Hex 测试输入、预览结果与样例刷新不广播整个协议库。
+  final CoreChangeNotifier previewChanges = CoreChangeNotifier();
 
   ParsePreview? _preview;
   bool _testSelectedOnly = false;
@@ -327,7 +374,7 @@ class ProtocolDraft extends EditableDraft<ProtocolDefinition> {
     if (_testSelectedOnly == value) return;
     _testSelectedOnly = value;
     _preview = null;
-    onChanged?.call();
+    previewChanges.notifyListeners();
   }
 
   ParsePreview? get preview => _preview?.revision == revision ? _preview : null;
@@ -339,7 +386,7 @@ class ProtocolDraft extends EditableDraft<ProtocolDefinition> {
     if (value == _inputHex) return;
     _inputHex = value;
     _preview = null;
-    onChanged?.call();
+    previewChanges.notifyListeners();
   }
 
   String? _sample;
@@ -360,7 +407,7 @@ class ProtocolDraft extends EditableDraft<ProtocolDefinition> {
 
   void refreshSample() {
     _updateSample();
-    onChanged?.call();
+    previewChanges.notifyListeners();
   }
 
   List<dynamic> get _fields => _messageData['fields'] as List<dynamic>;
@@ -765,7 +812,7 @@ class ProtocolDraft extends EditableDraft<ProtocolDefinition> {
         errorCount: 1,
       );
     }
-    onChanged?.call();
+    previewChanges.notifyListeners();
     return _preview!;
   }
 

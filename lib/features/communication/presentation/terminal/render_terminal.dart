@@ -12,8 +12,8 @@ import '../../../../shared/fluent/fluent.dart';
 import 'terminal_text_highlighter.dart';
 import '../session/session_gutter_kernel.dart';
 
-/// 终端等宽字体名（随应用打包，不依赖系统字体）。
-const kTerminalFontFamily = 'MapleMonoCN';
+/// 终端等宽字体名（统一来源于 `AppTypography` 深模块）。
+const kTerminalFontFamily = AppTypography.terminalFontFamily;
 
 /// 视口内的一组预排版渲染指令（可跨帧按行 ID 缓存复用）。
 class _CachedRowRender {
@@ -1117,13 +1117,13 @@ class RenderTerminalBox extends RenderBox {
             )..pushStyle(
                 ui.TextStyle(
                   fontFamily: kTerminalFontFamily,
-                  fontFamilyFallback: const [],
+                  fontFamilyFallback: AppTypography.terminalFontFallback,
                   fontSize: _fontSize,
                   height: 1.25,
                   color: resolved.fg,
-                  fontWeight: (cell.isBold || (sem?.bold ?? false))
-                      ? FontWeight.w700
-                      : FontWeight.w400,
+                  // 严格维持 w400，避免 DirectWrite 伪粗体微幅增宽破坏 2:1 栅格对齐；
+                  // ANSI Bold 通过亮色调色板 ansi[8..15] 表达视觉强调。
+                  fontWeight: FontWeight.w400,
                   fontStyle: cell.isItalic ? FontStyle.italic : FontStyle.normal,
                 ),
               )
@@ -1247,11 +1247,11 @@ class RenderTerminalBox extends RenderBox {
       builder.pushStyle(
         ui.TextStyle(
           fontFamily: kTerminalFontFamily,
-          fontFamilyFallback: const [],
+          fontFamilyFallback: AppTypography.terminalFontFallback,
           fontSize: _fontSize,
           height: 1.25,
           color: resolved.fg,
-          fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+          fontWeight: FontWeight.w400,
           fontStyle: italic ? FontStyle.italic : FontStyle.normal,
         ),
       );
@@ -1273,7 +1273,12 @@ class RenderTerminalBox extends RenderBox {
   }) {
     var fg = (semantic != null && cell.fg.isNone && !cell.isInverse)
         ? semantic.color
-        : _resolveColor(cell.fg, defaultFg, dynamicColors);
+        : _resolveColor(
+            cell.fg,
+            defaultFg,
+            dynamicColors,
+            brightBold: cell.isBold,
+          );
     var bg = _resolveColor(cell.bg, defaultBg, dynamicColors);
     if (cell.isInverse) {
       final tmp = fg;
@@ -1289,13 +1294,17 @@ class RenderTerminalBox extends RenderBox {
   Color _resolveColor(
     TerminalColor color,
     Color fallback,
-    TerminalColorsSnapshot? dynamicColors,
-  ) {
+    TerminalColorsSnapshot? dynamicColors, {
+    bool brightBold = false,
+  }) {
     if (color.isNone) return fallback;
     if (color.tag == 2) {
       return Color(0xFF000000 | color.value);
     }
-    final idx = color.value;
+    var idx = color.value;
+    if (brightBold && idx >= 0 && idx < 8) {
+      idx += 8;
+    }
     if (dynamicColors != null && idx >= 0 && idx < 256) {
       return Color(0xFF000000 | dynamicColors.paletteRgb[idx]);
     }

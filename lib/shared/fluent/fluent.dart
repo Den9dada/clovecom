@@ -4,6 +4,7 @@ library;
 export 'layout/fluent_scroll.dart';
 export 'layout/resizable_divider.dart';
 export 'layout/responsive.dart';
+export 'layout/stable_scrollbar_model.dart';
 export 'layout/tool_split_view.dart';
 export 'platform/windows_backdrop.dart';
 export 'theme/fluent_icons.dart';

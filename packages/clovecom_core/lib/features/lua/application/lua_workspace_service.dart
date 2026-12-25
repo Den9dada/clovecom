@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../../../shared/logging/bounded_log_buffer.dart';
 import '../../../shared/platform/observable.dart';
 import '../../../shared/scripting/lua_script_contract.dart';
 import '../domain/interaction_protocol.dart';
@@ -54,10 +55,22 @@ class LuaWorkspaceService extends CoreChangeNotifier {
   _validateInteractionProtocol;
 
   static const int maxConsoleEntries = 2000;
+  static const int maxConsoleBytes = 4 * 1024 * 1024;
+  static const Duration _consoleFlushInterval = Duration(milliseconds: 33);
+
+  /// 独立控制台日志通知通道：高频 `print` 仅局部刷新输出面板，不广播整页工作区。
+  final CoreChangeNotifier consoleChanges = CoreChangeNotifier();
 
   final Map<String, LuaGeneralDraft> _drafts = {};
   final Map<String, InteractionDraft> _interactionDrafts = {};
-  final List<LuaConsoleEntry> _console = [];
+  final BoundedLogBuffer<LuaConsoleEntry> _console =
+      BoundedLogBuffer<LuaConsoleEntry>(
+        maxEntries: maxConsoleEntries,
+        maxBytes: maxConsoleBytes,
+        byteEstimator: (e) => e.message.length * 2 + 64,
+      );
+  List<LuaConsoleEntry>? _consoleSnapshot;
+  Timer? _consoleFlushTimer;
   LuaGeneralRun? _activeRun;
   StreamSubscription<LuaGeneralRunEvent>? _runSub;
   String? _runningScriptId;
@@ -69,7 +82,8 @@ class LuaWorkspaceService extends CoreChangeNotifier {
   List<LuaGeneralDraft> get generalDrafts => List.unmodifiable(_drafts.values);
   List<InteractionDraft> get interactionDrafts =>
       List.unmodifiable(_interactionDrafts.values);
-  List<LuaConsoleEntry> get consoleEntries => List.unmodifiable(_console);
+  List<LuaConsoleEntry> get consoleEntries =>
+      _consoleSnapshot ??= _console.toUnmodifiableList();
   bool get isRunning => _activeRun != null;
   String? get runningScriptId => _runningScriptId;
 
@@ -297,6 +311,7 @@ class LuaWorkspaceService extends CoreChangeNotifier {
             message: summary,
             isError: event.terminal == LuaGeneralRunTerminal.failed,
           ),
+          flushImmediately: true,
         );
         if (identical(_activeRun, run)) {
           _activeRun = null;
@@ -316,16 +331,30 @@ class LuaWorkspaceService extends CoreChangeNotifier {
   }
 
   void clearConsole() {
+    _consoleFlushTimer?.cancel();
+    _consoleFlushTimer = null;
     _console.clear();
-    _notify();
+    _consoleSnapshot = const [];
+    if (!_disposed) consoleChanges.notifyListeners();
   }
 
-  void _appendConsole(LuaConsoleEntry entry) {
-    if (_console.length >= maxConsoleEntries) {
-      _console.removeAt(0);
-    }
+  void _appendConsole(
+    LuaConsoleEntry entry, {
+    bool flushImmediately = false,
+  }) {
     _console.add(entry);
-    _notify();
+    _consoleSnapshot = null;
+    if (_disposed) return;
+    if (flushImmediately) {
+      _consoleFlushTimer?.cancel();
+      _consoleFlushTimer = null;
+      consoleChanges.notifyListeners();
+      return;
+    }
+    _consoleFlushTimer ??= Timer(_consoleFlushInterval, () {
+      _consoleFlushTimer = null;
+      if (!_disposed) consoleChanges.notifyListeners();
+    });
   }
 
   void _notify() {
@@ -335,6 +364,9 @@ class LuaWorkspaceService extends CoreChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _consoleFlushTimer?.cancel();
+    _consoleFlushTimer = null;
+    consoleChanges.dispose();
     scriptStore.removeListener(_syncFromStore);
     _interactionLeaseChanges?.removeListener(_notify);
     for (final draft in _interactionDrafts.values) {

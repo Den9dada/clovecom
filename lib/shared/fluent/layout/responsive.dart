@@ -78,13 +78,20 @@ class ResponsiveScope extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final fallback = MediaQuery.sizeOf(context);
-        final size = Size(
-          constraints.maxWidth.isFinite ? constraints.maxWidth : fallback.width,
-          constraints.maxHeight.isFinite
-              ? constraints.maxHeight
-              : fallback.height,
-        );
+        final Size size;
+        if (constraints.maxWidth.isFinite && constraints.maxHeight.isFinite) {
+          size = Size(constraints.maxWidth, constraints.maxHeight);
+        } else {
+          final fallback = MediaQuery.sizeOf(context);
+          size = Size(
+            constraints.maxWidth.isFinite
+                ? constraints.maxWidth
+                : fallback.width,
+            constraints.maxHeight.isFinite
+                ? constraints.maxHeight
+                : fallback.height,
+          );
+        }
         return Responsive(
           canvasSize: size,
           density: appDensityFor(size),

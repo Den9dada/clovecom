@@ -475,9 +475,10 @@ class _FluentMenuOverlayState<T> extends State<_FluentMenuOverlay<T>> {
       child: Stack(
         children: [
           Positioned.fill(
-            child: Listener(
-              behavior: HitTestBehavior.translucent,
-              onPointerDown: (_) => widget.onClose(null),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: (_) => widget.onClose(null),
+              onSecondaryTapDown: (_) => widget.onClose(null),
             ),
           ),
           CustomSingleChildLayout(
@@ -486,8 +487,11 @@ class _FluentMenuOverlayState<T> extends State<_FluentMenuOverlay<T>> {
               minWidth: widget.matchAnchorWidth
                   ? widget.anchorRect.width
                   : widget.minWidth,
+              // 内容宽度不超过选择框时严格对齐选择框宽度；内容超出时允许适度拓宽以完整显示。
               maxWidth: widget.matchAnchorWidth
-                  ? widget.anchorRect.width
+                  ? (widget.anchorRect.width > widget.maxWidth
+                        ? widget.anchorRect.width
+                        : widget.maxWidth)
                   : widget.maxWidth,
               maxHeight: widget.maxHeight,
               alignEnd: widget.alignEnd,
@@ -851,12 +855,19 @@ class _AnchoredPopupDelegate extends SingleChildLayoutDelegate {
   final bool alignEnd;
 
   @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      BoxConstraints(
-        minWidth: minWidth.clamp(0.0, constraints.maxWidth),
-        maxWidth: maxWidth.clamp(minWidth, constraints.maxWidth),
-        maxHeight: maxHeight.clamp(48.0, constraints.maxHeight - 12),
-      );
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    final safeMaxW = (constraints.maxWidth - 12).clamp(
+      0.0,
+      constraints.maxWidth,
+    );
+    final effectiveMinW = minWidth.clamp(0.0, safeMaxW);
+    final effectiveMaxW = maxWidth.clamp(effectiveMinW, safeMaxW);
+    return BoxConstraints(
+      minWidth: effectiveMinW,
+      maxWidth: effectiveMaxW,
+      maxHeight: maxHeight.clamp(48.0, (constraints.maxHeight - 12).clamp(48.0, constraints.maxHeight)),
+    );
+  }
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
@@ -903,12 +914,19 @@ class _SubmenuPopupDelegate extends SingleChildLayoutDelegate {
   final double maxHeight;
 
   @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      BoxConstraints(
-        minWidth: minWidth.clamp(0.0, constraints.maxWidth),
-        maxWidth: maxWidth.clamp(minWidth, constraints.maxWidth),
-        maxHeight: maxHeight.clamp(48.0, constraints.maxHeight - 12),
-      );
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    final safeMaxW = (constraints.maxWidth - 12).clamp(
+      0.0,
+      constraints.maxWidth,
+    );
+    final effectiveMinW = minWidth.clamp(0.0, safeMaxW);
+    final effectiveMaxW = maxWidth.clamp(effectiveMinW, safeMaxW);
+    return BoxConstraints(
+      minWidth: effectiveMinW,
+      maxWidth: effectiveMaxW,
+      maxHeight: maxHeight.clamp(48.0, (constraints.maxHeight - 12).clamp(48.0, constraints.maxHeight)),
+    );
+  }
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
@@ -1020,7 +1038,7 @@ class _FluentComboBoxState<T> extends State<FluentComboBox<T>> {
         anchorRect: rect,
         entries: entries,
         minWidth: rect.width,
-        maxWidth: rect.width.clamp(200.0, 460.0),
+        maxWidth: rect.width > 460.0 ? rect.width : 460.0,
         maxHeight: widget.maxMenuHeight,
         matchAnchorWidth: true,
         onClose: (selected) {

@@ -121,6 +121,10 @@ class Win32SerialTransport
   }
 
   void _receive(dynamic raw) {
+    if (raw is TransferableTypedData) {
+      _acceptRead(raw.materialize().asUint8List(), 0);
+      return;
+    }
     if (raw is Uint8List) {
       _acceptRead(raw, 0);
       return;
@@ -135,7 +139,11 @@ class Win32SerialTransport
       case 'openError':
         _openFailed(StateError(m[1] as String), StackTrace.current);
       case 'rx':
-        _acceptRead(m[1] as Uint8List?, m[2] as int);
+        final payload = m[1];
+        final bytes = payload is TransferableTypedData
+            ? payload.materialize().asUint8List()
+            : payload as Uint8List?;
+        _acceptRead(bytes, m[2] as int);
       case 'result':
         final w = _write;
         if (w == null || w.id != m[1] || w.result.isCompleted) return;
@@ -894,8 +902,13 @@ class _SerialWorker {
     _receivedDuringPoll = true;
     _idlePollMs = _activePollMs;
     credit = false;
-    // 普通批次直接交付字节。缺口和该批数据共用一个 credit，按检测顺序交付。
-    host.send(_receiveOverrun == 0 ? bytes! : ['rx', bytes, _receiveOverrun]);
+    // 普通批次经 TransferableTypedData 零拷贝移交所有权；缺口与该批数据共用一个 credit。
+    final transferable = bytes == null
+        ? null
+        : TransferableTypedData.fromList([bytes]);
+    host.send(
+      _receiveOverrun == 0 ? transferable! : ['rx', transferable, _receiveOverrun],
+    );
     _receiveOverrun = 0;
   }
 }

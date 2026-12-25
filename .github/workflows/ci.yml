@@ -1,0 +1,43 @@
+name: CI 静态分析与回归测试
+
+on:
+  push:
+    branches: ['main']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - name: 获取 Flutter 依赖
+        run: |
+          flutter pub get
+          if ($LASTEXITCODE -ne 0) { throw 'Flutter 依赖获取失败。' }
+      - name: 构建 Lua 工作进程
+        run: |
+          cmake -S native/lua_runner -B build/lua_runner -A x64
+          if ($LASTEXITCODE -ne 0) { throw 'Lua 工作进程配置失败。' }
+          cmake --build build/lua_runner --config Release
+          if ($LASTEXITCODE -ne 0) { throw 'Lua 工作进程构建失败。' }
+      - name: 运行全工作区验收（scripts/verify.ps1）
+        run: |
+          & .\scripts\verify.ps1

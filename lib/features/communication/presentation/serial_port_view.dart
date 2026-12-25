@@ -179,9 +179,24 @@ class _InterfaceSessionPane extends StatefulWidget {
 
 class _InterfaceSessionPaneState extends State<_InterfaceSessionPane> {
   final _sendBar = GlobalKey<SessionSendBarState>();
+  final ValueNotifier<double?> _sendBarDragHeight = ValueNotifier(null);
   bool _protocolLogOpen = false;
   OpenCommunicationSession get session => widget.session;
   ConnectionSnapshot get connection => widget.connection;
+
+  @override
+  void didUpdateWidget(covariant _InterfaceSessionPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session.id != widget.session.id) {
+      _sendBarDragHeight.value = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _sendBarDragHeight.dispose();
+    super.dispose();
+  }
 
   Future<void> _jumpToTimestamp(
     SessionPaneCommandBus commands,
@@ -291,13 +306,21 @@ class _InterfaceSessionPaneState extends State<_InterfaceSessionPane> {
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onVerticalDragUpdate: (details) {
-                        setState(() {
-                          session.display.sendBarHeight =
-                              (session.display.sendBarHeight - details.delta.dy)
-                                  .clamp(minSendHeight, maxSendHeight);
-                        });
+                        final next =
+                            ((_sendBarDragHeight.value ??
+                                        session.display.sendBarHeight) -
+                                    details.delta.dy)
+                                .clamp(minSendHeight, maxSendHeight);
+                        session.display.sendBarHeight = next;
+                        _sendBarDragHeight.value = next;
                       },
-                      onVerticalDragEnd: (_) => widget.saveDisplay(),
+                      onVerticalDragEnd: (_) {
+                        _sendBarDragHeight.value = null;
+                        widget.saveDisplay();
+                      },
+                      onVerticalDragCancel: () {
+                        _sendBarDragHeight.value = null;
+                      },
                       child: SizedBox(
                         height: 4,
                         child: Center(
@@ -315,8 +338,8 @@ class _InterfaceSessionPaneState extends State<_InterfaceSessionPane> {
                   child: ExcludeFocus(
                     excluding: hideSend,
                     child: FocusTraversalGroup(
-                      child: SizedBox(
-                        height: collapsed ? 24 : sendHeight,
+                      child: ValueListenableBuilder<double?>(
+                        valueListenable: _sendBarDragHeight,
                         child: SessionSendBar(
                           key: _sendBar,
                           session: session,
@@ -344,6 +367,15 @@ class _InterfaceSessionPaneState extends State<_InterfaceSessionPane> {
                             });
                             widget.saveDisplay();
                           },
+                        ),
+                        builder: (context, dragHeight, child) => SizedBox(
+                          height: collapsed
+                              ? 24
+                              : (dragHeight ?? sendHeight).clamp(
+                                  minSendHeight,
+                                  maxSendHeight,
+                                ),
+                          child: child,
                         ),
                       ),
                     ),

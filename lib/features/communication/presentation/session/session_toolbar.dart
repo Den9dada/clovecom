@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
 import '../../application/communication_sessions.dart';
+import 'rtt_toolbar_flyout.dart';
 
 /// 通信会话顶部精简共享工具栏（双模式共用）。
 ///
@@ -212,6 +213,13 @@ class _SessionToolbarState extends State<SessionToolbar> {
                   ),
                 ),
               ),
+              if (connection.definition.isRtt) ...[
+                const SizedBox(width: 6),
+                RttToolbarFlyoutButton(
+                  session: session,
+                  connection: connection,
+                ),
+              ],
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 8),

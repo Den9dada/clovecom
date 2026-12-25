@@ -1,10 +1,11 @@
 import 'package:flutter/widgets.dart';
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
-import 'package:clovecom_core/features/communication/application/network/nic_scanner.dart';
-import 'package:clovecom_core/features/communication/domain/interface_params.dart';
+import 'package:clovecom_core/shared/transport/connection_definition.dart';
 
 import '../../../shared/fluent/fluent.dart';
 import '../../../shared/platform/core_listenable_bridge.dart';
+
+part 'connection_editor_rtt_fields.dart';
 
 String connectionProtocolLabel(InterfaceProtocol p) => switch (p) {
   InterfaceProtocol.tcpClient => 'TCP 客户端',
@@ -50,9 +51,14 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
       };
   final _serialForm = GlobalKey<FormState>();
   final _networkForm = GlobalKey<FormState>();
+  final _rttForm = GlobalKey<FormState>();
+  final _serialScroll = ScrollController();
+  final _networkScroll = ScrollController();
+  final _rttScroll = ScrollController();
   late int _tabIndex;
 
   bool get _isSerial => _tabIndex == 0;
+  bool get _isRtt => _tabIndex == 2;
   final Map<String, TextEditingController> _fields = {};
   late String _networkKind;
   final _networkBindings = <String, ({String? nic, String localPort})>{};
@@ -61,26 +67,33 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
   late String _flow;
   late bool _autoReconnect;
   late bool _broadcast;
+  late RttBackendKind _rttBackend;
+  late RttDebugInterface _rttDebugInterface;
+  late RttControlBlockMode _rttCbMode;
+  late bool _rttHotAttach;
+  late bool _rttAutoReconnect;
 
   @override
   void initState() {
     super.initState();
     final d = widget.definition;
     final serial = d?.serial;
-    final isSerial = d?.isSerial ?? true;
-    _tabIndex = isSerial ? 0 : 1;
+    final rtt = d?.rtt;
+    final isSerial = d == null ? true : d.isSerial;
+    final isRtt = d?.isRtt ?? false;
+    _tabIndex = isRtt ? 2 : (isSerial ? 0 : 1);
     _networkKind = d?.protocol?.name ?? 'tcpClient';
     _networkBindings.addAll({
       'tcpClient': (
-        nic: d?.isSerial == false ? d!.tcpClient.nicKey : null,
+        nic: d != null && !d.isSerial && !d.isRtt ? d.tcpClient.nicKey : null,
         localPort: '${d?.tcpClient.localPort ?? 0}',
       ),
       'tcpServer': (
-        nic: d?.isSerial == false ? d!.tcpServer.nicKey : null,
+        nic: d != null && !d.isSerial && !d.isRtt ? d.tcpServer.nicKey : null,
         localPort: '${d?.tcpServer.localPort ?? 0}',
       ),
       'udp': (
-        nic: d?.isSerial == false ? d!.udp.nicKey : null,
+        nic: d != null && !d.isSerial && !d.isRtt ? d.udp.nicKey : null,
         localPort: '${d?.udp.localPort ?? 0}',
       ),
     });
@@ -88,6 +101,14 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
     _flow = serial?.flowControl ?? 'none';
     _autoReconnect = d?.tcpClient.autoReconnect ?? false;
     _broadcast = d?.udp.mode == UdpMode.broadcast;
+    final defaultRttBackend =
+        widget.runtime.interfaceScan?.rtt.recommendedBackend ??
+        RttBackendKind.jlinkDll;
+    _rttBackend = rtt?.backend ?? defaultRttBackend;
+    _rttDebugInterface = rtt?.debugInterface ?? RttDebugInterface.swd;
+    _rttCbMode = rtt?.controlBlockMode ?? RttControlBlockMode.auto;
+    _rttHotAttach = rtt?.hotAttach ?? true;
+    _rttAutoReconnect = rtt?.autoReconnect ?? true;
     final initial = {
       'name': d?.name ?? '',
       'port': serial?.serialPort ?? '',
@@ -113,6 +134,17 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
       'unicastPort': '${d?.udp.unicastPort ?? 9000}',
       'broadcastHost': d?.udp.broadcastHost ?? '255.255.255.255',
       'broadcastPort': '${d?.udp.broadcastPort ?? 9000}',
+      'rttProbeSerial': rtt?.probeSerial ?? '',
+      'rttTargetDevice': rtt?.targetDevice ?? '',
+      'rttSpeedKhz': '${rtt?.speedKhz ?? 4000}',
+      'rttJlinkDllPath': rtt?.jlinkDllPath ?? '',
+      'rttTcpHost': rtt?.tcpHost ?? '127.0.0.1',
+      'rttTcpPort': '${rtt?.tcpPort ?? 19021}',
+      'rttCbAddr': rtt?.controlBlockAddress ?? '',
+      'rttCbRangeSize': rtt?.controlBlockRangeSize ?? '0x20000',
+      'rttElfPath': rtt?.elfPath ?? '',
+      'rttUpChannel': '${rtt?.upChannel ?? 0}',
+      'rttDownChannel': '${rtt?.downChannel ?? 0}',
     };
     for (final e in initial.entries) {
       _fields[e.key] = TextEditingController(text: e.value);
@@ -121,6 +153,9 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
 
   @override
   void dispose() {
+    _serialScroll.dispose();
+    _networkScroll.dispose();
+    _rttScroll.dispose();
     for (final c in _fields.values) {
       c.dispose();
     }
@@ -133,11 +168,33 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
     final name = _value('name');
     if (name.isNotEmpty) return name;
     if (_isSerial) return _value('port').toUpperCase();
+    if (_isRtt) {
+      return _buildRttParams().summaryLabel;
+    }
     final protocol = connectionProtocolLabel(
       InterfaceProtocol.values.byName(_networkKind),
     );
     return '$protocol ${_value('nic')}'.trim();
   }
+
+  RttInterfaceParams _buildRttParams() => RttInterfaceParams(
+    backend: _rttBackend,
+    probeSerial: _value('rttProbeSerial'),
+    targetDevice: _value('rttTargetDevice'),
+    debugInterface: _rttDebugInterface,
+    speedKhz: int.tryParse(_value('rttSpeedKhz')) ?? 4000,
+    jlinkDllPath: _value('rttJlinkDllPath'),
+    hotAttach: _rttHotAttach,
+    tcpHost: _value('rttTcpHost'),
+    tcpPort: int.tryParse(_value('rttTcpPort')) ?? 19021,
+    autoReconnect: _rttAutoReconnect,
+    controlBlockMode: _rttCbMode,
+    controlBlockAddress: _value('rttCbAddr'),
+    controlBlockRangeSize: _value('rttCbRangeSize'),
+    elfPath: _value('rttElfPath'),
+    upChannel: int.tryParse(_value('rttUpChannel')) ?? 0,
+    downChannel: int.tryParse(_value('rttDownChannel')) ?? 0,
+  );
 
   static const double _controlHeight = 34;
 
@@ -311,7 +368,9 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
   );
 
   void _submit() {
-    final form = _isSerial ? _serialForm : _networkForm;
+    final form = _isSerial
+        ? _serialForm
+        : (_isRtt ? _rttForm : _networkForm);
     if (form.currentState?.validate() != true) return;
     try {
       final id =
@@ -331,6 +390,16 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
         d = previous?.isSerial == true
             ? previous!.withSerialParams(_name, params)
             : ConnectionDefinition.forSerial(
+                id: id,
+                name: _name,
+                params: params,
+              );
+      } else if (_isRtt) {
+        final params = _buildRttParams();
+        final previous = widget.definition;
+        d = previous?.isRtt == true
+            ? previous!.withRttParams(_name, params)
+            : ConnectionDefinition.forRtt(
                 id: id,
                 name: _name,
                 params: params,
@@ -606,6 +675,8 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
     ),
   ];
 
+  void _updateState(VoidCallback fn) => setState(fn);
+
   Widget _tabButton(int index, String label) {
     final tokens = context.fluentTokens;
     final selected = _tabIndex == index;
@@ -632,11 +703,17 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
     );
   }
 
-  Widget _tabForm(GlobalKey<FormState> key, List<Widget> fields) => Form(
+  Widget _tabForm(
+    GlobalKey<FormState> key,
+    ScrollController controller,
+    List<Widget> fields,
+  ) => Form(
     key: key,
     child: SingleChildScrollView(
+      controller: controller,
       primary: false,
-      padding: const EdgeInsets.only(top: 12, bottom: 8),
+      // 右侧预留 14px 滚动条槽位，避免桌面滚动条覆盖表单控件与刷新按钮。
+      padding: const EdgeInsets.fromLTRB(0, 12, 14, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: fields,
@@ -683,6 +760,7 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
               children: [
                 _tabButton(0, '串口'),
                 _tabButton(1, '网络'),
+                _tabButton(2, 'RTT'),
               ],
             ),
           ),
@@ -692,9 +770,11 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
               children: [
                 _tabForm(
                   _serialForm,
+                  _serialScroll,
                   _interfaceParameterCards['serial']!(this),
                 ),
-                _tabForm(_networkForm, _networkFields()),
+                _tabForm(_networkForm, _networkScroll, _networkFields()),
+                _tabForm(_rttForm, _rttScroll, _rttFields()),
               ],
             ),
           ),

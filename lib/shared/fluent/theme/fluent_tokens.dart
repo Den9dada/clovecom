@@ -98,15 +98,74 @@ abstract final class FluentFontSizes {
   static const double headingXl = 24;
 }
 
-const _kDefaultFontFamily = 'MiSans';
-const _kMonoFontFamily = 'MapleMonoCN';
-const _kUiFontFallback = ['Microsoft YaHei', 'Segoe UI'];
-const _kMonoFontFallback = [
-  'Consolas',
-  'Menlo',
-  'Courier New',
-  'Microsoft YaHei',
-];
+/// 全应用唯一排版与字体资产深模块。
+///
+/// 收敛 UI 字体族、等宽字体族、回退链与终端渲染约束，避免字面量字体名散落在业务界面中。
+/// UI 采用 Windows 原生系统字体（零静态包体开销），等宽/终端统一使用打包的单一
+/// `MapleMono-CN-Regular`（2:1 中英严格等宽），ANSI Bold 通过色阶高亮表达而不依赖
+/// 独立粗体字重文件。
+abstract final class AppTypography {
+  /// Windows 原生 UI 主字体族。
+  static const String uiFontFamily = 'Segoe UI Variable';
+
+  /// UI 字体回退链（覆盖 Win10 与中文字符）。
+  static const List<String> uiFontFallback = [
+    'Microsoft YaHei UI',
+    'Segoe UI',
+    'Microsoft YaHei',
+  ];
+
+  /// 打包等宽字体族（唯一静态字体资产 `MapleMono-CN-Regular.ttf`）。
+  static const String monoFontFamily = 'MapleMonoCN';
+
+  /// 通用等宽文本回退链（用于代码编辑器、十六进制与行号槽）。
+  static const List<String> monoFontFallback = [
+    'Consolas',
+    'Menlo',
+    'Courier New',
+    'Microsoft YaHei UI',
+  ];
+
+  /// 终端画布专用字体族（强制 2:1 中英等宽栅格，不启用系统字体回退）。
+  static const String terminalFontFamily = monoFontFamily;
+  static const List<String> terminalFontFallback = [];
+
+  /// 常规界面文字样式。
+  static TextStyle uiText({
+    double size = FluentFontSizes.bodyMd,
+    Color? color,
+    FontWeight weight = FontWeight.w400,
+    double letterSpacing = 0,
+    double? height,
+    TextDecoration decoration = TextDecoration.none,
+  }) => TextStyle(
+    fontFamily: uiFontFamily,
+    fontSize: size,
+    color: color,
+    fontWeight: weight,
+    letterSpacing: letterSpacing,
+    height: height,
+    decoration: decoration,
+    fontFamilyFallback: uiFontFallback,
+  );
+
+  /// 等宽文本样式（坐标、十六进制、代码、日志）。
+  static TextStyle monoText({
+    double size = FluentFontSizes.bodyMd,
+    Color? color,
+    FontWeight weight = FontWeight.w400,
+    double? height,
+    TextDecoration decoration = TextDecoration.none,
+  }) => TextStyle(
+    fontFamily: monoFontFamily,
+    fontSize: size,
+    color: color,
+    fontWeight: weight,
+    height: height,
+    decoration: decoration,
+    fontFamilyFallback: monoFontFallback,
+  );
+}
 
 /// 等宽字体 TextStyle（坐标、十六进制、代码、日志）。
 TextStyle fluentMono({
@@ -115,14 +174,12 @@ TextStyle fluentMono({
   FontWeight weight = FontWeight.w400,
   double? height,
   TextDecoration decoration = TextDecoration.none,
-}) => TextStyle(
-  fontFamily: _kMonoFontFamily,
-  fontSize: size,
+}) => AppTypography.monoText(
+  size: size,
   color: color,
-  fontWeight: weight,
+  weight: weight,
   height: height,
   decoration: decoration,
-  fontFamilyFallback: _kMonoFontFallback,
 );
 
 /// 常规界面文字 TextStyle。
@@ -133,15 +190,13 @@ TextStyle fluentText({
   double letterSpacing = 0,
   double? height,
   TextDecoration decoration = TextDecoration.none,
-}) => TextStyle(
-  fontFamily: _kDefaultFontFamily,
-  fontSize: size,
+}) => AppTypography.uiText(
+  size: size,
   color: color,
-  fontWeight: weight,
+  weight: weight,
   letterSpacing: letterSpacing,
   height: height,
   decoration: decoration,
-  fontFamilyFallback: _kUiFontFallback,
 );
 
 /// Fluent 2 语义化排版集合，替代 `Theme.of(context).textTheme`。

@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../shared/fluent/fluent.dart';
+import '../../shared/workbench/page_module_host.dart';
 import '../../shared/workbench/page_module_id.dart';
 import '../../shared/workbench/status_bar_service.dart';
 import '../application/app_update.dart';
@@ -31,20 +32,22 @@ class HomeView extends StatefulWidget {
 class _HomeViewState extends State<HomeView> with WindowListener {
   PageModuleId _activeModule = PageModuleId.communication;
   bool _navigationExpanded = true;
-  double _navigationWidth = AppWindowMetrics.navWidth;
+  final ValueNotifier<double> _navigationWidth = ValueNotifier(
+    AppWindowMetrics.navWidth,
+  );
   double? _navigationDragWidth;
   final ValueNotifier<({bool maximized, bool focused})> _win10WindowState =
       ValueNotifier((maximized: false, focused: true));
   static const _modules = AppModuleRegistry.modules;
 
-  static bool get _isWindows10Desktop {
+  static final bool _isWindows10Desktop = (() {
     if (kIsWeb || !Platform.isWindows) return false;
     final match = RegExp(
       r'Build\s+(\d+)',
     ).firstMatch(Platform.operatingSystemVersion);
     final build = int.tryParse(match?.group(1) ?? '');
     return build != null && build < 22000;
-  }
+  })();
 
   @override
   void initState() {
@@ -77,6 +80,7 @@ class _HomeViewState extends State<HomeView> with WindowListener {
     if (_isWindows10Desktop) {
       windowManager.removeListener(this);
     }
+    _navigationWidth.dispose();
     _win10WindowState.dispose();
     FocusManager.instance.removeEarlyKeyEventHandler(_handleModuleShortcut);
     super.dispose();
@@ -124,10 +128,11 @@ class _HomeViewState extends State<HomeView> with WindowListener {
   }
 
   void _resizeNavigation(double delta) {
-    final nextRaw = ((_navigationDragWidth ?? _navigationWidth) + delta).clamp(
-      double.negativeInfinity,
-      AppWindowMetrics.navMaxWidth,
-    );
+    final nextRaw =
+        ((_navigationDragWidth ?? _navigationWidth.value) + delta).clamp(
+          double.negativeInfinity,
+          AppWindowMetrics.navMaxWidth,
+        );
     if (nextRaw <=
         AppWindowMetrics.navMinWidth - AppWindowMetrics.navCollapseOvershoot) {
       setState(() {
@@ -141,8 +146,8 @@ class _HomeViewState extends State<HomeView> with WindowListener {
       AppWindowMetrics.navMinWidth,
       AppWindowMetrics.navMaxWidth,
     );
-    if (clamped != _navigationWidth) {
-      setState(() => _navigationWidth = clamped);
+    if (clamped != _navigationWidth.value) {
+      _navigationWidth.value = clamped;
     }
   }
 
@@ -151,10 +156,8 @@ class _HomeViewState extends State<HomeView> with WindowListener {
   }
 
   void _resetNavigationWidth() {
-    setState(() {
-      _navigationDragWidth = null;
-      _navigationWidth = AppWindowMetrics.navWidth;
-    });
+    _navigationDragWidth = null;
+    _navigationWidth.value = AppWindowMetrics.navWidth;
   }
 
   @override
@@ -186,19 +189,19 @@ class _HomeViewState extends State<HomeView> with WindowListener {
               ? const BorderRadius.only(topLeft: Radius.circular(7))
               : BorderRadius.zero,
           clipBehavior: micaActive ? Clip.antiAlias : Clip.none,
-          child: IndexedStack(
-            index: _modules.indexWhere((module) => module.id == _activeModule),
-            children: [
-              for (final module in _modules)
-                TickerMode(
-                  key: ValueKey(module.id),
-                  enabled: module.id == _activeModule,
-                  child: ExcludeFocus(
-                    excluding: module.id != _activeModule,
-                    child: Builder(builder: module.builder),
-                  ),
-                ),
-            ],
+          child: RepaintBoundary(
+            child: PageModuleHost(
+              activeIndex: _modules.indexWhere(
+                (module) => module.id == _activeModule,
+              ),
+              itemCount: _modules.length,
+              itemKeyBuilder: (index) => ValueKey(_modules[index].id),
+              retentionPolicyBuilder: (index) =>
+                  _modules[index].id == PageModuleId.communication
+                  ? PageRetentionPolicy.alwaysMounted
+                  : PageRetentionPolicy.keepAliveAfterFirstVisit,
+              itemBuilder: (context, index) => _modules[index].builder(context),
+            ),
           ),
         ),
       ),
@@ -219,14 +222,17 @@ class _HomeViewState extends State<HomeView> with WindowListener {
             child: Row(
               children: [
                 if (_navigationExpanded)
-                  _ModuleNavigation(
-                    key: const ValueKey('home-navigation'),
-                    width: _navigationWidth,
-                    activeModule: _activeModule,
-                    onSelected: _selectModule,
-                    onResize: _resizeNavigation,
-                    onResizeEnd: _endNavigationResize,
-                    onResetWidth: _resetNavigationWidth,
+                  ValueListenableBuilder<double>(
+                    valueListenable: _navigationWidth,
+                    builder: (context, width, _) => _ModuleNavigation(
+                      key: const ValueKey('home-navigation'),
+                      width: width,
+                      activeModule: _activeModule,
+                      onSelected: _selectModule,
+                      onResize: _resizeNavigation,
+                      onResizeEnd: _endNavigationResize,
+                      onResetWidth: _resetNavigationWidth,
+                    ),
                   ),
                 Expanded(child: workspacePane),
               ],

@@ -140,6 +140,14 @@ ResolvedTarget resolveCommunicationTarget(
     );
   }
 
+  if (lower.startsWith('rtt://')) {
+    return _resolveRttTarget(
+      target.substring(6),
+      ephemeralId: ephemeralId,
+      defaultAutoReconnect: autoReconnect,
+    );
+  }
+
   if (lower.startsWith('udp://')) {
     final split = _splitNetworkTarget(target.substring(6));
     final parsed = _parseHostPort(split.authority, 'udp://host:port');
@@ -371,4 +379,107 @@ bool? _queryBool(Map<String, String> query, List<String> keys) {
       code: 'invalid_bool',
     ),
   };
+}
+
+ResolvedTarget _resolveRttTarget(
+  String rawAfterScheme, {
+  required String ephemeralId,
+  required bool defaultAutoReconnect,
+}) {
+  final split = _splitNetworkTarget(rawAfterScheme);
+  final authority = split.authority.trim();
+  final slash = authority.indexOf('/');
+  final backendToken = (slash < 0 ? authority : authority.substring(0, slash))
+      .toLowerCase();
+  final rest = slash < 0 ? '' : authority.substring(slash + 1).trim();
+  final cbAddr = _queryString(split.query, const ['addr', 'cb_addr']) ?? '';
+  final cbMode = cbAddr.isNotEmpty
+      ? RttControlBlockMode.exact
+      : RttControlBlockMode.auto;
+
+  late final String label;
+  late final RttInterfaceParams params;
+
+  if (backendToken == 'tcp') {
+    final hostPort = _parseHostPort(
+      rest.isEmpty ? '127.0.0.1:19021' : rest,
+      'rtt://tcp/host:port',
+    );
+    final effReconnect =
+        _queryBool(split.query, const [
+          'reconnect',
+          'auto_reconnect',
+          'auto-reconnect',
+        ]) ??
+        defaultAutoReconnect;
+    label = 'rtt://tcp/${hostPort.host}:${hostPort.port}';
+    params = RttInterfaceParams(
+      backend: RttBackendKind.tcpServer,
+      tcpHost: hostPort.host,
+      tcpPort: hostPort.port,
+      autoReconnect: effReconnect,
+      controlBlockMode: cbMode,
+      controlBlockAddress: cbAddr,
+    );
+  } else if (backendToken == 'jlink' ||
+      backendToken == 'probe-rs' ||
+      backendToken == 'probers') {
+    final isJlink = backendToken == 'jlink';
+    if (rest.isEmpty) {
+      throw CliException(
+        isJlink
+            ? '缺少 J-Link 目标芯片型号，格式：rtt://jlink/<device>'
+            : '缺少 probe-rs 目标芯片型号，格式：rtt://probe-rs/<device>',
+        exitCode: CliExitCodes.usage,
+        code: 'usage',
+      );
+    }
+    final ifaceRaw =
+        (_queryString(split.query, const ['iface', 'interface']) ?? 'swd')
+            .toLowerCase();
+    final iface = ifaceRaw == 'jtag'
+        ? RttDebugInterface.jtag
+        : RttDebugInterface.swd;
+    final speed =
+        int.tryParse(_queryString(split.query, const ['speed']) ?? '') ?? 4000;
+    final serial =
+        _queryString(split.query, const ['probe', 'sn', 'serial']) ?? '';
+    final hotAttach =
+        _queryBool(split.query, const ['hot_attach', 'hot-attach']) ?? true;
+    final dll = isJlink
+        ? (_queryString(split.query, const ['dll', 'jlink_dll']) ?? '')
+        : '';
+    final elf = isJlink ? '' : (_queryString(split.query, const ['elf']) ?? '');
+    final effectiveCbMode = elf.isNotEmpty ? RttControlBlockMode.elf : cbMode;
+    label = isJlink ? 'rtt://jlink/$rest' : 'rtt://probe-rs/$rest';
+    params = RttInterfaceParams(
+      backend: isJlink ? RttBackendKind.jlinkDll : RttBackendKind.probeRs,
+      targetDevice: rest,
+      probeSerial: serial,
+      debugInterface: iface,
+      speedKhz: speed,
+      jlinkDllPath: dll,
+      hotAttach: hotAttach,
+      controlBlockMode: effectiveCbMode,
+      controlBlockAddress: cbAddr,
+      elfPath: elf,
+    );
+  } else {
+    throw CliException(
+      '不支持的 RTT 后端：$backendToken（当前 CLI 支持 rtt://tcp/host:port、rtt://jlink/<device> 或 rtt://probe-rs/<device>）',
+      exitCode: CliExitCodes.usage,
+      code: 'usage',
+    );
+  }
+
+  final def = ConnectionDefinition.forRtt(
+    id: ephemeralId,
+    name: label,
+    params: params,
+  );
+  final invalid = InterfaceRegistry.standard.driver('rtt').validate(def);
+  if (invalid != null) {
+    throw CliException(invalid, exitCode: CliExitCodes.usage, code: 'usage');
+  }
+  return ResolvedTarget(label: label, definition: def);
 }

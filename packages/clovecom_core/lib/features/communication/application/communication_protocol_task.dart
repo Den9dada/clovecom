@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../../../shared/logging/bounded_log_buffer.dart';
 import '../../../shared/platform/observable.dart';
 
 import '../../protocol_editor/protocol_editor.dart';
@@ -92,8 +93,11 @@ class _ActiveProtocolRun {
   final ProtocolLease? lease;
   final ownerReleased = Completer<void>();
   LuaRun? lua;
-  final logs = ListQueue<String>();
-  final logEntries = ListQueue<ProtocolLogEntry>();
+  final logEntries = BoundedLogBuffer<ProtocolLogEntry>(
+    maxEntries: 200,
+    maxBytes: 1024 * 1024,
+    byteEstimator: (e) => e.message.length * 2 + 64,
+  );
   DateTime? finishedAt;
   ProtocolTaskPhase phase = ProtocolTaskPhase.running;
   double progress = 0;
@@ -125,8 +129,10 @@ class _ActiveProtocolRun {
     awaitingRelease: channel != null && !released,
     transferredBytes: transferredBytes,
     hasTotalProgress: hasTotalProgress,
-    logs: List.unmodifiable(logs),
-    logEntries: List.unmodifiable(logEntries),
+    logs: List<String>.unmodifiable(
+      logEntries.entries.map((entry) => entry.message),
+    ),
+    logEntries: logEntries.toUnmodifiableList(),
     finishedAt: finishedAt,
     reason: reason ?? channel?.reason,
     releaseFailure: releaseFailure,
@@ -516,10 +522,7 @@ class ProtocolTaskController {
         }
         if (event.log != null) {
           final now = DateTime.now();
-          if (run.logs.length >= 200) run.logs.removeFirst();
-          run.logs.addLast(event.log!);
-          if (run.logEntries.length >= 200) run.logEntries.removeFirst();
-          run.logEntries.addLast(
+          run.logEntries.add(
             ProtocolLogEntry(timestamp: now, message: event.log!),
           );
         }

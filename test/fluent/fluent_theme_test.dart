@@ -10,8 +10,8 @@ void main() {
         final data = FluentThemeData.fromWinc(def);
         expect(data.isDark, def.isDark);
         expect(data.tokens.dataPalette.length, 8);
-        expect(data.typography.body.fontFamily, 'MiSans');
-        expect(data.typography.mono.fontFamily, 'MapleMonoCN');
+        expect(data.typography.body.fontFamily, AppTypography.uiFontFamily);
+        expect(data.typography.mono.fontFamily, AppTypography.monoFontFamily);
         expect(data.terminalScheme.ansi.length, 16);
       }
     });

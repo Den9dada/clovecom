@@ -101,7 +101,7 @@ void main() {
       expect(result.error, isNull, reason: 'trial $trial');
       expect(
         result.outputCrc32,
-        fullCrc(result.bytes),
+        fullCrc(result.image.materialize()),
         reason: 'trial $trial',
       );
     }

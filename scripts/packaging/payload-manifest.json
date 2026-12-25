@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "description": "CloveCOM Windows 声明式打包分发清单（单一事实源，防止通配符误带残留 DLL 并按目标形态裁剪组件）",
+  "components": {
+    "gui-core": {
+      "rootFiles": [
+        "clovecom.exe",
+        "flutter_windows.dll",
+        "ghostty-vt.dll",
+        "clovecom_serial_loop.dll",
+        "desktop_drop_plugin.dll",
+        "file_selector_windows_plugin.dll",
+        "screen_retriever_windows_plugin.dll",
+        "window_manager_plugin.dll"
+      ],
+      "dataEntries": [
+        "app.so",
+        "icudtl.dat",
+        "flutter_assets"
+      ]
+    },
+    "lua-sidecar": {
+      "directory": "lua",
+      "files": [
+        "clovecom_lua_runner.exe",
+        "host_sdk.lua",
+        "README",
+        "LICENSE"
+      ]
+    },
+    "rtt-probe-sidecar": {
+      "optional": true,
+      "executable": "clovecom_rtt_probe.exe",
+      "fallbackRelativePaths": [
+        "packages\\clovecom_core\\native\\rtt_probe\\target\\release\\clovecom_rtt_probe.exe"
+      ]
+    },
+    "cli": {
+      "binFiles": [
+        "clovecom.exe"
+      ],
+      "libFiles": [
+        "clovecom_serial_loop.dll"
+      ]
+    },
+    "vc-crt-minimal": {
+      "dlls": [
+        "msvcp140.dll",
+        "vcruntime140.dll",
+        "vcruntime140_1.dll"
+      ]
+    }
+  },
+  "profiles": {
+    "full": [
+      "gui-core",
+      "lua-sidecar",
+      "rtt-probe-sidecar",
+      "cli",
+      "vc-crt-minimal"
+    ],
+    "portable-exe": [
+      "gui-core",
+      "lua-sidecar",
+      "rtt-probe-sidecar",
+      "vc-crt-minimal"
+    ]
+  }
+}

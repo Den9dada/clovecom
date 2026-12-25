@@ -1184,6 +1184,13 @@ class SessionHistory {
     return result;
   }
 
+  /// 释放非活跃会话的磁盘历史页缓存，切回浏览时自动从磁盘按需回读。
+  void trimMemory() {
+    if (_cachedPages.isEmpty) return;
+    _cachedPages.clear();
+    _cachedPageBytes = 0;
+  }
+
   Future<void> clear() {
     _generation++;
     _timer?.cancel();

@@ -1,15 +1,14 @@
-import 'dart:typed_data';
-
 import 'bin_link_segment.dart';
+import 'byte_source.dart';
 import '../checksum/crc_params.dart';
 import '../checksum/crc32_combine.dart';
 import '../checksum/crc_calculator.dart';
 
-/// 同一次规划的布局、诊断、统计与输出，冲突时没有旧输出。
+/// 同一次规划的布局、诊断、统计与虚拟输出镜像，冲突时没有旧输出。
 class BinLinkResult {
   const BinLinkResult({
     required this.baseAddress,
-    required this.bytes,
+    this.image = const EmptyByteSource(),
     this.outputCrc32,
     this.paddingBytes = 0,
     this.enabledCount = 0,
@@ -19,7 +18,7 @@ class BinLinkResult {
     this.error,
   });
   final int baseAddress;
-  final List<int> bytes;
+  final ByteSource image;
   final int? outputCrc32;
   final int paddingBytes;
   final int enabledCount;
@@ -98,7 +97,7 @@ class BinLinkService {
     if (error != null || sorted.isEmpty) {
       return BinLinkResult(
         baseAddress: 0,
-        bytes: const [],
+        image: const EmptyByteSource(),
         enabledCount: sorted.length,
         originalSize: originalSize,
         layoutEndAddress: end,
@@ -106,40 +105,37 @@ class BinLinkService {
         error: error,
       );
     }
-    final bytes = Uint8List(end)..fillRange(0, end, fillByte);
-    for (final entry in sorted) {
-      bytes.setRange(
-        entry.value.address,
-        entry.value.address + entry.value.bytes.length,
-        entry.value.bytes,
-      );
-    }
-    // 输出 CRC 由段 CRC 与填充游程闭式合成（O(段数×log)），
-    // 取代对完整输出的 O(end) 全量扫描；高地址稀疏镜像收益显著。
-    // 输出字节仍物化供 HEX 预览消费（查看器数据契约不变）。
+    // 输出镜像以 VirtualBinImage 虚拟视图承载（O(段数) 内存，零稀疏物化）；
+    // 输出 CRC 由段 CRC 与填充游程闭式合成（O(段数×log)），高地址稀疏镜像零压力。
     final runs = <Crc32Run>[];
+    final orderedSegments = <BinLinkSegment>[];
     var cursor = 0;
     for (final entry in sorted) {
-      final addr = entry.value.address;
+      final seg = entry.value;
+      orderedSegments.add(seg);
+      final addr = seg.address;
       if (addr > cursor) {
         runs.add(Crc32FillRun(byte: fillByte, length: addr - cursor));
       }
       runs.add(
         Crc32DataRun(
-          crc:
-              segmentCrc?.call(entry.value) ??
-              computeSegmentCrc(entry.value.bytes),
-          length: entry.value.bytes.length,
+          crc: segmentCrc?.call(seg) ?? computeSegmentCrc(seg.bytes),
+          length: seg.bytes.length,
         ),
       );
-      cursor = addr + entry.value.bytes.length;
+      cursor = addr + seg.bytes.length;
     }
     if (end > cursor) {
       runs.add(Crc32FillRun(byte: fillByte, length: end - cursor));
     }
+    final image = VirtualBinImage(
+      sortedSegments: orderedSegments,
+      fillByte: fillByte,
+      length: end,
+    );
     return BinLinkResult(
       baseAddress: 0,
-      bytes: bytes.asUnmodifiableView(),
+      image: image,
       outputCrc32: synthesizeCrc32(runs),
       paddingBytes: end - originalSize,
       enabledCount: sorted.length,

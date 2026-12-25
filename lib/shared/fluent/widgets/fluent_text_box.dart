@@ -15,6 +15,7 @@ import '../theme/fluent_icons.dart';
 import '../theme/fluent_theme.dart';
 import '../theme/fluent_tokens.dart';
 import 'fluent_flyout.dart';
+import 'fluent_interaction.dart';
 
 const Color _kTransparent = Color(0x00000000);
 
@@ -322,69 +323,58 @@ class _FluentTextBoxState extends State<FluentTextBox>
           vertical: isSingleLine ? 0 : 6,
         );
 
-    Widget fieldBody = ClipRRect(
-      borderRadius: FluentRadius.controlBorder,
-      child: Stack(
+    Widget fieldBody = DecoratedBox(
+      decoration: FluentControlDecoration(
+        color: bgColor,
+        borderRadius: FluentRadius.controlBorder,
+        borderColor: borderColor,
+        bottomAccentColor: widget.enabled && (hasError || _focused)
+            ? bottomAccentColor
+            : null,
+        bottomAccentThickness: 2.0,
+      ),
+      child: Align(
         alignment: isSingleLine ? Alignment.centerLeft : Alignment.topLeft,
-        children: [
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: bgColor,
-                borderRadius: FluentRadius.controlBorder,
-                border: Border.all(color: borderColor),
-              ),
-            ),
-          ),
-          // Fluent 2 标志性底部 2px 强调色焦点条。
-          if (widget.enabled && (hasError || _focused))
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: 2,
-              child: ColoredBox(color: bottomAccentColor),
-            ),
-          Padding(
-            padding: contentPadding,
-            child: Row(
-              crossAxisAlignment: isSingleLine
-                  ? CrossAxisAlignment.center
-                  : CrossAxisAlignment.start,
-              children: [
-                if (widget.prefix != null) ...[
-                  widget.prefix!,
-                  const SizedBox(width: 6),
-                ],
-                Expanded(
-                  child: Stack(
-                    alignment: isSingleLine
-                        ? Alignment.centerLeft
-                        : Alignment.topLeft,
-                    children: [
-                      if (_isEmpty &&
-                          widget.placeholder != null &&
-                          widget.placeholder!.isNotEmpty)
-                        IgnorePointer(
-                          child: Text(
-                            widget.placeholder!,
-                            maxLines: isSingleLine ? 1 : widget.maxLines,
-                            overflow: TextOverflow.ellipsis,
-                            style: placeholderStyle,
-                          ),
-                        ),
-                      editable,
-                    ],
-                  ),
-                ),
-                if (widget.suffix != null) ...[
-                  const SizedBox(width: 4),
-                  widget.suffix!,
-                ],
+        heightFactor: isSingleLine ? null : 1.0,
+        child: Padding(
+          padding: contentPadding,
+          child: Row(
+            crossAxisAlignment: isSingleLine
+                ? CrossAxisAlignment.center
+                : CrossAxisAlignment.start,
+            children: [
+              if (widget.prefix != null) ...[
+                widget.prefix!,
+                const SizedBox(width: 6),
               ],
-            ),
+              Expanded(
+                child: Stack(
+                  alignment: isSingleLine
+                      ? Alignment.centerLeft
+                      : Alignment.topLeft,
+                  children: [
+                    if (_isEmpty &&
+                        widget.placeholder != null &&
+                        widget.placeholder!.isNotEmpty)
+                      IgnorePointer(
+                        child: Text(
+                          widget.placeholder!,
+                          maxLines: isSingleLine ? 1 : widget.maxLines,
+                          overflow: TextOverflow.ellipsis,
+                          style: placeholderStyle,
+                        ),
+                      ),
+                    editable,
+                  ],
+                ),
+              ),
+              if (widget.suffix != null) ...[
+                const SizedBox(width: 4),
+                widget.suffix!,
+              ],
+            ],
           ),
-        ],
+        ),
       ),
     );
 

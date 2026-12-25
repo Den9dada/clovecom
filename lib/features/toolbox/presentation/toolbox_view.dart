@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/workbench/page_module_host.dart';
 import '../../../shared/workbench/status_bar_service.dart';
 import '../application/toolbox_file_pool.dart';
 import 'toolbox_tool_registry.dart';
@@ -185,15 +186,14 @@ class _ToolboxViewState extends State<ToolboxView> {
                   children: [
                     // 主工具区：占满全部区域，悬浮文件面板开关不改变其尺寸
                     Positioned.fill(
-                      child: IndexedStack(
-                        index: _selectedIndex,
-                        children: [
-                          for (final tool in tools)
-                            Padding(
-                              padding: const EdgeInsets.all(FluentSpacing.s12),
-                              child: tool.builder(context),
-                            ),
-                        ],
+                      child: PageModuleHost(
+                        activeIndex: _selectedIndex,
+                        itemCount: tools.length,
+                        itemKeyBuilder: (index) => ValueKey(tools[index].id),
+                        itemBuilder: (context, index) => Padding(
+                          padding: const EdgeInsets.all(FluentSpacing.s12),
+                          child: tools[index].builder(context),
+                        ),
                       ),
                     ),
 

@@ -83,17 +83,19 @@ class FluentToastHostState extends State<FluentToastHost> {
         Positioned(
           left: FluentSpacing.s16,
           bottom: FluentSpacing.s16,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final toast in _toasts)
-                _FluentToastCard(
-                  key: ValueKey(toast.id),
-                  entry: toast,
-                  onDismiss: () => _dismiss(toast.id),
-                ),
-            ],
+          child: RepaintBoundary(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final toast in _toasts)
+                  _FluentToastCard(
+                    key: ValueKey(toast.id),
+                    entry: toast,
+                    onDismiss: () => _dismiss(toast.id),
+                  ),
+              ],
+            ),
           ),
         ),
       ],
@@ -239,21 +241,15 @@ class _FluentToastCardState extends State<_FluentToastCard>
                             ],
                           ),
                         ),
-                        SizedBox(
-                          height: 3,
-                          child: AnimatedBuilder(
-                            animation: _progress,
-                            builder: (context, _) => FractionallySizedBox(
-                              alignment: Alignment.centerLeft,
-                              widthFactor: (1 - _progress.value).clamp(
-                                0.0,
-                                1.0,
-                              ),
-                              heightFactor: 1.0,
-                              child: ColoredBox(
+                        RepaintBoundary(
+                          child: SizedBox(
+                            height: 3,
+                            child: CustomPaint(
+                              painter: _ToastCountdownPainter(
+                                progress: _progress,
                                 color: accent,
-                                child: const SizedBox.expand(),
                               ),
+                              size: const Size(double.infinity, 3),
                             ),
                           ),
                         ),
@@ -268,6 +264,30 @@ class _FluentToastCardState extends State<_FluentToastCard>
       ),
     );
   }
+}
+
+class _ToastCountdownPainter extends CustomPainter {
+  _ToastCountdownPainter({required this.progress, required this.color})
+    : _paint = Paint()..color = color,
+      super(repaint: progress);
+
+  final Animation<double> progress;
+  final Color color;
+  final Paint _paint;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final factor = (1.0 - progress.value).clamp(0.0, 1.0);
+    if (factor <= 0 || size.isEmpty) return;
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, size.width * factor, size.height),
+      _paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ToastCountdownPainter old) =>
+      old.progress != progress || old.color != color;
 }
 
 /// 在任意位置触发全局 Fluent Toast（无需 `BuildContext`）。

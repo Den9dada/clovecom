@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/workbench/page_module_host.dart';
 import '../../../shared/workbench/page_module_id.dart';
 import '../../../shared/workbench/status_bar_service.dart';
 import '../application/ch341_service_base.dart';
@@ -41,8 +42,9 @@ class _I2cToolViewState extends State<I2cToolView> {
         service: context.read<Ch341ServiceFactory?>()?.call(),
       ),
       child: _I2cStatusBinder(
-        child: Consumer<I2cToolViewModel>(
-          builder: (context, vm, _) {
+        child: Builder(
+          builder: (context) {
+            final vm = context.read<I2cToolViewModel>();
             return DropTarget(
               onDragEntered: (_) => vm.setDragHint(true),
               onDragExited: (_) => vm.setDragHint(false),
@@ -59,7 +61,10 @@ class _I2cToolViewState extends State<I2cToolView> {
                     color: tokens.bgCanvas,
                     child: Column(
                       children: [
-                        I2cDeviceBar(viewModel: vm),
+                        Consumer<I2cToolViewModel>(
+                          builder: (_, deviceVm, _) =>
+                              I2cDeviceBar(viewModel: deviceVm),
+                        ),
                         FluentSubTabBar(
                           selectedId: '$_cur',
                           onSelected: (id) {
@@ -85,12 +90,22 @@ class _I2cToolViewState extends State<I2cToolView> {
                           ],
                         ),
                         Expanded(
-                          child: IndexedStack(index: _cur, children: _tabs),
+                          child: PageModuleHost(
+                            activeIndex: _cur,
+                            itemCount: _tabs.length,
+                            wrapWithTickerAndFocus: false,
+                            itemBuilder: (_, index) => _tabs[index],
+                          ),
                         ),
                       ],
                     ),
                   ),
-                  if (vm.showDragHint) _dragOverlay(context),
+                  Selector<I2cToolViewModel, bool>(
+                    selector: (_, model) => model.showDragHint,
+                    builder: (context, showDragHint, _) => showDragHint
+                        ? _dragOverlay(context)
+                        : const SizedBox.shrink(),
+                  ),
                 ],
               ),
             );

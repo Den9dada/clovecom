@@ -82,40 +82,21 @@ class _FluentProgressRingState extends State<FluentProgressRing>
     final trackColor = tokens.borderSubtle;
     final ctrl = _controller;
 
-    if (ctrl == null) {
-      return SizedBox(
+    return RepaintBoundary(
+      child: SizedBox(
         width: widget.size,
         height: widget.size,
         child: CustomPaint(
           painter: _ProgressRingPainter(
-            progress: (widget.value ?? 0).clamp(0.0, 1.0),
-            rotation: -math.pi / 2,
+            animation: ctrl,
+            staticProgress: ctrl == null
+                ? (widget.value ?? 0).clamp(0.0, 1.0)
+                : null,
             color: activeColor,
             trackColor: trackColor,
             strokeWidth: widget.strokeWidth,
           ),
         ),
-      );
-    }
-
-    return SizedBox(
-      width: widget.size,
-      height: widget.size,
-      child: AnimatedBuilder(
-        animation: ctrl,
-        builder: (context, _) {
-          final t = ctrl.value;
-          final sweep = 0.25 + 0.45 * math.sin(t * math.pi).abs();
-          return CustomPaint(
-            painter: _ProgressRingPainter(
-              progress: sweep,
-              rotation: t * math.pi * 2 - math.pi / 2,
-              color: activeColor,
-              trackColor: trackColor,
-              strokeWidth: widget.strokeWidth,
-            ),
-          );
-        },
       ),
     );
   }
@@ -123,49 +104,61 @@ class _FluentProgressRingState extends State<FluentProgressRing>
 
 class _ProgressRingPainter extends CustomPainter {
   _ProgressRingPainter({
-    required this.progress,
-    required this.rotation,
+    required this.animation,
+    required this.staticProgress,
     required this.color,
     required this.trackColor,
     required this.strokeWidth,
-  });
+  }) : _trackPaint = Paint()
+         ..style = PaintingStyle.stroke
+         ..strokeWidth = strokeWidth
+         ..color = trackColor,
+       _activePaint = Paint()
+         ..style = PaintingStyle.stroke
+         ..strokeWidth = strokeWidth
+         ..strokeCap = StrokeCap.round
+         ..color = color,
+       super(repaint: animation);
 
-  final double progress;
-  final double rotation;
+  final Animation<double>? animation;
+  final double? staticProgress;
   final Color color;
   final Color trackColor;
   final double strokeWidth;
+  final Paint _trackPaint;
+  final Paint _activePaint;
 
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
-    final inset = strokeWidth / 2;
-    final arcRect = rect.deflate(inset);
+    final arcRect = rect.deflate(strokeWidth / 2);
 
-    final trackPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..color = trackColor;
-    canvas.drawOval(arcRect, trackPaint);
+    canvas.drawOval(arcRect, _trackPaint);
 
-    final activePaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..strokeCap = StrokeCap.round
-      ..color = color;
+    final double progress;
+    final double rotation;
+    final anim = animation;
+    if (anim != null) {
+      final t = anim.value;
+      progress = 0.25 + 0.45 * math.sin(t * math.pi).abs();
+      rotation = t * math.pi * 2 - math.pi / 2;
+    } else {
+      progress = staticProgress ?? 0;
+      rotation = -math.pi / 2;
+    }
     canvas.drawArc(
       arcRect,
       rotation,
       progress * math.pi * 2,
       false,
-      activePaint,
+      _activePaint,
     );
   }
 
   @override
   bool shouldRepaint(_ProgressRingPainter old) =>
-      old.progress != progress ||
-      old.rotation != rotation ||
+      old.animation != animation ||
+      old.staticProgress != staticProgress ||
       old.color != color ||
       old.trackColor != trackColor ||
       old.strokeWidth != strokeWidth;
@@ -231,55 +224,81 @@ class _FluentProgressBarState extends State<FluentProgressBar>
     final tokens = context.fluentTokens;
     final fg = widget.color ?? tokens.accentPrimary;
     final bg = widget.backgroundColor ?? tokens.borderSubtle;
-    final radius = BorderRadius.circular(widget.height);
     final ctrl = _controller;
 
-    return ClipRRect(
-      borderRadius: radius,
+    return RepaintBoundary(
       child: SizedBox(
         height: widget.height,
-        child: ColoredBox(
-          color: bg,
-          child: ctrl == null
-              ? FractionallySizedBox(
-                  alignment: Alignment.centerLeft,
-                  widthFactor: (widget.value ?? 0).clamp(0.0, 1.0),
-                  heightFactor: 1.0,
-                  child: ColoredBox(color: fg, child: const SizedBox.expand()),
-                )
-              : AnimatedBuilder(
-                  animation: ctrl,
-                  builder: (context, _) {
-                    final t = Curves.easeInOut.transform(ctrl.value);
-                    return LayoutBuilder(
-                      builder: (context, constraints) {
-                        final w = constraints.maxWidth;
-                        final barW = w * 0.34;
-                        final left = -barW + (w + barW) * t;
-                        return Stack(
-                          children: [
-                            Positioned(
-                              left: left,
-                              width: barW,
-                              top: 0,
-                              bottom: 0,
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: fg,
-                                  borderRadius: radius,
-                                ),
-                              ),
-                            ),
-                          ],
-                        );
-                      },
-                    );
-                  },
-                ),
+        width: double.infinity,
+        child: CustomPaint(
+          painter: _ProgressBarPainter(
+            animation: ctrl,
+            value: ctrl == null ? (widget.value ?? 0).clamp(0.0, 1.0) : null,
+            color: fg,
+            backgroundColor: bg,
+          ),
         ),
       ),
     );
   }
+}
+
+class _ProgressBarPainter extends CustomPainter {
+  _ProgressBarPainter({
+    required this.animation,
+    required this.value,
+    required this.color,
+    required this.backgroundColor,
+  }) : _bgPaint = Paint()..color = backgroundColor,
+       _fgPaint = Paint()..color = color,
+       super(repaint: animation);
+
+  final Animation<double>? animation;
+  final double? value;
+  final Color color;
+  final Color backgroundColor;
+  final Paint _bgPaint;
+  final Paint _fgPaint;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final r = Radius.circular(size.height);
+    final track = RRect.fromRectAndRadius(Offset.zero & size, r);
+    canvas.drawRRect(track, _bgPaint);
+
+    final anim = animation;
+    if (anim == null) {
+      final w = size.width * (value ?? 0);
+      if (w <= 0) return;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(0, 0, w, size.height), r),
+        _fgPaint,
+      );
+      return;
+    }
+
+    final t = Curves.easeInOut.transform(anim.value);
+    final barW = size.width * 0.34;
+    final rawLeft = -barW + (size.width + barW) * t;
+    final left = rawLeft.clamp(0.0, size.width);
+    final right = (rawLeft + barW).clamp(0.0, size.width);
+    if (right <= left) return;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTRB(left, 0, right, size.height),
+        r,
+      ),
+      _fgPaint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ProgressBarPainter old) =>
+      old.animation != animation ||
+      old.value != value ||
+      old.color != color ||
+      old.backgroundColor != backgroundColor;
 }
 
 /// Fluent 2 复选框（18×18 圆角 4px，支持三态与可选文本标签）。

@@ -7,12 +7,21 @@ import '../../../shared/transport/connections.dart';
 import 'serial/serial_byte_transport.dart';
 import 'network/network_transports.dart';
 import 'network/windows_udp_transport.dart';
-import '../domain/interface_params.dart';
 import 'network/interface_scan.dart';
+import 'rtt/rtt_session_transport.dart';
 import '../../../shared/transport/lua_source.dart';
 import 'transport_contract.dart';
 export '../../../shared/transport/connection_definition.dart'
-    show ConnectionDefinition;
+    show
+        ConnectionDefinition,
+        RttBackendKind,
+        RttControlBlockMode,
+        RttDebugInterface,
+        RttInterfaceParams;
+export 'rtt/rtt_runtime_contract.dart'
+    show RttRuntimeAction, RttRuntimePatch, RttRuntimeSnapshot;
+export 'rtt/rtt_session_transport.dart'
+    show RttBackendActionResult, RttBackendAdapter, RttSessionTransport;
 export 'transport_contract.dart';
 export 'serial/serial_write_result.dart';
 export 'serial/serial_byte_transport.dart'

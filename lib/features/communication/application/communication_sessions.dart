@@ -405,6 +405,12 @@ class OpenCommunicationSession extends ChangeNotifier {
     return created;
   }
 
+  /// 非活跃/后台态内存降载：清空磁盘历史页缓存并释放冗余视图缓存。
+  void trimBackgroundMemory() {
+    if (_closed) return;
+    history.trimMemory();
+  }
+
   bool referencesProtocol(String protocolId) =>
       transferProtocolIds.values.contains(protocolId);
 
@@ -1094,10 +1100,27 @@ class CommunicationSessions extends ChangeNotifier {
 
   void activate(SessionGroup group, String id) {
     if (!group.tabs.contains(id)) return;
-    final changed = group.active != id || _activeSessionId != id;
+    final previousActive = group.active;
+    final changed = previousActive != id || _activeSessionId != id;
     group.active = id;
     _activeSessionId = id;
+    if (previousActive != null && previousActive != id) {
+      _opened[previousActive]?.trimBackgroundMemory();
+    }
     if (changed) _changed();
+  }
+
+  /// 对当前所有非活跃（非任一分组激活标签）的打开会话执行后台内存降载。
+  void trimInactiveSessions() {
+    final activeIds = {
+      for (final group in layout.groups)
+        if (group.active != null) group.active!,
+    };
+    for (final entry in _opened.entries) {
+      if (!activeIds.contains(entry.key)) {
+        entry.value.trimBackgroundMemory();
+      }
+    }
   }
 
   Future<void> connect(String id, SessionGroup group) async {

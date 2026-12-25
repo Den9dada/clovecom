@@ -270,7 +270,7 @@ class HxeViewModel extends ChangeNotifier {
       filter: const FileDialogFilter('BIN 文件', ['bin']),
     );
     if (path == null) return;
-    final snapshot = f.currentBytes;
+    final snapshot = f.takeExportSnapshot();
     await File(path).writeAsBytes(snapshot);
     f.markSaved(snapshot);
     _lastError = null;
@@ -294,15 +294,16 @@ class HxeViewModel extends ChangeNotifier {
       filter: const FileDialogFilter('HEX 文件', ['hex']),
     );
     if (path == null) return;
-    final snapshot = f.currentBytes;
-    final hexContent = HexWriter.bytesToHex(
-      snapshot,
-      baseAddress: baseAddress ?? f.baseAddress,
-    );
-    await File(path).writeAsString(hexContent);
+    final snapshot = f.takeExportSnapshot();
+    final resolvedBase = baseAddress ?? f.baseAddress;
+    final transferable = TransferableTypedData.fromList([snapshot]);
+    await Isolate.run(() async {
+      final bytes = transferable.materialize().asUint8List();
+      await HexWriter.writeToFile(bytes, path, baseAddress: resolvedBase);
+    });
     f.markSaved(snapshot);
     _lastError = null;
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   /// 将全部打开文件批量导出为 BIN。
@@ -317,7 +318,7 @@ class HxeViewModel extends ChangeNotifier {
     );
     if (directory == null) return;
     for (final f in List<BinFileEntry>.of(_files)) {
-      final snapshot = f.currentBytes;
+      final snapshot = f.takeExportSnapshot();
       final output = File(
         '$directory${Platform.pathSeparator}${_baseName(f.name)}.bin',
       );
@@ -340,19 +341,19 @@ class HxeViewModel extends ChangeNotifier {
     );
     if (directory == null) return;
     for (final f in List<BinFileEntry>.of(_files)) {
-      final snapshot = f.currentBytes;
-      final hexContent = HexWriter.bytesToHex(
-        snapshot,
-        baseAddress: baseAddress ?? f.baseAddress,
-      );
-      final output = File(
-        '$directory${Platform.pathSeparator}${_baseName(f.name)}.hex',
-      );
-      await output.writeAsString(hexContent);
+      final snapshot = f.takeExportSnapshot();
+      final resolvedBase = baseAddress ?? f.baseAddress;
+      final outPath =
+          '$directory${Platform.pathSeparator}${_baseName(f.name)}.hex';
+      final transferable = TransferableTypedData.fromList([snapshot]);
+      await Isolate.run(() async {
+        final bytes = transferable.materialize().asUint8List();
+        await HexWriter.writeToFile(bytes, outPath, baseAddress: resolvedBase);
+      });
       f.markSaved(snapshot);
     }
     _lastError = null;
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   static String formatBytes(int bytes) {

@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'connections.dart';
+import 'rtt_params.dart';
+export 'rtt_params.dart';
 
 /// 一个可选的网卡通信接口端点（本机视角）。
 class NicEndpoint {
@@ -29,7 +31,7 @@ class NicEndpoint {
 }
 
 /// 通信接口类别
-enum InterfaceKind { serial, nic }
+enum InterfaceKind { serial, nic, rtt }
 
 /// 接口协议（仅网卡接口有协议维度）
 enum InterfaceProtocol { tcpClient, tcpServer, udp }
@@ -281,7 +283,23 @@ class ConnectionDefinition {
     required this.name,
     required SerialInterfaceParams params,
   }) : serial = params,
+       rtt = null,
        driverId = 'serial',
+       driverParameters = null,
+       protocol = null,
+       tcpClient = const TcpClientPrefs(),
+       tcpServer = const TcpServerPrefs(),
+       udp = const UdpPrefs() {
+    _validateIdentity(id, name);
+  }
+
+  ConnectionDefinition.forRtt({
+    required this.id,
+    required this.name,
+    required RttInterfaceParams params,
+  }) : rtt = params,
+       serial = null,
+       driverId = 'rtt',
        driverParameters = null,
        protocol = null,
        tcpClient = const TcpClientPrefs(),
@@ -298,6 +316,7 @@ class ConnectionDefinition {
     this.tcpServer = const TcpServerPrefs(),
     this.udp = const UdpPrefs(),
   }) : serial = null,
+       rtt = null,
        driverId = protocol.name,
        driverParameters = null {
     _validateIdentity(id, name);
@@ -310,13 +329,15 @@ class ConnectionDefinition {
     required Object parameters,
   }) : driverParameters = parameters,
        serial = null,
+       rtt = null,
        protocol = null,
        tcpClient = const TcpClientPrefs(),
        tcpServer = const TcpServerPrefs(),
        udp = const UdpPrefs() {
     _validateIdentity(id, name);
     if (driverId.trim().isEmpty ||
-        const {'serial', 'tcpClient', 'tcpServer', 'udp'}.contains(driverId)) {
+        const {'serial', 'tcpClient', 'tcpServer', 'udp', 'rtt'}
+            .contains(driverId)) {
       throw ArgumentError('自定义驱动标识必须独立于内置驱动');
     }
   }
@@ -332,12 +353,14 @@ class ConnectionDefinition {
   final String driverId;
   final Object? driverParameters;
   final SerialInterfaceParams? serial;
+  final RttInterfaceParams? rtt;
   final InterfaceProtocol? protocol;
   final TcpClientPrefs tcpClient;
   final TcpServerPrefs tcpServer;
   final UdpPrefs udp;
 
   bool get isSerial => serial != null;
+  bool get isRtt => rtt != null;
 
   ConnectionDefinition withIdentity({
     required String id,
@@ -350,6 +373,9 @@ class ConnectionDefinition {
         driverId: driverId,
         parameters: params,
       );
+    }
+    if (rtt case final rttParams?) {
+      return ConnectionDefinition.forRtt(id: id, name: name, params: rttParams);
     }
     return serial == null
         ? ConnectionDefinition.network(
@@ -367,4 +393,9 @@ class ConnectionDefinition {
     String name,
     SerialInterfaceParams params,
   ) => ConnectionDefinition.forSerial(id: id, name: name, params: params);
+
+  ConnectionDefinition withRttParams(
+    String name,
+    RttInterfaceParams params,
+  ) => ConnectionDefinition.forRtt(id: id, name: name, params: params);
 }

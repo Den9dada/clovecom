@@ -220,6 +220,11 @@ class _GutterPainter extends CustomPainter {
   final _GutterTextCache cache;
   final double height, padding, contentWidth, scale;
 
+  static final Paint _pillFillPaint = Paint()..style = PaintingStyle.fill;
+  static final Paint _pillStrokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1;
+
   @override
   void paint(Canvas canvas, Size size) {
     final offset = size.width - contentWidth * scale;
@@ -245,14 +250,10 @@ class _GutterPainter extends CustomPainter {
             pillRect,
             const Radius.circular(4),
           );
-          canvas.drawRRect(rrect, Paint()..color = color.withValues(alpha: 0.12));
-          canvas.drawRRect(
-            rrect,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 1
-              ..color = color.withValues(alpha: 0.28),
-          );
+          _pillFillPaint.color = color.withValues(alpha: 0.12);
+          canvas.drawRRect(rrect, _pillFillPaint);
+          _pillStrokePaint.color = color.withValues(alpha: 0.28);
+          canvas.drawRRect(rrect, _pillStrokePaint);
         }
         final text = cache.layout(label, style, color);
         final fit = math.min(

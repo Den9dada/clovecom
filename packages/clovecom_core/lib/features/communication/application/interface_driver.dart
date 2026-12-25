@@ -8,6 +8,7 @@ abstract class InterfaceDriver {
 
   String get id;
   String get transportName;
+  String describe(ConnectionDefinition definition) => definition.driverId;
   LuaSource luaSource(ConnectionDefinition definition);
   Map<String, dynamic> encode(ConnectionDefinition definition);
   ConnectionDefinition decode(Map<String, dynamic> json);
@@ -43,6 +44,7 @@ class InterfaceRegistry {
     'tcpClient': _TcpClientInterfaceDriver(),
     'tcpServer': _TcpServerInterfaceDriver(),
     'udp': _UdpInterfaceDriver(),
+    'rtt': _RttInterfaceDriver(),
   });
 
   final Map<String, InterfaceDriver> _drivers;
@@ -52,6 +54,9 @@ class InterfaceRegistry {
 
   InterfaceDriver driver(String id) =>
       _drivers[id] ?? (throw FormatException('未知的通信驱动：$id'));
+
+  String describe(ConnectionDefinition definition) =>
+      driver(definition.driverId).describe(definition);
 
   Map<String, dynamic> encode(ConnectionDefinition definition) => {
     ...driver(definition.driverId).encode(definition),
@@ -89,6 +94,17 @@ class _SerialInterfaceDriver extends InterfaceDriver {
 
   @override
   String get transportName => 'serial';
+
+  @override
+  String describe(ConnectionDefinition definition) {
+    final s = definition.serial!;
+    const parityShort = ['N', 'O', 'E', 'M', 'S'];
+    final pChar = (s.parity >= 0 && s.parity < parityShort.length)
+        ? parityShort[s.parity]
+        : 'N';
+    final flow = s.flowControl == 'none' ? '' : ' ${s.flowControl}';
+    return '${s.baudRate} ${s.dataBits}$pChar${s.stopBits}$flow';
+  }
 
   @override
   Map<String, dynamic> encode(ConnectionDefinition definition) => {
@@ -228,6 +244,10 @@ class _TcpClientInterfaceDriver extends _NetworkInterfaceDriver {
   @override
   String get transportName => 'tcp';
   @override
+  String describe(ConnectionDefinition definition) =>
+      'tcp ${definition.tcpClient.remoteHost}:${definition.tcpClient.remotePort}'
+      '${definition.tcpClient.autoReconnect ? ' [auto-reconnect]' : ''}';
+  @override
   LuaSource luaSource(ConnectionDefinition definition) {
     final prefs = definition.tcpClient;
     return LuaSource.fromLegacy(
@@ -282,6 +302,9 @@ class _TcpServerInterfaceDriver extends _NetworkInterfaceDriver {
   @override
   String get transportName => 'tcp';
   @override
+  String describe(ConnectionDefinition definition) =>
+      'tcp-server ${definition.tcpServer.nicKey.isEmpty ? '*' : definition.tcpServer.nicKey}:${definition.tcpServer.localPort}';
+  @override
   LuaSource luaSource(ConnectionDefinition definition) {
     final prefs = definition.tcpServer;
     return LuaSource.fromLegacy(
@@ -319,6 +342,9 @@ class _UdpInterfaceDriver extends _NetworkInterfaceDriver {
   InterfaceProtocol get protocol => InterfaceProtocol.udp;
   @override
   String get transportName => 'udp';
+  @override
+  String describe(ConnectionDefinition definition) =>
+      'udp(${definition.udp.mode.name}) ${definition.udp.targetHost}:${definition.udp.targetPort}';
   @override
   LuaSource luaSource(ConnectionDefinition definition) {
     final prefs = definition.udp;
@@ -372,4 +398,133 @@ class _UdpInterfaceDriver extends _NetworkInterfaceDriver {
     }
     return UdpTransport.open(definition.udp);
   }
+}
+
+class _RttInterfaceDriver extends InterfaceDriver {
+  const _RttInterfaceDriver();
+
+  @override
+  String get id => 'rtt';
+
+  @override
+  String get transportName => 'rtt';
+
+  @override
+  String describe(ConnectionDefinition definition) {
+    final r = definition.rtt!;
+    return switch (r.backend) {
+      RttBackendKind.jlinkDll =>
+        'jlink ${r.targetDevice} (${r.debugInterface.label} ${r.speedKhz} kHz)',
+      RttBackendKind.probeRs =>
+        'probe-rs ${r.targetDevice} (${r.debugInterface.label} ${r.speedKhz} kHz)',
+      RttBackendKind.tcpServer =>
+        'tcp ${r.tcpHost}:${r.tcpPort}'
+            '${r.autoReconnect ? ' [auto-reconnect]' : ''}',
+    };
+  }
+
+  @override
+  Map<String, dynamic> encode(ConnectionDefinition definition) => {
+    'rtt': definition.rtt!.toJson(),
+  };
+
+  @override
+  ConnectionDefinition decode(Map<String, dynamic> json) {
+    final raw = json['rtt'];
+    if (raw is! Map) throw const FormatException('缺少 RTT 接口配置');
+    return ConnectionDefinition.forRtt(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      params: RttInterfaceParams.fromJson(Map<String, dynamic>.from(raw)),
+    );
+  }
+
+  @override
+  LuaSource luaSource(ConnectionDefinition definition) {
+    final params = definition.rtt!;
+    return LuaSource(
+      id: definition.id,
+      transport: transportName,
+      revision: jsonEncode(params.toJson()),
+      interface: {
+        'backend': params.backend.name,
+        'target_device': params.targetDevice,
+        'debug_interface': params.debugInterface.name,
+        'speed_khz': params.speedKhz,
+        'tcp_host': params.tcpHost,
+        'tcp_port': params.tcpPort,
+        'up_channel': params.upChannel,
+        'down_channel': params.downChannel,
+      },
+    );
+  }
+
+  @override
+  String? validate(ConnectionDefinition definition) => definition.rtt?.validate();
+
+  @override
+  InterfaceResource? physicalResource(ConnectionDefinition definition) {
+    final params = definition.rtt;
+    if (params == null) return null;
+    if (params.backend == RttBackendKind.tcpServer) {
+      return null;
+    }
+    final serial = params.probeSerial.trim();
+    final key = serial.isNotEmpty
+        ? '${params.backend.name}:$serial'
+        : '${params.backend.name}:default';
+    return (
+      namespace: 'rtt_probe',
+      key: key,
+      label: params.summaryLabel,
+    );
+  }
+
+  @override
+  bool autoReconnect(ConnectionDefinition definition) {
+    final params = definition.rtt;
+    return params != null &&
+        params.backend == RttBackendKind.tcpServer &&
+        params.autoReconnect;
+  }
+
+  @override
+  InterfaceAvailability availability(
+    ConnectionDefinition definition,
+    InterfaceScanResult scan,
+  ) {
+    final params = definition.rtt;
+    if (params == null) {
+      return (found: false, key: '', warning: '缺少 RTT 参数');
+    }
+    return switch (params.backend) {
+      RttBackendKind.tcpServer => (
+        found: true,
+        key: '${params.tcpHost.trim()}:${params.tcpPort}',
+        warning: null,
+      ),
+      RttBackendKind.jlinkDll => (
+        found: params.jlinkDllPath.trim().isNotEmpty || scan.rtt.hasJlinkDll,
+        key: params.jlinkDllPath.trim().isNotEmpty
+            ? params.jlinkDllPath.trim()
+            : (scan.rtt.jlinkDllPath ?? 'JLink_x64.dll'),
+        warning: params.jlinkDllPath.trim().isNotEmpty
+            ? null
+            : scan.rtt.warning,
+      ),
+      RttBackendKind.probeRs => (
+        found: scan.rtt.hasProbeRs,
+        key: scan.rtt.probeRsExePath ?? 'clovecom_rtt_probe.exe',
+        warning: scan.rtt.hasProbeRs
+            ? null
+            : '未检测到 probe-rs Sidecar（clovecom_rtt_probe.exe）',
+      ),
+    };
+  }
+
+  @override
+  Future<CommunicationTransport> open(
+    ConnectionDefinition definition, {
+    TcpConnectCancellation? cancellation,
+  }) => RttSessionTransport.open(definition.rtt!, cancellation: cancellation);
 }

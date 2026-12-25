@@ -1,0 +1,166 @@
+import '../../../../shared/transport/rtt_params.dart';
+
+/// 强类型 RTT 运行时状态快照（替代跨 Seam 的 15 键弱类型 `Map<String, dynamic>`）。
+///
+/// 经 `toMap()` / `fromMap()` 兼容 `RuntimeControlCommunicationTransport` 契约，
+/// 让 `clovecom_core` 与 Flutter UI（`RttToolbarFlyoutButton`）共享同一份编译期真相。
+class RttRuntimeSnapshot {
+  const RttRuntimeSnapshot({
+    required this.backend,
+    required this.controlBlockAddress,
+    this.upChannel = 0,
+    this.downChannel = 0,
+    this.upChannelCount = 1,
+    this.downChannelCount = 1,
+    this.virtualTerminal,
+    this.activeTerminal = 0,
+    this.halted = false,
+    this.supportsTargetControl = false,
+    this.supportsServerShare = false,
+    this.serverRunning = false,
+    this.serverPort = 19021,
+    this.serverClients = 0,
+    this.endpoint,
+    this.targetDevice,
+  });
+
+  final RttBackendKind backend;
+  final String controlBlockAddress;
+  final int upChannel;
+  final int downChannel;
+  final int upChannelCount;
+  final int downChannelCount;
+
+  /// `null` 表示接收全部虚拟终端（All）；`0..15` 表示仅输出指定虚拟终端。
+  final int? virtualTerminal;
+  final int activeTerminal;
+  final bool halted;
+  final bool supportsTargetControl;
+  final bool supportsServerShare;
+  final bool serverRunning;
+  final int serverPort;
+  final int serverClients;
+  final String? endpoint;
+  final String? targetDevice;
+
+  String get backendLabel => backend.label;
+
+  Map<String, dynamic> toMap() => {
+    'kind': 'rtt',
+    'backend': backend.name,
+    'backendLabel': backendLabel,
+    'controlBlockAddress': controlBlockAddress,
+    'upChannel': upChannel,
+    'downChannel': downChannel,
+    'upChannelCount': upChannelCount,
+    'downChannelCount': downChannelCount,
+    'virtualTerminal': virtualTerminal,
+    'activeTerminal': activeTerminal,
+    'halted': halted,
+    'supportsTargetControl': supportsTargetControl,
+    'supportsServerShare': supportsServerShare,
+    'serverRunning': serverRunning,
+    'serverPort': serverPort,
+    'serverClients': serverClients,
+    if (endpoint != null) 'endpoint': endpoint,
+    if (targetDevice != null) 'targetDevice': targetDevice,
+  };
+
+  factory RttRuntimeSnapshot.fromMap(
+    Map<String, dynamic> map, {
+    required RttInterfaceParams fallbackParams,
+  }) {
+    final backendName = map['backend'] as String? ?? fallbackParams.backend.name;
+    final backend = RttBackendKind.values.firstWhere(
+      (b) => b.name == backendName,
+      orElse: () => fallbackParams.backend,
+    );
+    final defaultCb =
+        fallbackParams.controlBlockMode == RttControlBlockMode.exact &&
+                fallbackParams.controlBlockAddress.trim().isNotEmpty
+            ? fallbackParams.controlBlockAddress.trim()
+            : fallbackParams.controlBlockMode.label;
+    return RttRuntimeSnapshot(
+      backend: backend,
+      controlBlockAddress:
+          (map['controlBlockAddress'] as String?) ?? defaultCb,
+      upChannel: (map['upChannel'] as num?)?.toInt() ?? fallbackParams.upChannel,
+      downChannel:
+          (map['downChannel'] as num?)?.toInt() ?? fallbackParams.downChannel,
+      upChannelCount: (map['upChannelCount'] as num?)?.toInt() ?? 1,
+      downChannelCount: (map['downChannelCount'] as num?)?.toInt() ?? 1,
+      virtualTerminal: (map['virtualTerminal'] as num?)?.toInt(),
+      activeTerminal: (map['activeTerminal'] as num?)?.toInt() ?? 0,
+      halted: (map['halted'] as bool?) ?? false,
+      supportsTargetControl:
+          (map['supportsTargetControl'] as bool?) ??
+          (backend != RttBackendKind.tcpServer),
+      supportsServerShare:
+          (map['supportsServerShare'] as bool?) ??
+          (backend != RttBackendKind.tcpServer),
+      serverRunning: (map['serverRunning'] as bool?) ?? false,
+      serverPort: (map['serverPort'] as num?)?.toInt() ?? 19021,
+      serverClients: (map['serverClients'] as num?)?.toInt() ?? 0,
+      endpoint: map['endpoint'] as String?,
+      targetDevice: map['targetDevice'] as String?,
+    );
+  }
+}
+
+/// 强类型 RTT 运行时控制指令。
+enum RttRuntimeAction {
+  reset('reset'),
+  halt('halt'),
+  go('go'),
+  rescanCb('rescanCb'),
+  startServer('startServer'),
+  stopServer('stopServer');
+
+  const RttRuntimeAction(this.wireName);
+
+  final String wireName;
+
+  static RttRuntimeAction? tryParse(String? raw) {
+    if (raw == null) return null;
+    for (final v in values) {
+      if (v.wireName == raw) return v;
+    }
+    return null;
+  }
+}
+
+/// 强类型 RTT 运行时修改补丁。
+class RttRuntimePatch {
+  const RttRuntimePatch({
+    this.setVirtualTerminal = false,
+    this.virtualTerminal,
+    this.upChannel,
+    this.downChannel,
+    this.action,
+    this.serverPort,
+  });
+
+  final bool setVirtualTerminal;
+  final int? virtualTerminal;
+  final int? upChannel;
+  final int? downChannel;
+  final RttRuntimeAction? action;
+  final int? serverPort;
+
+  Map<String, dynamic> toMap() => {
+    if (setVirtualTerminal) 'virtualTerminal': virtualTerminal,
+    if (upChannel != null) 'upChannel': upChannel,
+    if (downChannel != null) 'downChannel': downChannel,
+    if (action != null) 'action': action!.wireName,
+    if (serverPort != null) 'port': serverPort,
+  };
+
+  factory RttRuntimePatch.fromMap(Map<String, dynamic> map) => RttRuntimePatch(
+    setVirtualTerminal: map.containsKey('virtualTerminal'),
+    virtualTerminal: (map['virtualTerminal'] as num?)?.toInt(),
+    upChannel: (map['upChannel'] as num?)?.toInt(),
+    downChannel: (map['downChannel'] as num?)?.toInt(),
+    action: RttRuntimeAction.tryParse(map['action'] as String?),
+    serverPort: (map['port'] as num?)?.toInt(),
+  );
+}

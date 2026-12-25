@@ -53,7 +53,6 @@ Future<void> main() async {
     configurationStore: FileCommunicationConfigurationStore(),
     interfaceScanner: () => scanInterfaceEndpoints(SerialPortCatalog()),
   );
-  await runtime.initialize();
   final luaRuntime = LuaRuntime();
   final luaScriptStore = LuaScriptStore();
   final protocolLibrary = ProtocolLibrary(
@@ -61,32 +60,23 @@ Future<void> main() async {
     scriptStore: luaScriptStore,
   );
   final luaWorkspace = protocolLibrary.createLuaWorkspace();
-  try {
-    final supportDir = await getApplicationSupportDirectory();
-    final dataLayout = ClovecomDataLayout(supportDir);
-    await luaScriptStore.initialize(directory: dataLayout.scriptsDirectory);
-    await protocolLibrary.initialize(
-      file: dataLayout.protocolsLibraryFile,
-      scriptsDirectory: dataLayout.scriptsDirectory,
-    );
-  } catch (error) {
-    debugPrint('初始化协议与脚本库失败：$error');
-  }
-  CommRpcServer? guiRpcServer;
-  if (desktop) {
-    try {
-      final dataDir = await resolveClovecomDataDirectory();
-      final rpc = CommRpcServer.forGui(
-        dataDir: dataDir,
-        runtime: runtime,
-        protocolLibrary: protocolLibrary,
-      );
-      await rpc.start();
-      guiRpcServer = rpc;
-    } catch (error) {
-      debugPrint('启动 GUI 本地 CLI 附着 RPC 服务失败：$error');
-    }
-  }
+  // 并行初始化通信配置与协议/脚本库，缩短冷启动首帧等待时间。
+  await Future.wait([
+    runtime.initialize(),
+    () async {
+      try {
+        final supportDir = await getApplicationSupportDirectory();
+        final dataLayout = ClovecomDataLayout(supportDir);
+        await luaScriptStore.initialize(directory: dataLayout.scriptsDirectory);
+        await protocolLibrary.initialize(
+          file: dataLayout.protocolsLibraryFile,
+          scriptsDirectory: dataLayout.scriptsDirectory,
+        );
+      } catch (error) {
+        debugPrint('初始化协议与脚本库失败：$error');
+      }
+    }(),
+  ]);
   runApp(
     MyApp(
       runtime: runtime,
@@ -96,7 +86,7 @@ Future<void> main() async {
       luaWorkspace: luaWorkspace,
       ownsLuaWorkspace: true,
       manageWindow: desktop,
-      guiRpcServer: guiRpcServer,
+      startGuiRpcAfterFirstFrame: desktop,
     ),
   );
 }
@@ -112,12 +102,17 @@ class MyApp extends StatefulWidget {
     this.ownsLuaWorkspace = false,
     this.manageWindow = false,
     this.guiRpcServer,
+    this.startGuiRpcAfterFirstFrame = false,
     this.updateController,
     this.statusBar,
     this.createCh341Service,
   });
   final CommunicationRuntime? runtime;
-  final bool ownsRuntime, ownsProtocolLibrary, ownsLuaWorkspace, manageWindow;
+  final bool ownsRuntime,
+      ownsProtocolLibrary,
+      ownsLuaWorkspace,
+      manageWindow,
+      startGuiRpcAfterFirstFrame;
   final CommRpcServer? guiRpcServer;
   final ProtocolLibrary? protocolLibrary;
   final LuaWorkspaceService? luaWorkspace;
@@ -144,8 +139,13 @@ class _MyAppState extends State<MyApp>
   );
   final _themeController = FluentThemeController();
   final _backdropController = WindowsBackdropController();
+  late final Listenable _appThemeListenable = Listenable.merge([
+    _themeController,
+    _backdropController,
+  ]);
   late final StatusBarService _statusBar;
   late final bool _ownsStatusBar;
+  CommRpcServer? _guiRpcServer;
   AppUpdateController? _updateController;
   bool _ownsUpdateController = false;
   bool _closingWindow = false;
@@ -166,6 +166,7 @@ class _MyAppState extends State<MyApp>
     );
     _ownsStatusBar = widget.statusBar == null;
     _statusBar = widget.statusBar ?? StatusBarService();
+    _guiRpcServer = widget.guiRpcServer;
     if (widget.manageWindow) windowManager.addListener(this);
     _runtime.workspaceChanges.addListener(_configurationChanged);
     _themeController.addListener(_syncWindowBackdropTheme);
@@ -182,9 +183,32 @@ class _MyAppState extends State<MyApp>
       _ownsUpdateController = true;
       unawaited(_initAppUpdate());
     }
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _configurationChanged(),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _configurationChanged();
+      if (widget.startGuiRpcAfterFirstFrame && _guiRpcServer == null) {
+        unawaited(_startGuiRpcServer());
+      }
+    });
+  }
+
+  Future<void> _startGuiRpcServer() async {
+    try {
+      final dataDir = await resolveClovecomDataDirectory();
+      if (!mounted || _closingWindow) return;
+      final rpc = CommRpcServer.forGui(
+        dataDir: dataDir,
+        runtime: _runtime,
+        protocolLibrary: _protocolLibrary,
+      );
+      await rpc.start();
+      if (!mounted || _closingWindow) {
+        await rpc.shutdown();
+        return;
+      }
+      _guiRpcServer = rpc;
+    } catch (error) {
+      debugPrint('启动 GUI 本地 CLI 附着 RPC 服务失败：$error');
+    }
   }
 
   Future<void> _initBackdrop() async {
@@ -194,8 +218,9 @@ class _MyAppState extends State<MyApp>
   }
 
   void _syncWindowBackdropTheme() {
-    final active = _themeController.activeTheme;
-    final tokens = FluentDesignTokens.fromWinc(active);
+    final tokens = _themeController
+        .buildThemeData(micaActive: _backdropController.micaSupported)
+        .tokens;
     unawaited(
       _backdropController.syncTheme(
         isDark: tokens.isDark,
@@ -267,7 +292,7 @@ class _MyAppState extends State<MyApp>
     if (_closingWindow || _allowNativeClose) return;
     _closingWindow = true;
     try {
-      await widget.guiRpcServer?.shutdown();
+      await _guiRpcServer?.shutdown();
       await _runtime.flushConfiguration();
       await _quickCommands.flush();
       await _themeController.flush();
@@ -318,14 +343,14 @@ class _MyAppState extends State<MyApp>
     if (_ownsProtocolLibrary) _protocolLibrary.dispose();
     if (_ownsRuntime) {
       unawaited(
-        (widget.guiRpcServer?.shutdown() ?? Future<void>.value())
+        (_guiRpcServer?.shutdown() ?? Future<void>.value())
             .then((_) => _runtime.dispose())
             .catchError((Object error) {
               debugPrint('通信内核释放失败：$error');
             }),
       );
-    } else if (widget.guiRpcServer != null) {
-      unawaited(widget.guiRpcServer!.shutdown());
+    } else if (_guiRpcServer != null) {
+      unawaited(_guiRpcServer!.shutdown());
     }
     super.dispose();
   }
@@ -345,7 +370,7 @@ class _MyAppState extends State<MyApp>
     child: FluentThemeScope(
       controller: _themeController,
       child: ListenableBuilder(
-        listenable: Listenable.merge([_themeController, _backdropController]),
+        listenable: _appThemeListenable,
         builder: (context, _) {
           final micaActive = _backdropController.micaSupported;
           final fluentData = _themeController.buildThemeData(

@@ -166,7 +166,13 @@ class _BinLinkCommand extends Command<int> {
     if (!checkOnly) {
       final outFile = File(outputPath!);
       await outFile.parent.create(recursive: true);
-      await outFile.writeAsBytes(plan.bytes, flush: true);
+      final sink = outFile.openWrite();
+      try {
+        await plan.image.writeToSink(sink);
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
     }
 
     final crcHex = plan.outputCrc32 == null
@@ -184,14 +190,14 @@ class _BinLinkCommand extends Command<int> {
         'enabledCount': plan.enabledCount,
         'originalSize': plan.originalSize,
         'paddingBytes': plan.paddingBytes,
-        'outputSize': plan.bytes.length,
+        'outputSize': plan.image.length,
         'crc32': crcHex,
       });
     } else {
       ctx.output.writeln(
         '${checkOnly ? 'BIN 拼接规划校验通过' : 'BIN 拼接导出完成：$outputPath'}'
         '（基址 0x${plan.baseAddress.toRadixString(16).toUpperCase()}，'
-        '输出 ${plan.bytes.length} B，填充 ${plan.paddingBytes} B，CRC32=$crcHex）',
+        '输出 ${plan.image.length} B，填充 ${plan.paddingBytes} B，CRC32=$crcHex）',
       );
     }
     return CliExitCodes.success;

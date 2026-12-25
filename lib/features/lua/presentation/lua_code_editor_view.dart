@@ -46,11 +46,24 @@ class LuaCodeEditorView extends StatelessWidget {
     };
   }
 
+  static final Expando<CodeHighlightTheme> _themeCache =
+      Expando<CodeHighlightTheme>('luaCodeHighlightTheme');
+
+  static CodeHighlightTheme _resolveCodeTheme(
+    BuildContext context,
+    CodeSyntaxTokens code,
+  ) {
+    return _themeCache[code] ??= CodeHighlightTheme(
+      languages: {'lua': CodeHighlightThemeMode(mode: langLua)},
+      theme: buildHighlightTheme(context),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final code = tokens.code;
-    final highlightTheme = buildHighlightTheme(context);
+    final codeTheme = _resolveCodeTheme(context, code);
 
     return CodeEditor(
       key: const ValueKey('lua-re-editor'),
@@ -62,7 +75,7 @@ class LuaCodeEditorView extends StatelessWidget {
       onChanged: onChanged,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       style: CodeEditorStyle(
-        fontFamily: 'MapleMonoCN',
+        fontFamily: AppTypography.monoFontFamily,
         fontSize: FluentFontSizes.bodyCompact,
         fontHeight: 1.55,
         textColor: code.plain,
@@ -72,10 +85,7 @@ class LuaCodeEditorView extends StatelessWidget {
         cursorColor: code.cursor,
         cursorLineColor: code.highlightLine,
         chunkIndicatorColor: code.lineNumber,
-        codeTheme: CodeHighlightTheme(
-          languages: {'lua': CodeHighlightThemeMode(mode: langLua)},
-          theme: highlightTheme,
-        ),
+        codeTheme: codeTheme,
       ),
       indicatorBuilder:
           (context, editingController, chunkController, notifier) {
@@ -89,12 +99,12 @@ class LuaCodeEditorView extends StatelessWidget {
                     controller: editingController,
                     notifier: notifier,
                     textStyle: TextStyle(
-                      fontFamily: 'MapleMonoCN',
+                      fontFamily: AppTypography.monoFontFamily,
                       fontSize: FluentFontSizes.bodySm,
                       color: code.lineNumber,
                     ),
                     focusedTextStyle: TextStyle(
-                      fontFamily: 'MapleMonoCN',
+                      fontFamily: AppTypography.monoFontFamily,
                       fontSize: FluentFontSizes.bodySm,
                       fontWeight: FontWeight.w600,
                       color: code.focusedLineNumber,

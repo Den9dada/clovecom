@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -153,6 +154,82 @@ void main() {
       }
     }
     expect(violations, isEmpty, reason: violations.join('\n'));
+  });
+
+  test('lib/features/ 禁止硬编码字体族字面量（统一经 AppTypography 获取）', () {
+    final fontLiteral = RegExp(r'''['"](?:MapleMonoCN|MiSans)['"]''');
+    final violations = <String>[];
+    final featuresDir = Directory('lib/features');
+    if (featuresDir.existsSync()) {
+      for (final file
+          in featuresDir.listSync(recursive: true).whereType<File>()) {
+        if (!file.path.endsWith('.dart')) continue;
+        final lines = file.readAsLinesSync();
+        for (var i = 0; i < lines.length; i++) {
+          final line = lines[i].trim();
+          if (line.startsWith('//')) continue;
+          if (fontLiteral.hasMatch(line)) {
+            violations.add('${file.path}:${i + 1}: $line');
+          }
+        }
+      }
+    }
+    expect(
+      violations,
+      isEmpty,
+      reason: '业务模块禁止硬编码字体名，请改用 AppTypography：\n${violations.join('\n')}',
+    );
+  });
+
+  test('OverlayEntry 背景全屏关闭层禁止使用 HitTestBehavior.translucent', () {
+    final translucentBackdrop = RegExp(
+      r'Positioned\.fill\s*\(\s*child:\s*(?:GestureDetector|Listener)\s*\([^)]*HitTestBehavior\.translucent',
+      dotAll: true,
+    );
+    final violations = <String>[];
+    final libDir = Directory('lib');
+    for (final file in libDir.listSync(recursive: true).whereType<File>()) {
+      if (!file.path.endsWith('.dart')) continue;
+      final content = file.readAsStringSync();
+      if (!content.contains('OverlayEntry')) continue;
+      if (translucentBackdrop.hasMatch(content)) {
+        violations.add(file.path);
+      }
+    }
+    expect(
+      violations,
+      isEmpty,
+      reason:
+          'OverlayEntry 全屏关闭层须使用 HitTestBehavior.opaque 防止二次点击穿透重开：\n${violations.join('\n')}',
+    );
+  });
+
+  test('声明式打包清单 payload-manifest.json 结构与 profile 完整有效', () {
+    final file = File('scripts/packaging/payload-manifest.json');
+    expect(file.existsSync(), isTrue, reason: '缺少声明式打包清单');
+    final decoded = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+    final components = decoded['components'] as Map<String, dynamic>;
+    final profiles = decoded['profiles'] as Map<String, dynamic>;
+
+    expect(profiles.containsKey('full'), isTrue);
+    expect(profiles.containsKey('portable-exe'), isTrue);
+
+    for (final entry in profiles.entries) {
+      final list = (entry.value as List).cast<String>();
+      expect(list, isNotEmpty, reason: 'profile ${entry.key} 不能为空');
+      for (final comp in list) {
+        expect(
+          components.containsKey(comp),
+          isTrue,
+          reason: 'profile ${entry.key} 引用了未定义组件 $comp',
+        );
+      }
+    }
+    expect(
+      (profiles['portable-exe'] as List).contains('cli'),
+      isFalse,
+      reason: 'portable-exe 单 EXE 启动器不应包含不可达的 cli 组件',
+    );
   });
 }
 

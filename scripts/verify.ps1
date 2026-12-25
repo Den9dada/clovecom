@@ -22,16 +22,16 @@ try {
 
   if (-not $SkipFlutterTest) {
     Write-Host '==> [2/4] flutter test (root)' -ForegroundColor Cyan
-    flutter test
+    flutter test --timeout 60s --reporter compact
     if ($LASTEXITCODE -ne 0) { throw 'Flutter 测试失败' }
   }
 
   Write-Host '==> [3/4] dart test (packages/clovecom_core)' -ForegroundColor Cyan
-  dart test packages/clovecom_core/test
+  dart test --reporter compact packages/clovecom_core/test
   if ($LASTEXITCODE -ne 0) { throw 'clovecom_core 测试失败' }
 
   Write-Host '==> [4/4] dart test (packages/clovecom_cli)' -ForegroundColor Cyan
-  dart test packages/clovecom_cli/test
+  dart test --reporter compact packages/clovecom_cli/test
   if ($LASTEXITCODE -ne 0) { throw 'clovecom_cli 测试失败' }
 
   Write-Host '==> 全工作区验收通过' -ForegroundColor Green

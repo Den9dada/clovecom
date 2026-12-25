@@ -353,7 +353,11 @@ void main() {
             )
             .first,
       );
-      return (box.decoration as BoxDecoration).color;
+      return switch (box.decoration) {
+        FluentControlDecoration(:final color) => color,
+        BoxDecoration(:final color) => color,
+        _ => null,
+      };
     }
 
     expect(surfaceColor(), tokens.accentSubtle);
@@ -472,5 +476,136 @@ void main() {
     expect(comboPressedColor, tokens.controlFillTertiary);
     await comboPress.up();
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('FluentComboBox 与 FluentMenuButton 再次点击触发区应收回浮层而非重新弹出', (
+    tester,
+  ) async {
+    int selected = 1;
+    await tester.pumpWidget(
+      wrap(
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 180,
+              child: FluentComboBox<int>(
+                value: selected,
+                items: const [
+                  FluentComboItem(value: 1, label: '串口 COM1'),
+                  FluentComboItem(value: 2, label: '串口 COM2'),
+                ],
+                onChanged: (v) => selected = v,
+              ),
+            ),
+            const SizedBox(width: 16),
+            FluentMenuButton<String>(
+              entries: const [
+                FluentMenuItem(value: 'a', label: '菜单项A'),
+                FluentMenuItem(value: 'b', label: '菜单项B'),
+              ],
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                child: Text('更多操作'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. FluentComboBox：首次点击弹出，再次点击原位置收回
+    final comboCenter = tester.getCenter(find.byType(FluentComboBox<int>));
+    await tester.tapAt(comboCenter);
+    await tester.pumpAndSettle();
+    expect(find.text('串口 COM2'), findsOneWidget);
+
+    await tester.tapAt(comboCenter);
+    await tester.pumpAndSettle();
+    expect(find.text('串口 COM2'), findsNothing);
+
+    // 2. FluentMenuButton：首次点击弹出，再次点击原位置收回
+    final menuCenter = tester.getCenter(find.text('更多操作'));
+    await tester.tapAt(menuCenter);
+    await tester.pumpAndSettle();
+    expect(find.text('菜单项A'), findsOneWidget);
+
+    await tester.tapAt(menuCenter);
+    await tester.pumpAndSettle();
+    expect(find.text('菜单项A'), findsNothing);
+  });
+
+  testWidgets('FluentComboBox 宽度足够时对齐选择框，不足时自动适度拓宽完整显示内容', (
+    tester,
+  ) async {
+    int wideVal = 1;
+    int narrowVal = 1;
+    await tester.pumpWidget(
+      wrap(
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 240,
+              child: FluentComboBox<int>(
+                key: const ValueKey('wide-combo'),
+                expand: true,
+                value: wideVal,
+                items: const [
+                  FluentComboItem(value: 1, label: '短项A'),
+                  FluentComboItem(value: 2, label: '短项B'),
+                ],
+                onChanged: (v) => wideVal = v,
+              ),
+            ),
+            const SizedBox(width: 24),
+            SizedBox(
+              width: 80,
+              child: FluentComboBox<int>(
+                key: const ValueKey('narrow-combo'),
+                expand: true,
+                value: narrowVal,
+                items: const [
+                  FluentComboItem(value: 1, label: '文本(T)'),
+                  FluentComboItem(value: 2, label: '比较长的下拉选项名称完整展示'),
+                ],
+                onChanged: (v) => narrowVal = v,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. 选择框 240px 足以容纳短选项 -> 下拉列表宽度严格对齐 240px
+    final wideBox = tester.getRect(find.byKey(const ValueKey('wide-combo')));
+    await tester.tapAt(wideBox.center);
+    await tester.pumpAndSettle();
+    final wideItemRect = tester.getRect(
+      find.ancestor(
+        of: find.text('短项B'),
+        matching: find.byType(SingleChildScrollView),
+      ),
+    );
+    // 面板含左右各 4px padding（DecoratedBox 边框绘制不占布局宽），因此面板总宽 == wideBox.width
+    expect(wideItemRect.width + 8, closeTo(wideBox.width, 0.5));
+    await tester.tapAt(wideBox.center);
+    await tester.pumpAndSettle();
+
+    // 2. 选择框 80px 不足以容纳长选项 -> 下拉列表自动拓宽至大于 80px
+    final narrowBox = tester.getRect(
+      find.byKey(const ValueKey('narrow-combo')),
+    );
+    await tester.tapAt(narrowBox.center);
+    await tester.pumpAndSettle();
+    final narrowItemRect = tester.getRect(
+      find.ancestor(
+        of: find.text('比较长的下拉选项名称完整展示'),
+        matching: find.byType(SingleChildScrollView),
+      ),
+    );
+    expect(narrowItemRect.width, greaterThan(narrowBox.width + 40));
   });
 }

@@ -1,15 +1,18 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
-import 'package:clovecom_core/features/communication/domain/interface_params.dart';
+import 'package:clovecom_core/features/communication/application/communication_transport.dart'
+    show InterfaceRegistry;
 
 import '../../../shared/fluent/fluent.dart';
 import '../application/communication_sessions.dart';
 import '../application/quick_command_catalog.dart';
 import '../application/quick_command_runner.dart';
 import '../application/session_layout.dart';
+import 'communication_session_list.dart' show showSessionContextMenu;
 import 'session/session_focus_mode.dart';
 import 'session/session_shortcuts.dart';
 import 'session_tag_picker.dart';
@@ -479,22 +482,33 @@ class _GroupView extends StatefulWidget {
 }
 
 class _GroupViewState extends State<_GroupView> {
-  bool _tabBarHover = false;
-  SessionDrop? _bodyHoverDrop;
+  final ValueNotifier<bool> _tabBarHover = ValueNotifier(false);
+  final ValueNotifier<SessionDrop?> _bodyHoverDrop = ValueNotifier(null);
+  late final Listenable _hoverListenable = Listenable.merge([
+    _tabBarHover,
+    _bodyHoverDrop,
+  ]);
 
   SessionGroup get group => widget.group;
   CommunicationSessions get sessions => widget.sessions;
   SessionDrop? get _activeDrop =>
-      _tabBarHover ? SessionDrop.tabs : _bodyHoverDrop;
+      _tabBarHover.value ? SessionDrop.tabs : _bodyHoverDrop.value;
 
   @override
   void didUpdateWidget(covariant _GroupView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.group, widget.group) ||
         !identical(oldWidget.sessions, widget.sessions)) {
-      _tabBarHover = false;
-      _bodyHoverDrop = null;
+      _tabBarHover.value = false;
+      _bodyHoverDrop.value = null;
     }
+  }
+
+  @override
+  void dispose() {
+    _tabBarHover.dispose();
+    _bodyHoverDrop.dispose();
+    super.dispose();
   }
 
   SessionDrop? _resolveBodyDrop(
@@ -525,7 +539,17 @@ class _GroupViewState extends State<_GroupView> {
     final isMultiSplit = sessions.layout.groups.length > 1;
     final isFocusedPane =
         isMultiSplit && active != null && sessions.activeSession?.id == active;
-    final activeDrop = _activeDrop;
+    final tabStripChild = SizedBox(
+      height: 27,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [for (final id in group.tabs) _tab(context, id)],
+        ),
+      ),
+    );
     return DecoratedBox(
       decoration: BoxDecoration(
         border: Border(
@@ -564,20 +588,12 @@ class _GroupViewState extends State<_GroupView> {
                             target: group,
                             drop: SessionDrop.tabs,
                           );
-                          if (accept && !_tabBarHover) {
-                            setState(() => _tabBarHover = true);
-                          }
+                          if (accept) _tabBarHover.value = true;
                           return accept;
                         },
-                        onLeave: (_) {
-                          if (_tabBarHover) {
-                            setState(() => _tabBarHover = false);
-                          }
-                        },
+                        onLeave: (_) => _tabBarHover.value = false,
                         onAcceptWithDetails: (details) {
-                          if (_tabBarHover) {
-                            setState(() => _tabBarHover = false);
-                          }
+                          _tabBarHover.value = false;
                           if (canAcceptSessionDrop(
                             sessions: sessions,
                             draggedId: details.data,
@@ -591,26 +607,31 @@ class _GroupViewState extends State<_GroupView> {
                             );
                           }
                         },
-                        builder: (context, _, _) => DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: _tabBarHover
-                                ? tokens.accentSubtle
-                                : tokens.bgSidebar,
-                            border: Border(
-                              bottom: BorderSide(color: tokens.borderSubtle),
+                        builder: (context, _, _) => GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onSecondaryTapUp: (details) => unawaited(
+                            showSessionContextMenu(
+                              context: context,
+                              sessions: sessions,
+                              globalPosition: details.globalPosition,
+                              targetGroup: group,
                             ),
                           ),
-                          child: SizedBox(
-                            height: 34,
-                            child: SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  for (final id in group.tabs)
-                                    _tab(context, id),
-                                ],
+                          child: ValueListenableBuilder<bool>(
+                            valueListenable: _tabBarHover,
+                            child: tabStripChild,
+                            builder: (context, hovered, child) => DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: hovered
+                                    ? tokens.accentSubtle
+                                    : tokens.bgSidebar,
+                                border: Border(
+                                  bottom: BorderSide(
+                                    color: tokens.borderSubtle,
+                                  ),
+                                ),
                               ),
+                              child: child,
                             ),
                           ),
                         ),
@@ -628,28 +649,22 @@ class _GroupViewState extends State<_GroupView> {
                           target: group,
                         );
                         if (!accept) return false;
-                        final next = _resolveBodyDrop(dropContext, details);
-                        if (next != _bodyHoverDrop) {
-                          setState(() => _bodyHoverDrop = next);
-                        }
+                        _bodyHoverDrop.value = _resolveBodyDrop(
+                          dropContext,
+                          details,
+                        );
                         return true;
                       },
                       onMove: (details) {
-                        final next = _resolveBodyDrop(dropContext, details);
-                        if (next != _bodyHoverDrop) {
-                          setState(() => _bodyHoverDrop = next);
-                        }
+                        _bodyHoverDrop.value = _resolveBodyDrop(
+                          dropContext,
+                          details,
+                        );
                       },
-                      onLeave: (_) {
-                        if (_bodyHoverDrop != null) {
-                          setState(() => _bodyHoverDrop = null);
-                        }
-                      },
+                      onLeave: (_) => _bodyHoverDrop.value = null,
                       onAcceptWithDetails: (details) {
                         final drop = _resolveBodyDrop(dropContext, details);
-                        if (_bodyHoverDrop != null) {
-                          setState(() => _bodyHoverDrop = null);
-                        }
+                        _bodyHoverDrop.value = null;
                         if (drop != null) {
                           sessions.move(details.data, group, drop);
                         }
@@ -718,11 +733,17 @@ class _GroupViewState extends State<_GroupView> {
                 ),
               ],
             ),
-            if (activeDrop != null)
-              _SessionDropPreviewOverlay(
-                drop: activeDrop,
-                paneSize: constraints.biggest,
-              ),
+            ListenableBuilder(
+              listenable: _hoverListenable,
+              builder: (context, _) {
+                final drop = _activeDrop;
+                if (drop == null) return const SizedBox.shrink();
+                return _SessionDropPreviewOverlay(
+                  drop: drop,
+                  paneSize: constraints.biggest,
+                );
+              },
+            ),
           ],
         ),
       ),
@@ -741,28 +762,12 @@ class _GroupViewState extends State<_GroupView> {
 
   static String _connectionSummary(ConnectionSnapshot connection) {
     final def = connection.definition;
+    final detail = InterfaceRegistry.standard.describe(def);
     if (def.isSerial && def.serial != null) {
-      final s = def.serial!;
-      final parity = switch (s.parity) {
-        1 => 'O',
-        2 => 'E',
-        3 => 'M',
-        4 => 'S',
-        _ => 'N',
-      };
-      final port = s.serialPort.trim().toUpperCase();
-      return '${port.isEmpty ? connection.name : port} · ${s.baudRate} ${s.dataBits}$parity${s.stopBits}';
+      final port = def.serial!.serialPort.trim().toUpperCase();
+      return '${port.isEmpty ? connection.name : port} · $detail';
     }
-    return switch (def.protocol) {
-      InterfaceProtocol.tcpClient =>
-        'TCP · ${def.tcpClient.remoteHost}:${def.tcpClient.remotePort}',
-      InterfaceProtocol.tcpServer => 'TCP Server · :${def.tcpServer.localPort}',
-      InterfaceProtocol.udp =>
-        def.udp.mode == UdpMode.broadcast
-            ? 'UDP 广播 · ${def.udp.broadcastHost}:${def.udp.broadcastPort}'
-            : 'UDP · ${def.udp.unicastHost}:${def.udp.unicastPort}',
-      _ => connection.name,
-    };
+    return detail;
   }
 
   Widget _tab(BuildContext context, String id) {
@@ -825,6 +830,15 @@ class _GroupViewState extends State<_GroupView> {
         active: active,
         labelColor: labelColor,
         onTap: () => sessions.activate(group, id),
+        onSecondaryTapUp: (details) => unawaited(
+          showSessionContextMenu(
+            context: context,
+            sessions: sessions,
+            globalPosition: details.globalPosition,
+            connection: connection,
+            targetGroup: group,
+          ),
+        ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -875,6 +889,7 @@ class _SessionTabStripItem extends StatefulWidget {
     required this.active,
     required this.labelColor,
     required this.onTap,
+    this.onSecondaryTapUp,
     required this.child,
   });
 
@@ -882,6 +897,7 @@ class _SessionTabStripItem extends StatefulWidget {
   final bool active;
   final Color labelColor;
   final VoidCallback onTap;
+  final GestureTapUpCallback? onSecondaryTapUp;
   final Widget child;
 
   @override
@@ -915,6 +931,7 @@ class _SessionTabStripItemState extends State<_SessionTabStripItem> {
         onTapUp: (_) => setState(() => _pressed = false),
         onTapCancel: () => setState(() => _pressed = false),
         onTap: widget.onTap,
+        onSecondaryTapUp: widget.onSecondaryTapUp,
         child: DecoratedBox(
           key: widget.stripeKey,
           decoration: BoxDecoration(

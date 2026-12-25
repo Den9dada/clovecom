@@ -36,6 +36,7 @@ import '../../../shared/fluent/fluent.dart';
 import '../../protocol_editor/protocol_editor.dart';
 import '../application/communication_sessions.dart';
 import '../application/debug_session_controller.dart';
+import '../application/debug_viewport_anchor_model.dart';
 import '../application/session_history.dart';
 import '../application/session_history_search.dart';
 import 'terminal/terminal_text_highlighter.dart';
@@ -425,10 +426,17 @@ class _DataViewState extends State<CommunicationSessionDataView>
     _liveFramePacer.cancelPending(this);
     _scroll.nextLayoutOffset = null;
     _scrollbarPreview.value = null;
-    _scroll.cancelPendingWheel();
+    _scroll.stopActivity();
     _wheelRemainder = 0;
     if (resetController) {
       _debug.resetWindow();
+      _historyThumbModel.reset();
+      _observedAvgRecordHeight = null;
+      _lastStableFraction = 1.0;
+    }
+    if (_following) {
+      session.historyAnchor = null;
+      _lastStableFraction = 1.0;
     }
     _historySeekLayout = false;
     _center = null;
@@ -553,16 +561,20 @@ class _DataViewState extends State<CommunicationSessionDataView>
     _scrollToTail(force: true);
   }
 
+  static const _anchorModel = DebugViewportAnchorModel(
+    unmeasuredViewportRows: _unmeasuredViewportRows,
+  );
+
   bool _estimatedOverflow() {
-    final count = _projection.length;
-    if (count == 0) return false;
-    final rowHeight = display.fontSize * 1.4 + 2;
     final viewport = _scroll.hasClients && _scroll.position.hasViewportDimension
         ? _scroll.position.viewportDimension
         : null;
-    return viewport != null
-        ? count * rowHeight > viewport + 1
-        : count >= _unmeasuredViewportRows;
+    return _anchorModel.estimateOverflow(
+      rows: _projection,
+      fontSize: display.fontSize,
+      hex: display.hex,
+      viewportHeight: viewport,
+    );
   }
 
   bool _hasTopGapInTail() {
@@ -581,13 +593,15 @@ class _DataViewState extends State<CommunicationSessionDataView>
   }
 
   void _syncTailLayout(ScrollMetrics metrics) {
-    if (_tailSyncScheduled || !_following || _selection.hasText) return;
-    final needsPromote = !_tailLayout && metrics.maxScrollExtent > 0.5;
-    final needsCheckDemote =
-        _tailLayout &&
-        metrics.minScrollExtent == 0 &&
-        metrics.maxScrollExtent == 0;
-    if (!needsPromote && !needsCheckDemote) return;
+    if (_tailSyncScheduled) return;
+    final action = _anchorModel.evaluateTailTransition(
+      tailLayout: _tailLayout,
+      following: _following,
+      hasSelection: _selection.hasText,
+      minScrollExtent: metrics.minScrollExtent,
+      maxScrollExtent: metrics.maxScrollExtent,
+    );
+    if (action == TailLayoutAction.none) return;
     _tailSyncScheduled = true;
     final generation = _generation;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -888,6 +902,19 @@ class _DataViewState extends State<CommunicationSessionDataView>
     _towardsOlder = delta < 0;
     if (delta < 0 && _following) {
       _debug.enterBrowseMode();
+      // 离开跟底瞬间同步捕获当前视口真实锚点，消除等待 postFrameCallback 期间
+      // historyAnchor 为空或残留旧序号导致滚动条滑块向上闪跳一帧再弹回的异常。
+      if (_visibleAnchor() case final anchor?) {
+        session.historyAnchor = anchor;
+        _scrollbarAnchor.value = anchor.sequence;
+      } else if (_window.lastOrNull case final tail?) {
+        session.historyAnchor = (
+          sequence: tail.sequence,
+          byteOffset: 0,
+          offset: 0,
+        );
+        _scrollbarAnchor.value = tail.sequence;
+      }
       // 滚动通知在布局后发出，工具栏在下一帧更新。
       final generation = _generation;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -943,9 +970,10 @@ class _DataViewState extends State<CommunicationSessionDataView>
       last: last,
     );
     if (plan.returnToLatest) {
-      if (_scrollbarPreview.value != 1) {
+      _scrollbarPreview.value = 1;
+      // 拖拽中途滑到底部绝不重建视口壳，等松手 _endHistoryDrag 时再切回跟底。
+      if (!_draggingScrollbar && !_following) {
         _returnToLatest();
-        _scrollbarPreview.value = 1;
       }
       return;
     }
@@ -1084,9 +1112,61 @@ class _DataViewState extends State<CommunicationSessionDataView>
   }
 
   bool _draggingScrollbar = false;
+  bool _hoveringScrollbar = false;
+  final StableScrollbarThumbModel _historyThumbModel =
+      StableScrollbarThumbModel();
+  double? _observedAvgRecordHeight;
+  double _lastStableFraction = 1.0;
+  double? _pendingLocalSeekFraction;
+  bool _localSeekScheduled = false;
+
+  void _applyLocalSeek(double value) {
+    final currentPosition = _scroll.hasClients ? _scroll.position : null;
+    if (currentPosition == null || !currentPosition.hasContentDimensions) {
+      return;
+    }
+    _wheelRemainder = 0;
+    if (value < 0.999 && _following) {
+      _debug.enterBrowseMode();
+      _chromeChanges.value++;
+    }
+    final min = currentPosition.minScrollExtent;
+    final extent = currentPosition.maxScrollExtent - min;
+    if (extent > 0) {
+      currentPosition.jumpTo((min + extent * value).clamp(min, min + extent));
+    }
+  }
+
+  void _scheduleLocalSeek(double value) {
+    _pendingLocalSeekFraction = value;
+    if (_localSeekScheduled) return;
+    _localSeekScheduled = true;
+    // 高刷鼠标拖拽时按帧合并 jumpTo，每帧至多一次 SliverList 重排，彻底消除卡顿。
+    SchedulerBinding.instance.scheduleFrameCallback((_) {
+      _localSeekScheduled = false;
+      final pending = _pendingLocalSeekFraction;
+      _pendingLocalSeekFraction = null;
+      if (mounted && pending != null) {
+        _applyLocalSeek(pending);
+      }
+    });
+  }
 
   void _endHistoryDrag() {
+    final endedAtTail = _scrollbarPreview.value == 1;
+    final pendingLocal = _pendingLocalSeekFraction;
+    _pendingLocalSeekFraction = null;
+    if (pendingLocal != null) {
+      _applyLocalSeek(pendingLocal);
+    }
     _draggingScrollbar = false;
+    _historyThumbModel.endDrag();
+    _chromeChanges.value++;
+    if (endedAtTail && !_following) {
+      _scrollbarPreview.value = null;
+      _returnToLatest();
+      return;
+    }
     _requestHistorySeek();
     if (_scrollbarPreview.value == 1 || !_debug.isSeeking) {
       _scrollbarPreview.value = null;
@@ -1139,8 +1219,11 @@ class _DataViewState extends State<CommunicationSessionDataView>
     );
   }
 
-  double _estimatedVisibleRows(double viewport) =>
-      math.max(1.0, viewport / (display.fontSize * 1.4 + 2));
+  double _estimatedVisibleRows(double viewport) {
+    final fallbackHeight = display.fontSize * 1.4 + 2;
+    final rowHeight = _observedAvgRecordHeight ?? fallbackHeight;
+    return math.max(1.0, viewport / math.max(fallbackHeight * 0.5, rowHeight));
+  }
 
   Widget _historyScrollbar(
     FluentDesignTokens tokens,
@@ -1180,44 +1263,77 @@ class _DataViewState extends State<CommunicationSessionDataView>
       final sequence = atBeginning
           ? range.first
           : session.historyAnchor?.sequence ??
-                _window.firstOrNull?.sequence ??
-                range.first;
-      final fraction =
-          _scrollbarPreview.value ??
-          (local
-              ? ((position!.pixels - position.minScrollExtent) / extent).clamp(
-                  0.0,
-                  1.0,
-                )
-              : _following || atTail || total == 1
-              ? 1.0
-              : ((sequence - range.first) / (total - 1)).clamp(0.0, 1.0));
+                _window.lastOrNull?.sequence ??
+                range.last;
+      final scrollableRecords = math.max(1.0, total - visible);
+      final double fraction;
+      if (_scrollbarPreview.value case final preview?) {
+        fraction = preview;
+      } else if (_following) {
+        // 跟底模式下无论 local 为 true 还是 false，恒锁定在 1.0，
+        // 避免持续收包新行插入尚未追底的瞬态帧把滑块向上闪拉一格。
+        fraction = 1.0;
+      } else if (_correcting) {
+        // _recenter 切换 anchor: 1 -> 0 过渡帧期间冻结坐标，不读瞬态像素。
+        fraction = _lastStableFraction;
+      } else if (local) {
+        fraction = ((position!.pixels - position.minScrollExtent) / extent)
+            .clamp(0.0, 1.0);
+      } else if (atTail || total <= 1) {
+        fraction = 1.0;
+      } else if (atBeginning) {
+        fraction = 0.0;
+      } else {
+        // sequence 为视口顶部序号，最底部时约等于 range.last - visible + 1，
+        // 分母使用 total - visible 消除滚离底部 1 像素就跳空一整屏的断层。
+        fraction = ((sequence - range.first) / scrollableRecords).clamp(
+          0.0,
+          1.0,
+        );
+      }
+      _lastStableFraction = fraction;
       void seekFraction(double value) {
         final current = _historyRange;
         if (current == null) return;
+        final clamped = value.clamp(0.0, 1.0);
+        // 拖拽期间无论 local 真假，滑块位置 100% 由 _scrollbarPreview 驱动，
+        // 彻底切断变高 SliverList 估算漂移对滑块的反向拉扯，实现 1:1 跟手。
+        if (_draggingScrollbar) {
+          _scrollbarPreview.value = clamped;
+        }
         final currentPosition = _scroll.hasClients ? _scroll.position : null;
         if (currentPosition != null &&
             currentPosition.hasContentDimensions &&
             _debug.coversHistory(current)) {
-          _wheelRemainder = 0;
-          final min = currentPosition.minScrollExtent;
-          final extent = currentPosition.maxScrollExtent - min;
-          currentPosition.jumpTo(min + extent * value);
+          if (_draggingScrollbar) {
+            _scheduleLocalSeek(clamped);
+          } else {
+            _applyLocalSeek(clamped);
+          }
         } else {
-          _seekFraction(value, current.first, current.last);
+          _seekFraction(clamped, current.first, current.last);
         }
       }
 
       return LayoutBuilder(
         builder: (context, constraints) {
           final height = constraints.maxHeight;
+          if (local && _window.isNotEmpty && viewport > 0) {
+            final sampleAvg = (viewport + extent) / _window.length;
+            if (sampleAvg.isFinite && sampleAvg > 0) {
+              _observedAvgRecordHeight = _observedAvgRecordHeight == null
+                  ? sampleAvg
+                  : (_observedAvgRecordHeight! * 0.8 + sampleAvg * 0.2);
+            }
+          }
           final ratio = local
               ? viewport / (viewport + extent)
               : visible / total;
-          final thumb = (height * ratio)
-              .clamp(math.min(28.0, height), height)
-              .toDouble();
-          final travel = height - thumb;
+          final thumb = _historyThumbModel.resolveThumbLength(
+            trackLength: height,
+            rawRatio: ratio,
+          );
+          final travel = (height - thumb).clamp(0.0, height);
           final top = travel * fraction;
           void seek(double y) {
             if (travel > 0) {
@@ -1243,9 +1359,21 @@ class _DataViewState extends State<CommunicationSessionDataView>
                 : null,
             child: MouseRegion(
               cursor: travel > 0 ? SystemMouseCursors.click : MouseCursor.defer,
-              onEnter: travel > 0 && !local
-                  ? (_) => unawaited(_preloadOldestHistory())
-                  : null,
+              onEnter: (_) {
+                if (!_hoveringScrollbar) {
+                  _hoveringScrollbar = true;
+                  _chromeChanges.value++;
+                }
+                if (travel > 0 && !local) {
+                  unawaited(_preloadOldestHistory());
+                }
+              },
+              onExit: (_) {
+                if (_hoveringScrollbar) {
+                  _hoveringScrollbar = false;
+                  _chromeChanges.value++;
+                }
+              },
               child: GestureDetector(
                 key: ValueKey('session-history-scrollbar-${session.id}'),
                 behavior: HitTestBehavior.opaque,
@@ -1257,6 +1385,9 @@ class _DataViewState extends State<CommunicationSessionDataView>
                 },
                 onVerticalDragStart: (event) {
                   _draggingScrollbar = true;
+                  _historyThumbModel.beginDrag(fallbackThumbLength: thumb);
+                  _scrollbarPreview.value = fraction;
+                  _chromeChanges.value++;
                   final y = event.localPosition.dy;
                   final onThumb = y >= top && y <= top + thumb;
                   _dragOffset = onThumb ? y - top : thumb / 2;
@@ -1270,22 +1401,46 @@ class _DataViewState extends State<CommunicationSessionDataView>
                 child: Stack(
                   children: [
                     Positioned.fill(
-                      child: ColoredBox(
-                        color: scheme.scrollbarTrack ?? tokens.bgControl,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 140),
+                        curve: Curves.easeOutCubic,
+                        color: (_hoveringScrollbar || _draggingScrollbar)
+                            ? (scheme.scrollbarTrack ?? tokens.bgControl)
+                            : (scheme.scrollbarTrack ?? tokens.bgControl)
+                                  .withValues(alpha: 0.45),
                       ),
                     ),
+                    // 位置与高度使用普通 Positioned 保持拖拽和滚轮 1:1 零延迟跟手；
+                    // 长度平滑由 _historyThumbModel 在数学层完成，样式过渡仅作用于粗细与配色。
                     Positioned(
                       top: top,
                       height: thumb,
-                      left: 3,
-                      right: 3,
-                      child: DecoratedBox(
-                        key: ValueKey('session-history-thumb-${session.id}'),
-                        decoration: BoxDecoration(
-                          color:
-                              scheme.scrollbarThumb ??
-                              tokens.textSecondary.withValues(alpha: 0.55),
-                          borderRadius: BorderRadius.circular(4),
+                      left: 0,
+                      right: 0,
+                      child: AnimatedPadding(
+                        duration: const Duration(milliseconds: 140),
+                        curve: Curves.easeOutCubic,
+                        padding: EdgeInsets.symmetric(
+                          horizontal:
+                              (_hoveringScrollbar || _draggingScrollbar)
+                              ? 2.0
+                              : 3.5,
+                        ),
+                        child: AnimatedContainer(
+                          key: ValueKey('session-history-thumb-${session.id}'),
+                          duration: const Duration(milliseconds: 140),
+                          curve: Curves.easeOutCubic,
+                          decoration: BoxDecoration(
+                            color: (_hoveringScrollbar || _draggingScrollbar)
+                                ? (scheme.scrollbarThumb ??
+                                          tokens.textSecondary)
+                                      .withValues(alpha: 0.78)
+                                : (scheme.scrollbarThumb ??
+                                      tokens.textSecondary.withValues(
+                                        alpha: 0.45,
+                                      )),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
                         ),
                       ),
                     ),
@@ -2304,6 +2459,11 @@ class _HistoryScrollController extends ScrollController {
     if (hasClients) (position as _HistoryScrollPosition).cancelPendingWheel();
   }
 
+  /// 立即终止待处理的滚轮批处理与在途惯性/动画滚动，避免跳转回底后继续被惯性拉回。
+  void stopActivity() {
+    if (hasClients) (position as _HistoryScrollPosition).stopActivity();
+  }
+
   @override
   ScrollPosition createScrollPosition(
     ScrollPhysics physics,
@@ -2381,6 +2541,11 @@ class _HistoryScrollPosition extends ScrollPositionWithSingleContext {
     _pendingWheel = 0;
   }
 
+  void stopActivity() {
+    cancelPendingWheel();
+    goIdle();
+  }
+
   @override
   void beginActivity(ScrollActivity? newActivity) {
     cancelPendingWheel();
@@ -2398,6 +2563,7 @@ class _HistoryScrollPosition extends ScrollPositionWithSingleContext {
     final target = controller.nextLayoutOffset;
     if (target != null) {
       controller.nextLayoutOffset = null;
+      cancelPendingWheel();
       correctBy(target - pixels);
     }
     return super.applyViewportDimension(viewportDimension);

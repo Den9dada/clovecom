@@ -401,9 +401,9 @@ class UdpTransport implements CommunicationTransport {
             final datagram = _socket.receive();
             if (datagram == null) break;
             if (!_pump.hasIncomingListener) continue;
-            final bytes = Uint8List.fromList(datagram.data);
+            // RawDatagramSocket.receive() 每次返回独立的 Uint8List 报文，直接移交所有权避免二次拷贝。
             _pump.feedOwned(
-              bytes,
+              datagram.data,
               peer: '${datagram.address.address}:${datagram.port}',
               datagram: true,
             );

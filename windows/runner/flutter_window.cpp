@@ -66,14 +66,15 @@ uint32_t RgbToColorRef(int64_t rgb) {
 
 UINT GetWindowDpiSafe(HWND hwnd) {
   using GetDpiForWindowFn = UINT(WINAPI*)(HWND);
-  HMODULE user32 = GetModuleHandleW(L"user32.dll");
-  if (user32) {
-    auto* fn = reinterpret_cast<GetDpiForWindowFn>(
-        GetProcAddress(user32, "GetDpiForWindow"));
-    if (fn) {
-      UINT dpi = fn(hwnd);
-      if (dpi > 0) return dpi;
-    }
+  static const GetDpiForWindowFn get_dpi_for_window = []() -> GetDpiForWindowFn {
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    return user32 ? reinterpret_cast<GetDpiForWindowFn>(
+                        GetProcAddress(user32, "GetDpiForWindow"))
+                  : nullptr;
+  }();
+  if (get_dpi_for_window) {
+    UINT dpi = get_dpi_for_window(hwnd);
+    if (dpi > 0) return dpi;
   }
   HDC hdc = GetDC(hwnd);
   UINT dpi = hdc ? static_cast<UINT>(GetDeviceCaps(hdc, LOGPIXELSX)) : 96;

@@ -76,6 +76,7 @@ class CommunicationRuntime extends CoreChangeNotifier implements CommGateway {
       _interfaceScan = InterfaceScanResult(
         serialPorts: List.unmodifiable(interfaces.serialPorts),
         nics: List.unmodifiable(interfaces.nics),
+        rtt: interfaces.rtt,
         serialWarning: interfaces.serialWarning,
         nicWarning: interfaces.nicWarning,
       );
@@ -103,6 +104,7 @@ class CommunicationRuntime extends CoreChangeNotifier implements CommGateway {
       _interfaceScan = InterfaceScanResult(
         serialPorts: _interfaceScan?.serialPorts ?? const [],
         nics: _interfaceScan?.nics ?? const [],
+        rtt: _interfaceScan?.rtt ?? const RttEnvironmentScan.empty(),
         serialWarning: '接口扫描失败：$error',
         nicWarning: '接口扫描失败：$error',
       );
@@ -455,6 +457,27 @@ class CommunicationRuntime extends CoreChangeNotifier implements CommGateway {
 
   Future<void> closeConnection(String id) =>
       _connectionLifecycle.close(_connections[id]!);
+
+  /// 读取底层传输适配器暴露的运行时状态（如 RTT 控制块地址、通道、Halt 状态）。
+  Future<Map<String, dynamic>?> readConnectionRuntime(String id) async {
+    final transport = _connections[id]?.transport;
+    if (transport case final RuntimeControlCommunicationTransport ctrl) {
+      return ctrl.readRuntime();
+    }
+    return null;
+  }
+
+  /// 向底层传输适配器下发运行时控制指令（如 RTT 通道切换、虚拟终端过滤、Reset/Halt）。
+  Future<Map<String, dynamic>?> writeConnectionRuntime(
+    String id,
+    Map<String, dynamic> patch,
+  ) async {
+    final transport = _connections[id]?.transport;
+    if (transport case final RuntimeControlCommunicationTransport ctrl) {
+      return ctrl.writeRuntime(patch);
+    }
+    return null;
+  }
 
   Future<SerialWriteResult> _enqueue(
     String id,

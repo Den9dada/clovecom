@@ -72,8 +72,14 @@ class _SerialPortInputState extends State<SerialPortInput> {
                   link: _link,
                   showWhenUnlinked: false,
                   offset: Offset(0, box.size.height + 4),
-                  child: SizedBox(
-                    width: box.size.width,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minWidth: box.size.width,
+                      maxWidth: box.size.width > 460.0
+                          ? box.size.width
+                          : 460.0,
+                      maxHeight: 320,
+                    ),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         color: tokens.bgElevated,
@@ -93,44 +99,49 @@ class _SerialPortInputState extends State<SerialPortInput> {
                           animation: widget.directory,
                           builder: (context, _) {
                             final scan = widget.directory.snapshot;
-                            return ConstrainedBox(
-                              constraints: const BoxConstraints(maxHeight: 320),
-                              child: ListView(
+                            return Padding(
+                              padding: const EdgeInsets.all(4),
+                              child: SingleChildScrollView(
                                 primary: false,
-                                shrinkWrap: true,
-                                padding: const EdgeInsets.all(4),
-                                children: [
-                                  if (widget.directory.warning != null)
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 8,
-                                      ),
-                                      child: Text(
-                                        widget.directory.warning!,
-                                        style: fluentText(
-                                          size: FluentFontSizes.bodyMd,
-                                          color: tokens.statusError,
+                                child: IntrinsicWidth(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      if (widget.directory.warning != null)
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 8,
+                                          ),
+                                          child: Text(
+                                            widget.directory.warning!,
+                                            style: fluentText(
+                                              size: FluentFontSizes.bodyMd,
+                                              color: tokens.statusError,
+                                            ),
+                                          ),
                                         ),
-                                      ),
-                                    ),
-                                  if (scan.devices.isEmpty)
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 8,
-                                      ),
-                                      child: Text(
-                                        '未发现串口，可手动输入端口名',
-                                        style: fluentText(
-                                          size: FluentFontSizes.bodyMd,
-                                          color: tokens.textSecondary,
+                                      if (scan.devices.isEmpty)
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 8,
+                                          ),
+                                          child: Text(
+                                            '未发现串口，可手动输入端口名',
+                                            style: fluentText(
+                                              size: FluentFontSizes.bodyMd,
+                                              color: tokens.textSecondary,
+                                            ),
+                                          ),
                                         ),
-                                      ),
-                                    ),
-                                  for (final port in scan.devices)
-                                    _portTile(port, tokens),
-                                ],
+                                      for (final port in scan.devices)
+                                        _portTile(port, tokens),
+                                    ],
+                                  ),
+                                ),
                               ),
                             );
                           },

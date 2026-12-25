@@ -94,8 +94,8 @@ void main() {
     final dialog = _key('session-configuration-dialog');
     expect(tester.getSize(dialog), const Size(620, 600));
     expect(
-      ModalRoute.of(tester.element(dialog))!.barrierColor,
-      const Color(0x00000000),
+      ModalRoute.of(tester.element(dialog))!.barrierColor?.a,
+      greaterThan(0),
     );
     expect(_key('connection-mode-tabs'), findsOneWidget);
     await tester.tap(_key('connection-serial-interface'));

@@ -15,8 +15,8 @@ void main() {
 
   // 在测试挂载组件前完成字体加载和系统通知。
   setUpAll(() async {
-    final loader = FontLoader('MiSans')
-      ..addFont(rootBundle.load('assets/fonts/MiSans/MiSans-Regular.ttf'));
+    final loader = FontLoader('MapleMonoCN')
+      ..addFont(rootBundle.load('assets/fonts/MapleMono/MapleMono-CN-Regular.ttf'));
     await loader.load();
     final mono = FontLoader('Consolas');
     final monoFile = File('C:/Windows/Fonts/consola.ttf');

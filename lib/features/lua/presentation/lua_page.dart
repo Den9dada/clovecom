@@ -1025,11 +1025,14 @@ class _LuaPageState extends State<LuaPage> {
     required List<ScriptDiagnostic> diagnostics,
   }) {
     final effectiveTab = isGeneral ? _bottomTab : 1;
-    final consoleEntries = widget.workspaceService.consoleEntries;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
+    return CoreListenableBuilder(
+      listenable: widget.workspaceService.consoleChanges,
+      builder: (context, _) {
+        final consoleEntries = widget.workspaceService.consoleEntries;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
         if (!_bottomCollapsed)
           MouseRegion(
             cursor: SystemMouseCursors.resizeRow,
@@ -1132,7 +1135,9 @@ class _LuaPageState extends State<LuaPage> {
                 ? _buildConsoleView(tokens, consoleEntries)
                 : _buildDiagnosticsView(tokens, diagnostics),
           ),
-      ],
+          ],
+        );
+      },
     );
   }
 

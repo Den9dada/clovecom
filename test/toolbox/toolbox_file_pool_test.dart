@@ -140,12 +140,12 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 验证：fw.bin 进入文件池，且仅在 HxE 中存在，BIN 拼接 / CRC 均为空
+    // 验证：fw.bin 进入文件池，且仅在 HxE 中存在；未访问的 BIN 拼接 / CRC 处于惰性未挂载态
     final hxeVm = _readVmInside<HxeViewModel>(tester, HxeTool);
     expect(pool.length, 1);
     expect(hxeVm.files, hasLength(1));
-    expect(_readVmInside<BinLinkViewModel>(tester, BinLinkTool).segments, isEmpty);
-    expect(_readVmInside<CrcViewModel>(tester, CrcTool).files, isEmpty);
+    expect(find.byType(BinLinkTool, skipOffstage: false), findsNothing);
+    expect(find.byType(CrcTool, skipOffstage: false), findsNothing);
     // HxE 数据区显示多标签页且不再内嵌「导入BIN」按钮或左侧编辑卡片
     expect(find.byKey(const ValueKey('toolbox-data-tab-0')), findsOneWidget);
     expect(find.text('导入BIN'), findsNothing);

@@ -108,7 +108,7 @@ class _AppUpdateMenuButtonState extends State<AppUpdateMenuButton> {
       key: _menuKey,
       minWidth: 196,
       tooltip: checking ? '正在检测更新…' : '检测更新',
-      entries: [
+      entriesBuilder: () => [
         FluentMenuItem<String>(
           key: const ValueKey('app-update-version-item'),
           label: versionText,

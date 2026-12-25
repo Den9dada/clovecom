@@ -1,5 +1,14 @@
 part of 'ghostty_terminal_engine.dart';
 
+/// 对应 C ABI `GhosttyCellsView { const GhosttyCell* ptr; size_t len; }`，
+/// 用于单次 FFI 批量获取当前行全部原始 64-bit 单元格值。
+final class _GhosttyCellsView extends ffi.Struct {
+  external ffi.Pointer<ffi.Uint64> ptr;
+
+  @ffi.Size()
+  external int len;
+}
+
 /// 异常安全的原生句柄与复用缓冲区托管器。
 ///
 /// 所有句柄与 `calloc` 指针均按需顺序分配；构造期间任一步骤失败时调用 [dispose]
@@ -41,6 +50,7 @@ class _GhosttyNativeBundle {
   ffi.Pointer<vt.GhosttyRenderStateColors>? colorsBuf;
   ffi.Pointer<vt.GhosttyRenderStateRowId>? rowIdBuf;
   ffi.Pointer<vt.GhosttyRenderStateRowSelection>? rowSelBuf;
+  ffi.Pointer<_GhosttyCellsView>? cellsViewBuf;
   ffi.Pointer<vt.GhosttyStyle>? styleBuf;
   ffi.Pointer<vt.GhosttyTerminalScrollbar>? scrollbarBuf;
   ffi.Pointer<vt.GhosttyTerminalScrollViewport>? scrollViewportBuf;
@@ -75,6 +85,7 @@ class _GhosttyNativeBundle {
     colorsBuf = calloc<vt.GhosttyRenderStateColors>();
     rowIdBuf = calloc<vt.GhosttyRenderStateRowId>();
     rowSelBuf = calloc<vt.GhosttyRenderStateRowSelection>();
+    cellsViewBuf = calloc<_GhosttyCellsView>();
     styleBuf = calloc<vt.GhosttyStyle>();
     scrollbarBuf = calloc<vt.GhosttyTerminalScrollbar>();
     scrollViewportBuf = calloc<vt.GhosttyTerminalScrollViewport>();
@@ -215,6 +226,7 @@ class _GhosttyNativeBundle {
     freePtr(selectionListBuf);
     freePtr(surfacePosBuf);
     freePtr(gestureGeomBuf);
+    freePtr(cellsViewBuf);
     freePtr(writeBuf);
 
     rowIterHolder = null;
@@ -228,6 +240,7 @@ class _GhosttyNativeBundle {
     colorsBuf = null;
     rowIdBuf = null;
     rowSelBuf = null;
+    cellsViewBuf = null;
     styleBuf = null;
     scrollbarBuf = null;
     scrollViewportBuf = null;

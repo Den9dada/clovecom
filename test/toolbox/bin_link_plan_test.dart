@@ -11,7 +11,7 @@ void main() {
       const BinLinkSegment(name: 'b', address: 10, bytes: [3]),
     ], fillByte: 0xFF);
     expect(result.overlappingPairs, [(i: 0, j: 1), (i: 0, j: 2)]);
-    expect(result.bytes, isEmpty);
+    expect(result.image.isEmpty, isTrue);
     expect(result.outputCrc32, isNull);
     expect(result.canExport, isFalse);
     expect(result.layoutEndAddress, 20);
@@ -28,7 +28,7 @@ void main() {
       ),
       const BinLinkSegment(name: 'b', address: 4, bytes: [3]),
     ], fillByte: 0xEE);
-    expect(result.bytes, [0xEE, 1, 0xEE, 0xEE, 3]);
+    expect(result.image.materialize(), [0xEE, 1, 0xEE, 0xEE, 3]);
     expect(result.paddingBytes, 3);
     expect(result.originalSize, 2);
     expect(result.enabledCount, 2);

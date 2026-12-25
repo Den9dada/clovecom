@@ -737,4 +737,162 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
+
+  testWidgets(
+    '场景I：持续接收大数据量进入全历史模式时，滚轮向上不应出现滚动条突然向上闪跳后弹回',
+    (tester) async {
+      final transport = RecordingTransport();
+      final env = await _createSession(tester, id: 's9', transport: transport);
+
+      // 注入 900 条记录以超过单窗口 800 条上限，进入 local == false 全历史滚动条模式
+      for (var i = 1; i <= 900; i++) {
+        transport.input.add(TransportInput(utf8.encode('LIVE_RX_LINE_$i\n')));
+      }
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+
+      await tester.pumpWidget(
+        FluentApp(
+          title: 'test',
+          home: SizedBox(
+            width: 800,
+            height: 400,
+            child: CommunicationSessionDataView(
+              session: env.openSession,
+              saveDisplay: () {},
+              layoutMenu: const [],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 模拟此前曾回看过早期历史（残留旧 historyAnchor），再回到最新跟底
+      env.openSession.historyAnchor = (sequence: 20, byteOffset: 0, offset: 0);
+      await tester.pump();
+
+      final trackFinder = find.byKey(
+        const ValueKey('session-history-scrollbar-s9'),
+      );
+      final thumbFinder = find.byKey(
+        const ValueKey('session-history-thumb-s9'),
+      );
+      final viewFinder = find.byKey(const PageStorageKey('data-s9'));
+      final trackRect = tester.getRect(trackFinder);
+      final beforeThumb = tester.getRect(thumbFinder);
+
+      // 跟底状态下，持续涌入新包时滑块底边恒紧贴轨道底边，绝不向上闪烁
+      for (var k = 0; k < 5; k++) {
+        transport.input.add(TransportInput(utf8.encode('BURST_$k\n')));
+        await tester.pump(const Duration(milliseconds: 16));
+        final duringRx = tester.getRect(thumbFinder);
+        expect(
+          (trackRect.bottom - duringRx.bottom).abs(),
+          lessThan(2.0),
+          reason: '持续收包跟底时滑块向上闪离底部',
+        );
+      }
+
+      // 向上轻轻滚动一格（-40px），记录离开跟底第一帧与稳定后的滑块位置
+      await _sendWheel(tester, tester.getCenter(viewFinder), const Offset(0, -40));
+      final firstFrameThumb = tester.getRect(thumbFinder);
+      await tester.pumpAndSettle();
+      final settledThumb = tester.getRect(thumbFinder);
+
+      // 离开跟底第一帧绝不能向上闪跳一大截（如闪到半腰 100px+ 再弹回）
+      final firstFrameJump = (beforeThumb.top - firstFrameThumb.top).abs();
+      final reboundDelta = (settledThumb.top - firstFrameThumb.top).abs();
+      expect(
+        firstFrameJump,
+        lessThan(40.0),
+        reason:
+            '向上轻滚一格首帧滑块向上闪跳过大：before=${beforeThumb.top}, first=${firstFrameThumb.top}, settled=${settledThumb.top}',
+      );
+      expect(
+        reboundDelta,
+        lessThan(20.0),
+        reason:
+            '离开跟底后滑块先向上闪跳再弹回：first=${firstFrameThumb.top}, settled=${settledThumb.top}',
+      );
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
+    '场景J：变高长短报文混合下，鼠标拖拽调试模式滚动条滑块必须 1:1 紧跟指针且高度锁定不闪飞',
+    (tester) async {
+      final transport = RecordingTransport();
+      final env = await _createSession(tester, id: 's10', transport: transport);
+
+      // 构造 120 条高度差异极大的混合报文（短 1 行 vs 长 8 行），放大 SliverList 估算漂移
+      for (var i = 1; i <= 120; i++) {
+        final text = (i % 6 == 0)
+            ? List.generate(8, (line) => 'LONG_PKT_${i}_L$line').join('\n')
+            : 'SHORT_PKT_$i';
+        transport.input.add(TransportInput(utf8.encode('$text\n')));
+      }
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+
+      await tester.pumpWidget(
+        FluentApp(
+          title: 'test',
+          home: SizedBox(
+            width: 800,
+            height: 400,
+            child: CommunicationSessionDataView(
+              session: env.openSession,
+              saveDisplay: () {},
+              layoutMenu: const [],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final trackFinder = find.byKey(
+        const ValueKey('session-history-scrollbar-s10'),
+      );
+      final thumbFinder = find.byKey(
+        const ValueKey('session-history-thumb-s10'),
+      );
+      final trackRect = tester.getRect(trackFinder);
+      final initialThumb = tester.getRect(thumbFinder);
+
+      // 按住滑块中心开始向上拖拽
+      final drag = await tester.startGesture(
+        initialThumb.center,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      final lockedHeight = tester.getRect(thumbFinder).height;
+
+      // 连续拖动经过 70% -> 40% -> 15% -> 55% 位置，校验每一步滑块中心紧跟指针且高度恒定
+      for (final ratio in [0.70, 0.40, 0.15, 0.55]) {
+        final targetY = trackRect.top + lockedHeight / 2 +
+            (trackRect.height - lockedHeight) * ratio;
+        await drag.moveTo(Offset(trackRect.center.dx, targetY));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 16));
+        final curThumb = tester.getRect(thumbFinder);
+        expect(
+          curThumb.height,
+          closeTo(lockedHeight, 0.5),
+          reason: '拖拽过程中滑块高度发生跳变',
+        );
+        expect(
+          (curThumb.center.dy - targetY).abs(),
+          lessThan(2.5),
+          reason:
+              '拖拽到 ratio=$ratio 时滑块未 1:1 紧跟鼠标：expected=$targetY, actual=${curThumb.center.dy}',
+        );
+      }
+
+      await drag.up();
+      await tester.pumpAndSettle();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
 }

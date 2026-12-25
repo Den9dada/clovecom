@@ -1,0 +1,379 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:clovecom_core/clovecom_core.dart';
+import 'package:clovecom_core/features/communication/application/rtt/rtt_tcp_bridge_server.dart';
+import 'package:clovecom_core/features/communication/application/rtt/rtt_virtual_terminal_parser.dart';
+import 'package:clovecom_core/features/communication/application/rtt/win32_job_object.dart';
+import 'package:test/test.dart';
+
+void main() {
+  group('RttVirtualTerminalParser', () {
+    test('strips 0xFF terminal switches and filters by terminal id', () {
+      final parser = RttVirtualTerminalParser(enabled: true, filterTerminal: 1);
+      final input = Uint8List.fromList([
+        ...ascii.encode('boot'),
+        0xFF, 0x31, // switch to T1
+        ...ascii.encode('net-ok'),
+        0xFF, 0x41, // switch to T10 ('A')
+        ...ascii.encode('ten'),
+        0xFF, 0x31, // back to T1
+        ...ascii.encode('!'),
+      ]);
+
+      final out = parser.process(input);
+      expect(ascii.decode(out), 'net-ok!');
+      expect(parser.activeTerminal, 1);
+    });
+
+    test('handles 0xFF split across consecutive chunks', () {
+      final parser = RttVirtualTerminalParser(enabled: true, filterTerminal: 2);
+      final part1 = Uint8List.fromList([...ascii.encode('skip'), 0xFF]);
+      final part2 = Uint8List.fromList([0x32, ...ascii.encode('imu')]);
+
+      expect(parser.process(part1), isEmpty);
+      expect(ascii.decode(parser.process(part2)), 'imu');
+      expect(parser.activeTerminal, 2);
+    });
+
+    test('passes bytes through untouched when disabled (binary channel)', () {
+      final parser = RttVirtualTerminalParser(enabled: false);
+      final raw = Uint8List.fromList([0xFF, 0x31, 0xAA, 0x55]);
+      expect(parser.process(raw), orderedEquals(raw));
+    });
+  });
+
+  group('scanRttEnvironment', () {
+    test('prefers override path when file exists', () {
+      final scan = scanRttEnvironment(
+        overrideDllPath: r'D:\Tools\JLink_V796h\JLink_x64.dll',
+        fileExists: (p) => p == r'D:\Tools\JLink_V796h\JLink_x64.dll',
+      );
+      expect(scan.hasJlinkDll, isTrue);
+      expect(scan.jlinkVersionHint, 'V796h');
+      expect(scan.recommendedBackend, RttBackendKind.jlinkDll);
+    });
+
+    test('falls back to tcpServer recommendation when DLL missing', () {
+      final scan = scanRttEnvironment(
+        fileExists: (_) => false,
+        readRegistry: (_, _, _) => null,
+        listDirectories: (_) => const [],
+        overrideProbeRsExe: '',
+      );
+      expect(scan.hasJlinkDll, isFalse);
+      expect(scan.hasProbeRs, isFalse);
+      expect(scan.recommendedBackend, RttBackendKind.tcpServer);
+      expect(scan.warning, isNotNull);
+    });
+
+    test('resolves built probe-rs Sidecar and enumerates probes via JSON', () async {
+      final scan = await scanRttEnvironmentAsync();
+      expect(scan.hasProbeRs, isTrue);
+      expect(scan.probeRsExePath, endsWith('clovecom_rtt_probe.exe'));
+      expect(scan.probes, isA<List<RttProbeDevice>>());
+    });
+
+    test('creates and closes Win32ProcessJob cleanly on Windows', () {
+      if (!Platform.isWindows) return;
+      final job = Win32ProcessJob.createKillOnClose();
+      expect(job, isNotNull);
+      job!.close();
+    });
+  });
+
+  group('InterfaceRegistry rtt driver & TCP backend', () {
+    test('encodes, decodes, validates, and locks probe resource', () {
+      final def = ConnectionDefinition.forRtt(
+        id: 'rtt-1',
+        name: 'STM32 RTT',
+        params: const RttInterfaceParams(
+          backend: RttBackendKind.jlinkDll,
+          probeSerial: '80102491',
+          targetDevice: 'STM32F407VG',
+          speedKhz: 4000,
+          controlBlockMode: RttControlBlockMode.exact,
+          controlBlockAddress: '0x20001240',
+        ),
+      );
+
+      final encoded = InterfaceRegistry.standard.encode(def);
+      final decoded = InterfaceRegistry.standard.decode(encoded);
+      expect(decoded.isRtt, isTrue);
+      expect(decoded.driverId, 'rtt');
+      expect(decoded.rtt!.targetDevice, 'STM32F407VG');
+      expect(decoded.rtt!.controlBlockAddress, '0x20001240');
+
+      final driver = InterfaceRegistry.standard.driver('rtt');
+      expect(driver.validate(decoded), isNull);
+      final resource = driver.physicalResource(decoded);
+      expect(resource, isNotNull);
+      expect(resource!.namespace, 'rtt_probe');
+      expect(resource.key, 'jlinkDll:80102491');
+
+      // 验证 CLI/Daemon RPC 协议编解码与参数摘要
+      final rpcJson = encodeDefinitionForDaemon(def);
+      final rpcDecoded = decodeDefinitionFromDaemon(rpcJson);
+      expect(rpcDecoded.isRtt, isTrue);
+      expect(rpcDecoded.rtt!.targetDevice, 'STM32F407VG');
+      expect(describeConnectionParams(rpcDecoded), contains('STM32F407VG'));
+    });
+
+    test('connects to mock TCP RTT Server, sends SetRTTAddr, and filters VT', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final serverReceived = <String>[];
+      Socket? serverPeer;
+      final peerConnected = Completer<Socket>();
+
+      final sub = server.listen((socket) {
+        serverPeer = socket;
+        if (!peerConnected.isCompleted) peerConnected.complete(socket);
+        socket.listen((data) {
+          serverReceived.add(utf8.decode(data, allowMalformed: true));
+        });
+      });
+
+      final def = ConnectionDefinition.forRtt(
+        id: 'rtt-tcp-1',
+        name: 'Local RTT TCP',
+        params: RttInterfaceParams(
+          backend: RttBackendKind.tcpServer,
+          tcpHost: InternetAddress.loopbackIPv4.address,
+          tcpPort: server.port,
+          controlBlockMode: RttControlBlockMode.exact,
+          controlBlockAddress: '0x20001240',
+        ),
+      );
+
+      final transport = await InterfaceRegistry.standard.open(def);
+      final peer = await peerConnected.future;
+      final rxBuffer = StringBuffer();
+      final rxCompleter = Completer<void>();
+      final rxSub = transport.incoming.listen((input) {
+        rxBuffer.write(utf8.decode(input.bytes));
+        if (rxBuffer.toString().contains('hello-t2') &&
+            !rxCompleter.isCompleted) {
+          rxCompleter.complete();
+        }
+      });
+
+      // 通过 RuntimeControlCommunicationTransport 仅过滤 T2
+      final runtimeCtrl = transport as RuntimeControlCommunicationTransport;
+      final rt = await runtimeCtrl.writeRuntime({'virtualTerminal': 2});
+      expect(rt['virtualTerminal'], 2);
+
+      // 服务器依次发 T0 与 T2 数据，应仅收到 T2
+      peer.add(Uint8List.fromList([
+        ...ascii.encode('ignore-t0'),
+        0xFF, 0x32,
+        ...ascii.encode('hello-t2'),
+      ]));
+      await peer.flush();
+      await rxCompleter.future.timeout(const Duration(seconds: 3));
+      expect(rxBuffer.toString(), 'hello-t2');
+
+      // 下行写入
+      final writeRes = await transport.write(
+        Uint8List.fromList(ascii.encode('status\n')),
+        2000,
+      );
+      expect(writeRes.succeeded, isTrue);
+      expect(writeRes.acceptedBytes, 7);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final combined = serverReceived.join();
+      expect(combined, contains('SetRTTAddr;0x20001240'));
+      expect(combined, contains('status\n'));
+
+      await rxSub.cancel();
+      await transport.close();
+      await serverPeer?.close();
+      await sub.cancel();
+      await server.close();
+    });
+
+    test('RttTcpBridgeServer broadcasts RX, forwards client TX, and filters SetRTTAddr', () async {
+      final forwardedToTarget = <String>[];
+      final bridge = RttTcpBridgeServer(
+        port: 0,
+        onClientWrite: (bytes) async {
+          forwardedToTarget.add(utf8.decode(bytes));
+        },
+      );
+      final port = await bridge.start();
+      expect(bridge.isRunning, isTrue);
+      expect(port, greaterThan(0));
+
+      final def = ConnectionDefinition.forRtt(
+        id: 'rtt-tcp-bridge-client',
+        name: 'Bridge Client',
+        params: RttInterfaceParams(
+          backend: RttBackendKind.tcpServer,
+          tcpHost: '127.0.0.1',
+          tcpPort: port,
+          controlBlockMode: RttControlBlockMode.range,
+          controlBlockAddress: '0x20000000',
+          controlBlockRangeSize: '0x10000',
+        ),
+      );
+      final client = await InterfaceRegistry.standard.open(def);
+      final received = Completer<String>();
+      final sub = client.incoming.listen((input) {
+        if (!received.isCompleted) {
+          received.complete(utf8.decode(input.bytes));
+        }
+      });
+
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      expect(bridge.clientCount, 1);
+
+      bridge.broadcast(Uint8List.fromList(utf8.encode('[RTT] from-probe\n')));
+      expect(await received.future.timeout(const Duration(seconds: 2)), '[RTT] from-probe\n');
+
+      final txRes = await client.write(
+        Uint8List.fromList(utf8.encode('hello-mcu\n')),
+        2000,
+      );
+      expect(txRes.succeeded, isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      // SetRTTSearchRanges 应被 bridge 拦截，只有业务数据转发给芯片
+      expect(forwardedToTarget.join(), 'hello-mcu\n');
+
+      await sub.cancel();
+      await client.close();
+      await bridge.stop();
+      expect(bridge.isRunning, isFalse);
+    });
+
+    test('RttSessionTransport deep module verifies VT, channels, bridge, actions via fake adapter', () async {
+      final fake = _FakeRttBackendAdapter();
+      final transport = RttSessionTransport(
+        adapter: fake,
+        params: const RttInterfaceParams(
+          backend: RttBackendKind.probeRs,
+          targetDevice: 'STM32F407VG',
+        ),
+      );
+
+      // 1. 强类型快照与虚拟终端过滤
+      final initial = transport.readSnapshot();
+      expect(initial.backend, RttBackendKind.probeRs);
+      expect(initial.upChannelCount, 3);
+      expect(initial.halted, isFalse);
+
+      await transport.applyPatch(
+        const RttRuntimePatch(setVirtualTerminal: true, virtualTerminal: 1),
+      );
+      final received = <String>[];
+      final sub = transport.incoming.listen((input) {
+        received.add(utf8.decode(input.bytes));
+      });
+      fake.pushRx(Uint8List.fromList([
+        ...ascii.encode('drop-t0'),
+        0xFF, 0x31,
+        ...ascii.encode('keep-t1'),
+      ]));
+      await Future<void>.delayed(Duration.zero);
+      expect(received.join(), 'keep-t1');
+
+      // 2. 目标控制与通道切换
+      final haltedSnap = await transport.applyPatch(
+        const RttRuntimePatch(action: RttRuntimeAction.halt),
+      );
+      expect(haltedSnap.halted, isTrue);
+      expect(fake.actions, contains(RttRuntimeAction.halt));
+
+      final chSnap = await transport.applyPatch(
+        const RttRuntimePatch(upChannel: 2, downChannel: 2),
+      );
+      expect(chSnap.upChannel, 2);
+      expect(fake.lastUpChannel, 2);
+
+      // 3. 本地 RTT Server 共享启停
+      final srvSnap = await transport.applyPatch(
+        const RttRuntimePatch(action: RttRuntimeAction.startServer, serverPort: 0),
+      );
+      expect(srvSnap.serverRunning, isTrue);
+      expect(srvSnap.serverPort, greaterThan(0));
+
+      // 4. 幂等关闭
+      await sub.cancel();
+      await transport.close();
+      await transport.close();
+      expect(fake.closed, isTrue);
+      expect(transport.readSnapshot().serverRunning, isFalse);
+    });
+  });
+}
+
+class _FakeRttBackendAdapter implements RttBackendAdapter {
+  final _rx = StreamController<Uint8List>.broadcast(sync: true);
+  final _err = StreamController<String>.broadcast();
+  final List<RttRuntimeAction> actions = [];
+  int lastUpChannel = 0;
+  int lastDownChannel = 0;
+  bool closed = false;
+
+  void pushRx(Uint8List bytes) => _rx.add(bytes);
+
+  @override
+  RttBackendKind get backend => RttBackendKind.probeRs;
+  @override
+  String get peer => 'fake-probe';
+  @override
+  String get detail => 'fake';
+  @override
+  String get controlBlockAddress => '0x20001000';
+  @override
+  int get upChannelCount => 3;
+  @override
+  int get downChannelCount => 2;
+  @override
+  bool get supportsTargetControl => true;
+  @override
+  bool get supportsChannelSwitch => true;
+  @override
+  bool get supportsServerShare => true;
+  @override
+  String? get endpoint => null;
+  @override
+  String? get targetDevice => 'STM32F407VG';
+  @override
+  Stream<Uint8List> get rawIncoming => _rx.stream;
+  @override
+  Stream<String> get errors => _err.stream;
+
+  @override
+  Future<SerialWriteResult> writeChannel(
+    int downChannel,
+    Uint8List bytes,
+    int timeoutMs,
+  ) async => SerialWriteResult.success(bytes.length);
+
+  @override
+  Future<void> setChannels({
+    required int upChannel,
+    required int downChannel,
+  }) async {
+    lastUpChannel = upChannel;
+    lastDownChannel = downChannel;
+  }
+
+  @override
+  Future<RttBackendActionResult> performAction(RttRuntimeAction action) async {
+    actions.add(action);
+    return RttBackendActionResult(
+      halted: action == RttRuntimeAction.halt
+          ? true
+          : (action == RttRuntimeAction.go ? false : null),
+    );
+  }
+
+  @override
+  Future<void> close() async {
+    closed = true;
+    await _rx.close();
+    await _err.close();
+  }
+}

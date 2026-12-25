@@ -155,12 +155,47 @@ class TerminalSemanticHighlight {
   final bool bold;
 }
 
+/// 快速预筛：判断纯文本行是否可能命中任何语义高亮（横幅、提示符、级别词、数字）。
+bool _mayContainSemanticHighlight(String line) {
+  final len = line.length;
+  for (var i = 0; i < len; i++) {
+    final c = line.codeUnitAt(i);
+    // 数字 0-9
+    if (c >= 0x30 && c <= 0x39) return true;
+    // 横幅/方括号/提示符标志字符: - = [ $ # > /
+    if (c == 0x2D ||
+        c == 0x3D ||
+        c == 0x5B ||
+        c == 0x24 ||
+        c == 0x23 ||
+        c == 0x3E ||
+        c == 0x2F) {
+      return true;
+    }
+    // 语义状态关键字首字母（大小写敏感：ERROR/FAIL/WARN/INFO/OK/PASS/SUCCESS/DEBUG/TRACE）
+    if (c == 0x45 || // E
+        c == 0x46 || // F
+        c == 0x57 || // W
+        c == 0x49 || // I
+        c == 0x4F || // O
+        c == 0x50 || // P
+        c == 0x53 || // S
+        c == 0x44 || // D
+        c == 0x54) {
+      // T
+      return true;
+    }
+  }
+  return false;
+}
+
 /// 为无 ANSI SGR 显式配色的终端纯文本行计算语义高亮区间（提示符、日志级别、状态词、数值、分隔横幅）。
 List<TerminalSemanticHighlight> matchTerminalSemanticHighlights(
   String line,
   TerminalColorScheme scheme,
 ) {
   if (line.isEmpty || line.length > 2048) return const [];
+  if (!_mayContainSemanticHighlight(line)) return const [];
   if (_bannerPattern.hasMatch(line) && scheme.banner != null) {
     return [
       TerminalSemanticHighlight(

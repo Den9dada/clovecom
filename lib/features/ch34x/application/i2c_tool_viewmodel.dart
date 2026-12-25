@@ -16,19 +16,28 @@ import '../domain/ch341_operation_result.dart';
 import '../domain/i2c_register_map.dart';
 import 'ch341_service_base.dart';
 import 'ch341_service_win32.dart';
+import 'ch341_worker_gateway.dart';
 import 'i2c_register_parser.dart';
 import 'i2c_register_writer.dart';
 
 class I2cToolViewModel extends ChangeNotifier {
-  final Ch341ServiceBase _service;
+  final Ch341AsyncGateway _gateway;
   final I2cRegisterParser _parser;
   final I2cRegisterWriter _writer;
+  bool _disposed = false;
+  bool _autoScanInFlight = false;
+  Future<void>? _driverLoadInFlight;
 
   I2cToolViewModel({
     Ch341ServiceBase? service,
+    Ch341AsyncGateway? gateway,
     I2cRegisterParser? parser,
     I2cRegisterWriter? writer,
-  }) : _service = service ?? Ch341ServiceWin32(),
+  }) : _gateway =
+           gateway ??
+           (service != null && service.runtimeType != Ch341ServiceWin32
+               ? DirectCh341AsyncGateway(service)
+               : Ch341WorkerGateway()),
        _parser = parser ?? I2cRegisterParser(),
        _writer = writer ?? I2cRegisterWriter();
 
@@ -134,9 +143,22 @@ class I2cToolViewModel extends ChangeNotifier {
 
   // ─── 驱动管理 ─────────────────────────────────────────
 
-  void loadDriver() {
+  Future<void> loadDriver() {
+    return _driverLoadInFlight ??= _loadDriverImpl().whenComplete(() {
+      _driverLoadInFlight = null;
+    });
+  }
+
+  Future<void> _loadDriverImpl() async {
     _driverError = null;
-    final ok = _service.loadDriver();
+    final bool ok;
+    try {
+      ok = await _gateway.loadDriver();
+    } catch (_) {
+      if (_disposed) return;
+      rethrow;
+    }
+    if (_disposed) return;
     _driverLoaded = ok;
     if (!ok) {
       _driverError = 'CH341DLLA64.dll 加载失败，请确认驱动已安装\n'
@@ -147,11 +169,12 @@ class I2cToolViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  void unloadDriver() {
+  Future<void> unloadDriver() async {
     _autoScanTimer?.cancel();
     _autoScanTimer = null;
     _autoScanEnabled = false;
-    _service.unloadDriver();
+    await _gateway.unloadDriver();
+    if (_disposed) return;
     _driverLoaded = false;
     _driverError = null;
     notifyListeners();
@@ -165,10 +188,10 @@ class I2cToolViewModel extends ChangeNotifier {
     _autoScanEnabled = true;
     _autoScanTimer?.cancel();
     _autoScanTimer = Timer.periodic(const Duration(seconds: 2), (_) {
-      _autoScanTick();
+      unawaited(_autoScanTick());
     });
     // 立即执行一次
-    _autoScanTick();
+    unawaited(_autoScanTick());
   }
 
   void stopAutoScan() {
@@ -177,56 +200,90 @@ class I2cToolViewModel extends ChangeNotifier {
     _autoScanEnabled = false;
   }
 
-  void _autoScanTick() {
-    if (!_driverLoaded) {
-      loadDriver();
-      if (!_driverLoaded) return;
-    }
-    final previousCount = _availableDevices.length;
-    final wasDisconnected = _availableDevices.isEmpty;
-    _availableDevices = _service.enumerateDevices();
-
-    // 如果之前无设备现在有了，通知
-    if (wasDisconnected && _availableDevices.isNotEmpty) {
-      _addLog(Ch341OperationResult.ok(
-        data: null,
-        duration: Duration.zero,
-        description: '检测到 ${_availableDevices.length} 个 CH341 设备',
-      ));
-    }
-    // 如果设备数有变化
-    if (_availableDevices.length != previousCount || wasDisconnected) {
-      notifyListeners();
-    }
-
-    // 如果连接丢失，自动断开
-    if (_isConnected && _selectedDeviceIndex != null) {
-      final stillPresent = _availableDevices
-          .any((d) => d.deviceIndex == _selectedDeviceIndex);
-      if (!stillPresent) {
-        _addLog(Ch341OperationResult.fail(
-          errorMessage: 'CH341 设备 #$_selectedDeviceIndex 已断开',
-          duration: Duration.zero,
-          description: '设备断开',
-        ));
-        _doDisconnect();
+  static bool _sameDeviceList(
+    List<Ch341DeviceInfo> a,
+    List<Ch341DeviceInfo> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].deviceIndex != b[i].deviceIndex ||
+          a[i].description != b[i].description ||
+          a[i].vid != b[i].vid ||
+          a[i].pid != b[i].pid ||
+          a[i].devicePath != b[i].devicePath) {
+        return false;
       }
+    }
+    return true;
+  }
+
+  Future<void> _autoScanTick() async {
+    if (_disposed || _autoScanInFlight) return;
+    _autoScanInFlight = true;
+    try {
+      if (!_driverLoaded) {
+        await loadDriver();
+        if (_disposed || !_driverLoaded) return;
+      }
+      final previous = _availableDevices;
+      final wasDisconnected = previous.isEmpty;
+      final scanned = await _gateway.enumerateDevices();
+      if (_disposed) return;
+      _availableDevices = scanned;
+
+      var shouldNotify = !_sameDeviceList(previous, scanned);
+
+      // 如果之前无设备现在有了，通知
+      if (wasDisconnected && _availableDevices.isNotEmpty) {
+        _addLog(Ch341OperationResult.ok(
+          data: null,
+          duration: Duration.zero,
+          description: '检测到 ${_availableDevices.length} 个 CH341 设备',
+        ));
+        shouldNotify = true;
+      }
+
+      // 如果连接丢失，自动断开
+      if (_isConnected && _selectedDeviceIndex != null) {
+        final stillPresent = _availableDevices
+            .any((d) => d.deviceIndex == _selectedDeviceIndex);
+        if (!stillPresent) {
+          _addLog(Ch341OperationResult.fail(
+            errorMessage: 'CH341 设备 #$_selectedDeviceIndex 已断开',
+            duration: Duration.zero,
+            description: '设备断开',
+          ));
+          _doDisconnect();
+          shouldNotify = true;
+        }
+      }
+
+      if (shouldNotify) {
+        notifyListeners();
+      }
+    } catch (_) {
+      if (!_disposed) rethrow;
+    } finally {
+      _autoScanInFlight = false;
     }
   }
 
   // ─── 设备管理 ─────────────────────────────────────────
 
-  void refreshDevices() {
+  Future<void> refreshDevices() async {
     if (!_driverLoaded) {
-      loadDriver();
-      if (!_driverLoaded) return;
+      await loadDriver();
+      if (_disposed || !_driverLoaded) return;
     }
-    _availableDevices = _service.enumerateDevices();
-    notifyListeners();
+    _availableDevices = await _gateway.enumerateDevices();
+    if (!_disposed) notifyListeners();
   }
 
   Future<void> connect(int deviceIndex) async {
-    if (_isConnecting || _isConnected) return;
+    if (_driverLoadInFlight != null) {
+      await _driverLoadInFlight;
+    }
+    if (_disposed || _isConnecting || _isConnected) return;
     _isConnecting = true;
     notifyListeners();
 
@@ -236,7 +293,8 @@ class I2cToolViewModel extends ChangeNotifier {
         ?.description ?? 'CH341 #$deviceIndex';
 
     try {
-      final ok = _service.openDevice(deviceIndex, speed: _i2cSpeed);
+      final ok = await _gateway.openDevice(deviceIndex, speed: _i2cSpeed);
+      if (_disposed) return;
       if (ok) {
         _selectedDeviceIndex = deviceIndex;
         _isConnected = true;
@@ -262,7 +320,7 @@ class I2cToolViewModel extends ChangeNotifier {
       ));
     }
     _isConnecting = false;
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   void disconnect() {
@@ -283,8 +341,9 @@ class I2cToolViewModel extends ChangeNotifier {
   }
 
   void _doDisconnect() {
-    if (_selectedDeviceIndex != null) {
-      _service.closeDevice(_selectedDeviceIndex!);
+    final idx = _selectedDeviceIndex;
+    if (idx != null) {
+      unawaited(_gateway.closeDevice(idx));
     }
     _isConnected = false;
     _selectedDeviceIndex = null;
@@ -387,12 +446,13 @@ class I2cToolViewModel extends ChangeNotifier {
     _isBusy = true;
     notifyListeners();
 
-    final result = _service.i2cReadRegister(
+    final result = await _gateway.i2cReadRegister(
       _selectedDeviceIndex!,
       config.deviceAddress,
       reg.offset,
       reg.byteLength,
     );
+    if (_disposed) return;
 
     if (result.success && result.data != null && result.data!.isNotEmpty) {
       reg.commitValue(
@@ -430,12 +490,13 @@ class I2cToolViewModel extends ChangeNotifier {
       finalValue,
       littleEndian: config.littleEndian,
     );
-    final result = _service.i2cWriteRegister(
+    final result = await _gateway.i2cWriteRegister(
       _selectedDeviceIndex!,
       config.deviceAddress,
       reg.offset,
       writeBytes,
     );
+    if (_disposed) return;
 
     if (result.success) {
       reg.commitValue(finalValue);
@@ -460,13 +521,15 @@ class I2cToolViewModel extends ChangeNotifier {
     int successCount = 0;
     int failCount = 0;
     for (int i = 0; i < registers.length; i++) {
+      if (_disposed || !_isConnected || _selectedDeviceIndex == null) break;
       final reg = registers[i];
-      final result = _service.i2cReadRegister(
+      final result = await _gateway.i2cReadRegister(
         _selectedDeviceIndex!,
         config.deviceAddress,
         reg.offset,
         reg.byteLength,
       );
+      if (_disposed) return;
       if (result.success && result.data != null && result.data!.isNotEmpty) {
         reg.commitValue(
           reg.decodeBytes(result.data!, littleEndian: config.littleEndian),
@@ -501,6 +564,7 @@ class I2cToolViewModel extends ChangeNotifier {
     int successCount = 0;
     int failCount = 0;
     for (int i = 0; i < registers.length; i++) {
+      if (_disposed || !_isConnected || _selectedDeviceIndex == null) break;
       final reg = registers[i];
       final finalValue = reg.resolveWriteValue();
       if (finalValue == null) continue;
@@ -508,12 +572,13 @@ class I2cToolViewModel extends ChangeNotifier {
         finalValue,
         littleEndian: config.littleEndian,
       );
-      final result = _service.i2cWriteRegister(
+      final result = await _gateway.i2cWriteRegister(
         _selectedDeviceIndex!,
         config.deviceAddress,
         reg.offset,
         writeBytes,
       );
+      if (_disposed) return;
       if (result.success) {
         reg.commitValue(finalValue);
         successCount++;
@@ -639,8 +704,9 @@ class I2cToolViewModel extends ChangeNotifier {
       return;
     }
     _isBusy = true; notifyListeners();
-    final result = _service.i2cReadRegister(
+    final result = await _gateway.i2cReadRegister(
         _selectedDeviceIndex!, devAddr, regAddr, len);
+    if (_disposed) return;
     _addLog(Ch341OperationResult(
       success: result.success,
       errorMessage: result.success ? null
@@ -662,8 +728,9 @@ class I2cToolViewModel extends ChangeNotifier {
       return;
     }
     _isBusy = true; notifyListeners();
-    final result = _service.i2cWriteRegister(
+    final result = await _gateway.i2cWriteRegister(
         _selectedDeviceIndex!, devAddr, regAddr, data);
+    if (_disposed) return;
     _addLog(Ch341OperationResult(
       success: result.success,
       errorMessage: result.success ? null
@@ -719,8 +786,10 @@ class I2cToolViewModel extends ChangeNotifier {
     notifyListeners();
     int scanned = 0;
     for (int addr = 0x03; addr <= 0x77; addr++) {
+      if (_disposed || !_isConnected || _selectedDeviceIndex == null) break;
       try {
-        if (_service.probeI2cAddress(_selectedDeviceIndex!, addr)) {
+        if (await _gateway.probeI2cAddress(_selectedDeviceIndex!, addr)) {
+          if (_disposed) return found;
           found.add(addr);
           _foundBusAddresses.add(addr);
           _busScanProgress = scanned;
@@ -731,8 +800,10 @@ class I2cToolViewModel extends ChangeNotifier {
       if (scanned % 8 == 0) {
         _busScanProgress = scanned;
         onProgress?.call(scanned, null);
+        if (!_disposed) notifyListeners();
       }
     }
+    if (_disposed) return found;
     _busScanProgress = 128;
     _isBusScanning = false;
     _addLog(Ch341OperationResult.ok(
@@ -794,11 +865,11 @@ class I2cToolViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     stopAutoScan();
     _batchNotifyTimer?.cancel();
     _doDisconnect();
-    _service.unloadDriver();
-    _service.dispose();
+    unawaited(_gateway.dispose());
     super.dispose();
   }
 }

@@ -12,7 +12,7 @@ class BinLinkViewModel extends ChangeNotifier {
   static const _backgroundThreshold = 256 * 1024;
   final List<BinLinkSegment> _segments = [];
   int _fillByte = 0xFF;
-  BinLinkResult _preview = const BinLinkResult(baseAddress: 0, bytes: <int>[]);
+  BinLinkResult _preview = const BinLinkResult(baseAddress: 0);
   String? _lastError;
   bool _disposed = false;
   // 布局修订号：仅在规划真正变化（_refreshPreview）时自增。
@@ -24,7 +24,7 @@ class BinLinkViewModel extends ChangeNotifier {
   int get layoutRevision => _layoutRevision;
   int get fillByte => _fillByte;
   String get fillByteHex => HexTextParser.formatHexByte(_fillByte);
-  List<int> get previewBytes => _preview.bytes;
+  List<int> get previewBytes => _preview.image.asListView();
   int get previewBaseAddress => _preview.baseAddress;
   int get previewEndAddress => _preview.layoutEndAddress;
   String? get lastError => _lastError ?? _preview.error;
@@ -32,7 +32,7 @@ class BinLinkViewModel extends ChangeNotifier {
 
   int get enabledCount => _preview.enabledCount;
   int get totalOriginalSize => _preview.originalSize;
-  int get totalPaddedSize => _preview.bytes.length;
+  int get totalPaddedSize => _preview.image.length;
   int get paddingBytes => _preview.paddingBytes;
   int? get outputCrc32 => _preview.outputCrc32;
 
@@ -267,7 +267,7 @@ class BinLinkViewModel extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    final snapshot = _preview.bytes;
+    final image = _preview.image;
     final path = await FileDialogs.savePath(
       confirmButtonText: '导出拼接BIN文件',
       suggestedName: 'linked.bin',
@@ -276,7 +276,13 @@ class BinLinkViewModel extends ChangeNotifier {
     if (path == null) {
       return;
     }
-    await File(path).writeAsBytes(snapshot);
+    final sink = File(path).openWrite();
+    try {
+      await image.writeToSink(sink);
+      await sink.flush();
+    } finally {
+      await sink.close();
+    }
     _lastError = null;
     notifyListeners();
   }

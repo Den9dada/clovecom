@@ -2,6 +2,7 @@ import 'package:clovecom_core/features/protocol_editor/application/drafts.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/platform/core_listenable_bridge.dart';
 import '../protocol_editor.dart';
 
 class ProtocolBinaryPreview extends StatelessWidget {
@@ -11,6 +12,13 @@ class ProtocolBinaryPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return CoreListenableBuilder(
+      listenable: draft.previewChanges,
+      builder: (context, _) => _buildContent(context),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     final preview = draft.preview;
     final tokens = context.tokens;
     return ColoredBox(

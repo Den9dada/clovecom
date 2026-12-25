@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
@@ -58,6 +58,10 @@ class SessionSendBar extends StatefulWidget {
 
 class SessionSendBarState extends State<SessionSendBar> {
   late final TextEditingController _draft;
+  late final FocusNode _inputFocus = FocusNode(
+    debugLabel: 'session-send-input',
+    onKeyEvent: _handleInputKeyEvent,
+  );
   late final TextEditingController _sendFilePath;
   late final TextEditingController _receiveFilePath;
   final ScrollController _transferScrollController = ScrollController();
@@ -137,11 +141,59 @@ class SessionSendBarState extends State<SessionSendBar> {
   @override
   void dispose() {
     _controller.removeListener(_onControllerChanged);
+    _inputFocus.dispose();
     _draft.dispose();
     _sendFilePath.dispose();
     _receiveFilePath.dispose();
     _transferScrollController.dispose();
     super.dispose();
+  }
+
+  KeyEventResult _handleInputKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final isEnter =
+        event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter;
+    if (!isEnter) return KeyEventResult.ignored;
+    // 中文/IME 组合输入选词回车时放行，不截断上屏。
+    final composing = _draft.value.composing;
+    if (composing.isValid && !composing.isCollapsed) {
+      return KeyEventResult.ignored;
+    }
+
+    final kb = HardwareKeyboard.instance;
+    final alt = kb.isAltPressed;
+    final ctrl = kb.isControlPressed;
+    final shift = kb.isShiftPressed;
+    final meta = kb.isMetaPressed;
+
+    // Alt + Enter：插入换行
+    if (alt && !ctrl && !meta) {
+      final value = _draft.value;
+      final selection = value.selection;
+      final text = value.text;
+      final start = selection.isValid ? selection.start : text.length;
+      final end = selection.isValid ? selection.end : text.length;
+      final nextText = text.replaceRange(start, end, '\n');
+      _draft.value = TextEditingValue(
+        text: nextText,
+        selection: TextSelection.collapsed(offset: start + 1),
+      );
+      _controller.setDraft(nextText);
+      return KeyEventResult.handled;
+    }
+
+    // 纯 Enter：立即发送（长按 KeyRepeat 不重复触发发送）
+    if (!alt && !ctrl && !shift && !meta) {
+      if (event is KeyDownEvent && _canSend && !_sending) {
+        unawaited(sendNow());
+      }
+      return KeyEventResult.handled;
+    }
+
+    return KeyEventResult.ignored;
   }
 
   Future<void> sendNow() async {
@@ -323,6 +375,7 @@ class SessionSendBarState extends State<SessionSendBar> {
   Widget _input() => FluentTextBox(
     key: ValueKey('session-send-input-${session.id}'),
     controller: _draft,
+    focusNode: _inputFocus,
     mono: true,
     expand: true,
     maxLines: null,
@@ -331,7 +384,7 @@ class SessionSendBarState extends State<SessionSendBar> {
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
     placeholder: display.sendHex
         ? '输入 HEX 字节（如 01 03 00 00 00 02，支持粘贴 0x01,0x03 后点格式化）'
-        : '输入发送内容',
+        : '输入发送内容（Enter 发送，Alt+Enter 换行）',
     onChanged: _controller.setDraft,
   );
 
@@ -854,8 +907,10 @@ class SessionSendBarState extends State<SessionSendBar> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.fluentTokens;
-    final preview = _controller.previewWire();
     final collapsed = widget.collapsed ?? display.sendBarCollapsed;
+    final preview = (!collapsed && !_isFileTransferMode)
+        ? _controller.previewWire()
+        : (bytes: 0, error: null);
     final kind = _transferKind;
     final transferProtocols = _isFileTransferMode
         ? _controller.transferProtocols(kind)
