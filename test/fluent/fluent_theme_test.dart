@@ -121,22 +121,34 @@ void main() {
       expect(dialogStyle?.color, data.tokens.textPrimary);
     });
 
-    testWidgets('FluentThemeColorSwatch 三个色块完整渲染无零高度塌陷', (tester) async {
+    testWidgets('FluentThemeColorSwatch 展示卡片底色与三枚语义色点', (tester) async {
       final theme = builtInWincThemes.first;
       await tester.pumpWidget(
         FluentApp(
           home: Center(child: FluentThemeColorSwatch(theme: theme)),
         ),
       );
-      final boxes = find.descendant(
+      final containers = find.descendant(
         of: find.byType(FluentThemeColorSwatch),
-        matching: find.byType(ColoredBox),
+        matching: find.byType(Container),
       );
-      expect(boxes, findsNWidgets(3));
+      expect(containers, findsNWidgets(4));
+
+      final outer = tester.widget<Container>(containers.at(0));
+      expect((outer.decoration! as BoxDecoration).color, theme.tokens.card);
+
+      final expectedColors = [
+        theme.tokens.accent,
+        theme.tokens.syntax[1],
+        theme.tokens.syntax[3],
+      ];
       for (var i = 0; i < 3; i++) {
-        final size = tester.getSize(boxes.at(i));
-        expect(size.width, greaterThan(0));
-        expect(size.height, greaterThan(0));
+        final dotFinder = containers.at(i + 1);
+        final dot = tester.widget<Container>(dotFinder);
+        final decoration = dot.decoration! as BoxDecoration;
+        expect(decoration.shape, BoxShape.circle);
+        expect(decoration.color, expectedColors[i]);
+        expect(tester.getSize(dotFinder), const Size(6, 6));
       }
     });
   });

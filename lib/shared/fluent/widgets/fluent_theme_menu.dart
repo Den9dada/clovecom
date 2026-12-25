@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../theme/fluent_icons.dart';
 import '../theme/fluent_theme.dart';
+import '../theme/fluent_tokens.dart';
 import '../theme/winc_themes.dart';
 import 'fluent_controls.dart';
 import 'fluent_flyout.dart';
@@ -145,7 +146,7 @@ List<FluentMenuEntry<String>> buildFluentThemeMenuEntries({
   ];
 }
 
-/// 三色块 Winc 主题预览色标。
+/// 主题配色预览色标（卡片底色 + 强调色 / 关键字色 / 字符串色三枚语义圆点）。
 class FluentThemeColorSwatch extends StatelessWidget {
   const FluentThemeColorSwatch({super.key, required this.theme});
 
@@ -156,27 +157,28 @@ class FluentThemeColorSwatch extends StatelessWidget {
     final t = theme.tokens;
     final tokens = context.fluentTokens;
     return Container(
-      width: 24,
-      height: 14,
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(3),
+        color: t.card,
+        borderRadius: FluentRadius.smBorder,
         border: Border.all(color: tokens.borderDefault, width: 0.75),
       ),
-      clipBehavior: Clip.antiAlias,
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
-            child: ColoredBox(color: t.frame, child: const SizedBox.expand()),
-          ),
-          Expanded(
-            child: ColoredBox(color: t.card, child: const SizedBox.expand()),
-          ),
-          Expanded(
-            child: ColoredBox(color: t.accent, child: const SizedBox.expand()),
-          ),
+          _dot(t.accent),
+          const SizedBox(width: 3),
+          _dot(t.syntax[1]),
+          const SizedBox(width: 3),
+          _dot(t.syntax[3]),
         ],
       ),
     );
   }
+
+  Widget _dot(Color color) => Container(
+    width: 6,
+    height: 6,
+    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+  );
 }
