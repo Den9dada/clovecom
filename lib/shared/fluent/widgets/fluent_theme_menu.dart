@@ -164,10 +164,17 @@ class FluentThemeColorSwatch extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(child: ColoredBox(color: t.frame)),
-          Expanded(child: ColoredBox(color: t.card)),
-          Expanded(child: ColoredBox(color: t.accent)),
+          Expanded(
+            child: ColoredBox(color: t.frame, child: const SizedBox.expand()),
+          ),
+          Expanded(
+            child: ColoredBox(color: t.card, child: const SizedBox.expand()),
+          ),
+          Expanded(
+            child: ColoredBox(color: t.accent, child: const SizedBox.expand()),
+          ),
         ],
       ),
     );

@@ -278,4 +278,199 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('折叠内容'), findsOneWidget);
   });
+
+  testWidgets('FluentMenuButton 自定义 child 具备悬停、按下与展开叠加样式', (tester) async {
+    final tokens = FluentThemeData.fallbackLight.tokens;
+    await tester.pumpWidget(
+      wrap(
+        const FluentMenuButton<String>(
+          tooltip: '检测更新',
+          entries: [FluentMenuItem(value: 'check', label: '立即检查')],
+          child: SizedBox(width: 28, height: 28, child: Text('U')),
+        ),
+      ),
+    );
+
+    BoxDecoration overlayDecoration() {
+      final box = tester.widget<DecoratedBox>(
+        find
+            .descendant(
+              of: find.byType(FluentMenuButton<String>),
+              matching: find.byWidgetPredicate(
+                (w) =>
+                    w is DecoratedBox &&
+                    w.position == DecorationPosition.foreground,
+              ),
+            )
+            .first,
+      );
+      return box.decoration as BoxDecoration;
+    }
+
+    expect(overlayDecoration().color, const Color(0x00000000));
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.text('U')));
+    await tester.pump();
+    expect(overlayDecoration().color, tokens.bgHover);
+
+    final press = await tester.startGesture(
+      tester.getCenter(find.text('U')),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    expect(overlayDecoration().color, tokens.bgActive);
+
+    await press.up();
+    await tester.pumpAndSettle();
+    expect(find.text('立即检查'), findsOneWidget);
+    expect(overlayDecoration().color, tokens.bgActive);
+  });
+
+  testWidgets('FluentInteraction 在 canRequestFocus: false 时仍响应悬停与选中态反馈', (
+    tester,
+  ) async {
+    final tokens = FluentThemeData.fallbackLight.tokens;
+    await tester.pumpWidget(
+      wrap(
+        FluentInteraction(
+          canRequestFocus: false,
+          selected: true,
+          onTap: () {},
+          child: const SizedBox(width: 60, height: 28, child: Text('项')),
+        ),
+      ),
+    );
+
+    Color? surfaceColor() {
+      final box = tester.widget<DecoratedBox>(
+        find
+            .descendant(
+              of: find.byType(FluentInteraction),
+              matching: find.byType(DecoratedBox),
+            )
+            .first,
+      );
+      return (box.decoration as BoxDecoration).color;
+    }
+
+    expect(surfaceColor(), tokens.accentSubtle);
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.text('项')));
+    await tester.pump();
+    expect(surfaceColor(), isNot(equals(tokens.accentSubtle)));
+  });
+
+  testWidgets('FluentTogglePill 与 FluentComboBox 支持悬停和按下反馈', (tester) async {
+    final tokens = FluentThemeData.fallbackLight.tokens;
+    await tester.pumpWidget(
+      wrap(
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FluentTogglePill(
+              label: 'HEX',
+              selected: false,
+              onTap: () {},
+            ),
+            const SizedBox(height: 8),
+            FluentComboBox<int>(
+              items: const [FluentComboItem(value: 1, label: '选项1')],
+              value: 1,
+              onChanged: (_) {},
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+
+    // FluentTogglePill hover -> pressed
+    await mouse.moveTo(tester.getCenter(find.text('HEX')));
+    await tester.pump();
+    final pillHoverColor =
+        (tester
+                    .widget<Container>(
+                      find
+                          .descendant(
+                            of: find.byType(FluentTogglePill),
+                            matching: find.byType(Container),
+                          )
+                          .first,
+                    )
+                    .decoration
+                as BoxDecoration)
+            .color;
+    expect(pillHoverColor, tokens.bgHover);
+
+    final pillPress = await tester.startGesture(
+      tester.getCenter(find.text('HEX')),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    final pillPressedColor =
+        (tester
+                    .widget<Container>(
+                      find
+                          .descendant(
+                            of: find.byType(FluentTogglePill),
+                            matching: find.byType(Container),
+                          )
+                          .first,
+                    )
+                    .decoration
+                as BoxDecoration)
+            .color;
+    expect(pillPressedColor, tokens.bgActive);
+    await pillPress.up();
+    await tester.pump();
+
+    // FluentComboBox hover -> pressed
+    await mouse.moveTo(tester.getCenter(find.text('选项1')));
+    await tester.pump();
+    final comboHoverColor =
+        (tester
+                    .widget<Container>(
+                      find
+                          .descendant(
+                            of: find.byType(FluentComboBox<int>),
+                            matching: find.byType(Container),
+                          )
+                          .first,
+                    )
+                    .decoration
+                as BoxDecoration)
+            .color;
+    expect(comboHoverColor, tokens.controlFillSecondary);
+
+    final comboPress = await tester.startGesture(
+      tester.getCenter(find.text('选项1')),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    final comboPressedColor =
+        (tester
+                    .widget<Container>(
+                      find
+                          .descendant(
+                            of: find.byType(FluentComboBox<int>),
+                            matching: find.byType(Container),
+                          )
+                          .first,
+                    )
+                    .decoration
+                as BoxDecoration)
+            .color;
+    expect(comboPressedColor, tokens.controlFillTertiary);
+    await comboPress.up();
+    await tester.pumpAndSettle();
+  });
 }

@@ -244,7 +244,8 @@ class _FluentProgressBarState extends State<FluentProgressBar>
               ? FractionallySizedBox(
                   alignment: Alignment.centerLeft,
                   widthFactor: (widget.value ?? 0).clamp(0.0, 1.0),
-                  child: ColoredBox(color: fg),
+                  heightFactor: 1.0,
+                  child: ColoredBox(color: fg, child: const SizedBox.expand()),
                 )
               : AnimatedBuilder(
                   animation: ctrl,
@@ -1099,6 +1100,18 @@ class FluentTogglePill extends StatefulWidget {
 
 class _FluentTogglePillState extends State<FluentTogglePill> {
   bool _hovered = false;
+  bool _pressed = false;
+  bool _focused = false;
+
+  @override
+  void didUpdateWidget(covariant FluentTogglePill oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.onTap == null && (_hovered || _pressed || _focused)) {
+      _hovered = false;
+      _pressed = false;
+      _focused = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1108,18 +1121,26 @@ class _FluentTogglePillState extends State<FluentTogglePill> {
     final bg = !enabled
         ? _kTransparent
         : selected
-        ? tokens.accentSubtle
+        ? (_pressed
+              ? tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.26 : 0.22)
+              : _hovered
+              ? tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.20 : 0.16)
+              : tokens.accentSubtle)
+        : _pressed
+        ? tokens.bgActive
         : _hovered
         ? tokens.bgHover
         : _kTransparent;
-    final border = selected
+    final border = enabled && _focused
+        ? tokens.accentPrimary
+        : selected
         ? tokens.accentBorder
         : (_hovered && enabled ? tokens.borderSubtle : _kTransparent);
     final fg = !enabled
         ? tokens.textDisabled
         : selected
         ? tokens.accentPrimary
-        : tokens.textSecondary;
+        : (_hovered ? tokens.textPrimary : tokens.textSecondary);
 
     Widget pill = Semantics(
       container: true,
@@ -1129,36 +1150,62 @@ class _FluentTogglePillState extends State<FluentTogglePill> {
       label: widget.tooltip ?? widget.label,
       child: MouseRegion(
         cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          excludeFromSemantics: true,
-          onTap: widget.onTap,
-          child: Container(
-            height: widget.height,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: FluentRadius.mdBorder,
-              border: Border.all(color: border),
+        onEnter: enabled ? (_) => setState(() => _hovered = true) : null,
+        onExit: enabled ? (_) => setState(() => _hovered = false) : null,
+        child: FocusableActionDetector(
+          enabled: enabled,
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+          },
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                widget.onTap?.call();
+                return null;
+              },
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (widget.icon != null) ...[
-                  Icon(widget.icon, size: 13, color: fg),
-                  const SizedBox(width: 4),
-                ],
-                Text(
-                  widget.label,
-                  style: fluentText(
-                    size: FluentFontSizes.bodySm,
-                    weight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: fg,
-                  ),
+          },
+          onShowFocusHighlight: (v) {
+            if (_focused != v) setState(() => _focused = v);
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
+            onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
+            onTapCancel: enabled
+                ? () => setState(() => _pressed = false)
+                : null,
+            onTap: widget.onTap,
+            child: Container(
+              height: widget.height,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: FluentRadius.mdBorder,
+                border: Border.all(
+                  color: border,
+                  width: enabled && _focused ? 1.5 : 1,
                 ),
-              ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (widget.icon != null) ...[
+                    Icon(widget.icon, size: 13, color: fg),
+                    const SizedBox(width: 4),
+                  ],
+                  Text(
+                    widget.label,
+                    style: fluentText(
+                      size: FluentFontSizes.bodySm,
+                      weight: selected ? FontWeight.w600 : FontWeight.w500,
+                      color: fg,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1201,13 +1248,28 @@ class FluentListItem extends StatefulWidget {
 class _FluentListItemState extends State<FluentListItem> {
   bool _hovered = false;
   bool _pressed = false;
+  bool _focused = false;
+
+  @override
+  void didUpdateWidget(covariant FluentListItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.onTap == null && (_hovered || _pressed || _focused)) {
+      _hovered = false;
+      _pressed = false;
+      _focused = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.fluentTokens;
     final enabled = widget.onTap != null;
     final bg = widget.selected
-        ? (_pressed ? tokens.bgActive : tokens.bgHover)
+        ? (_pressed
+              ? tokens.bgActive
+              : _hovered && enabled
+              ? Color.alphaBlend(tokens.bgHover, tokens.bgHover)
+              : tokens.bgHover)
         : _pressed
         ? tokens.bgActive
         : _hovered && enabled
@@ -1223,57 +1285,80 @@ class _FluentListItemState extends State<FluentListItem> {
         button: enabled,
         child: MouseRegion(
           cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-          onEnter: (_) => setState(() => _hovered = true),
-          onExit: (_) => setState(() => _hovered = false),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
-            onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
-            onTapCancel: enabled
-                ? () => setState(() => _pressed = false)
-                : null,
-            onTap: widget.onTap,
-            onSecondaryTapUp: widget.onSecondaryTapUp,
-            child: Container(
-              height: widget.height,
-              decoration: BoxDecoration(
-                color: bg,
-                borderRadius: FluentRadius.mdBorder,
+          onEnter: enabled ? (_) => setState(() => _hovered = true) : null,
+          onExit: enabled ? (_) => setState(() => _hovered = false) : null,
+          child: FocusableActionDetector(
+            enabled: enabled,
+            shortcuts: const <ShortcutActivator, Intent>{
+              SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+              SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+            },
+            actions: <Type, Action<Intent>>{
+              ActivateIntent: CallbackAction<ActivateIntent>(
+                onInvoke: (_) {
+                  widget.onTap?.call();
+                  return null;
+                },
               ),
-              child: Stack(
-                alignment: Alignment.centerLeft,
-                children: [
-                  if (widget.selected && widget.showIndicator)
-                    Positioned(
-                      left: 2,
-                      child: Container(
-                        width: 3,
-                        height: 16,
-                        decoration: BoxDecoration(
-                          color: tokens.accentPrimary,
-                          borderRadius: FluentRadius.fullBorder,
+            },
+            onShowFocusHighlight: (v) {
+              if (_focused != v) setState(() => _focused = v);
+            },
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: enabled
+                  ? (_) => setState(() => _pressed = true)
+                  : null,
+              onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
+              onTapCancel: enabled
+                  ? () => setState(() => _pressed = false)
+                  : null,
+              onTap: widget.onTap,
+              onSecondaryTapUp: widget.onSecondaryTapUp,
+              child: Container(
+                height: widget.height,
+                decoration: BoxDecoration(
+                  color: bg,
+                  borderRadius: FluentRadius.mdBorder,
+                  border: enabled && _focused
+                      ? Border.all(color: tokens.accentPrimary, width: 1.5)
+                      : null,
+                ),
+                child: Stack(
+                  alignment: Alignment.centerLeft,
+                  children: [
+                    if (widget.selected && widget.showIndicator)
+                      Positioned(
+                        left: 2,
+                        child: Container(
+                          width: 3,
+                          height: 16,
+                          decoration: BoxDecoration(
+                            color: tokens.accentPrimary,
+                            borderRadius: FluentRadius.fullBorder,
+                          ),
+                        ),
+                      ),
+                    Padding(
+                      padding: widget.padding,
+                      child: IconTheme.merge(
+                        data: IconThemeData(
+                          color: widget.selected
+                              ? tokens.accentPrimary
+                              : tokens.textSecondary,
+                        ),
+                        child: DefaultTextStyle.merge(
+                          style: TextStyle(
+                            color: enabled || widget.selected
+                                ? tokens.textPrimary
+                                : tokens.textDisabled,
+                          ),
+                          child: widget.child,
                         ),
                       ),
                     ),
-                  Padding(
-                    padding: widget.padding,
-                    child: IconTheme.merge(
-                      data: IconThemeData(
-                        color: widget.selected
-                            ? tokens.accentPrimary
-                            : tokens.textSecondary,
-                      ),
-                      child: DefaultTextStyle.merge(
-                        style: TextStyle(
-                          color: enabled || widget.selected
-                              ? tokens.textPrimary
-                              : tokens.textDisabled,
-                        ),
-                        child: widget.child,
-                      ),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -1367,6 +1452,8 @@ class _FluentSubTabButton extends StatefulWidget {
 
 class _FluentSubTabButtonState extends State<_FluentSubTabButton> {
   bool _hovered = false;
+  bool _pressed = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
@@ -1376,6 +1463,11 @@ class _FluentSubTabButtonState extends State<_FluentSubTabButton> {
         : _hovered
         ? tokens.textPrimary
         : tokens.textSecondary;
+    final bg = _pressed
+        ? tokens.bgActive
+        : _hovered
+        ? tokens.bgHover
+        : _kTransparent;
 
     return Semantics(
       container: true,
@@ -1385,64 +1477,103 @@ class _FluentSubTabButtonState extends State<_FluentSubTabButton> {
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          excludeFromSemantics: true,
-          onTap: widget.onTap,
-          child: SizedBox(
-            height: FluentControlHeight.bar,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (widget.item.icon != null) ...[
-                        Icon(
-                          widget.item.icon,
-                          size: 14,
-                          color: widget.selected ? tokens.accentPrimary : fg,
-                        ),
-                        const SizedBox(width: 6),
-                      ],
-                      Text(
-                        widget.item.label,
-                        style: fluentText(
-                          size: FluentFontSizes.bodyMd,
-                          weight: widget.selected
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                          color: fg,
-                        ),
-                      ),
-                      if (widget.item.badge != null) ...[
-                        const SizedBox(width: 6),
-                        FluentTag(
-                          label: widget.item.badge!,
-                          variant: widget.selected
-                              ? FluentTagVariant.brand
-                              : FluentTagVariant.neutral,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                if (widget.selected)
-                  Positioned(
-                    left: 10,
-                    right: 10,
-                    bottom: 0,
-                    height: 2,
+        child: FocusableActionDetector(
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+          },
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                widget.onTap();
+                return null;
+              },
+            ),
+          },
+          onShowFocusHighlight: (v) {
+            if (_focused != v) setState(() => _focused = v);
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTapDown: (_) => setState(() => _pressed = true),
+            onTapUp: (_) => setState(() => _pressed = false),
+            onTapCancel: () => setState(() => _pressed = false),
+            onTap: widget.onTap,
+            child: SizedBox(
+              height: FluentControlHeight.bar,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 2,
+                      vertical: 4,
+                    ),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: tokens.accentPrimary,
-                        borderRadius: FluentRadius.fullBorder,
+                        color: bg,
+                        borderRadius: FluentRadius.controlBorder,
+                        border: _focused
+                            ? Border.all(color: tokens.accentPrimary, width: 1.5)
+                            : null,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Center(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (widget.item.icon != null) ...[
+                                Icon(
+                                  widget.item.icon,
+                                  size: 14,
+                                  color: widget.selected
+                                      ? tokens.accentPrimary
+                                      : fg,
+                                ),
+                                const SizedBox(width: 6),
+                              ],
+                              Text(
+                                widget.item.label,
+                                style: fluentText(
+                                  size: FluentFontSizes.bodyMd,
+                                  weight: widget.selected
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                  color: fg,
+                                ),
+                              ),
+                              if (widget.item.badge != null) ...[
+                                const SizedBox(width: 6),
+                                FluentTag(
+                                  label: widget.item.badge!,
+                                  variant: widget.selected
+                                      ? FluentTagVariant.brand
+                                      : FluentTagVariant.neutral,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ),
-              ],
+                  if (widget.selected)
+                    Positioned(
+                      left: 10,
+                      right: 10,
+                      bottom: 0,
+                      height: 2,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: tokens.accentPrimary,
+                          borderRadius: FluentRadius.fullBorder,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

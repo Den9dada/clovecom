@@ -377,34 +377,25 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
                         const SizedBox(width: 4),
                         SizedBox(width: 52, child: _tf('低位', b.lCtrl, tokens)),
                         const SizedBox(width: 4),
-                        GestureDetector(
-                          onTap: () =>
-                              setState(() => b.a = b.a == 'RW' ? 'R' : 'RW'),
-                          child: Container(
-                            width: 40,
-                            height: 30,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              border: Border.all(
-                                color: b.a == 'R'
-                                    ? tokens.statusWarning.withValues(
-                                        alpha: 0.45,
-                                      )
-                                    : tokens.statusInfo.withValues(alpha: 0.45),
-                              ),
-                              borderRadius: FluentRadius.smBorder,
-                              color: b.a == 'R'
-                                  ? tokens.statusWarningBg
-                                  : tokens.statusInfoBg,
-                            ),
-                            child: Text(
-                              b.a,
-                              style: fluentText(
-                                size: FluentFontSizes.bodyMd,
-                                weight: FontWeight.w700,
-                                color: b.a == 'R'
-                                    ? tokens.statusWarning
-                                    : tokens.statusInfo,
+                        SizedBox(
+                          width: 40,
+                          height: 30,
+                          child: FluentInteraction(
+                            variant: FluentInteractionVariant.standard,
+                            semanticsButton: true,
+                            borderRadius: FluentRadius.smBorder,
+                            onTap: () =>
+                                setState(() => b.a = b.a == 'RW' ? 'R' : 'RW'),
+                            child: Center(
+                              child: Text(
+                                b.a,
+                                style: fluentText(
+                                  size: FluentFontSizes.bodyMd,
+                                  weight: FontWeight.w700,
+                                  color: b.a == 'R'
+                                      ? tokens.statusWarning
+                                      : tokens.statusInfo,
+                                ),
                               ),
                             ),
                           ),

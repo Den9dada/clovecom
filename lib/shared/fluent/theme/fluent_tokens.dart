@@ -481,8 +481,8 @@ class FluentDesignTokens {
               : Color.lerp(t.card, _kBlack, 0.14)!)
         : Color.lerp(t.card, t.frame, 0.36)!;
 
-    final bgHover = ink.withValues(alpha: isDark ? 0.08 : 0.055);
-    final bgActive = ink.withValues(alpha: isDark ? 0.13 : 0.10);
+    final bgHover = ink.withValues(alpha: isDark ? 0.09 : 0.065);
+    final bgActive = ink.withValues(alpha: isDark ? 0.15 : 0.11);
 
     final borderSubtle = Color.lerp(t.card, ink, isDark ? 0.11 : 0.10)!;
     final borderDefault = Color.lerp(t.card, ink, isDark ? 0.22 : 0.20)!;
@@ -491,11 +491,11 @@ class FluentDesignTokens {
     // Fluent 2 控件填充与斜角高光描边
     final controlFillDefault = bgControl;
     final controlFillSecondary = Color.alphaBlend(
-      ink.withValues(alpha: isDark ? 0.06 : 0.04),
+      ink.withValues(alpha: isDark ? 0.08 : 0.055),
       bgControl,
     );
     final controlFillTertiary = Color.alphaBlend(
-      ink.withValues(alpha: isDark ? 0.10 : 0.08),
+      ink.withValues(alpha: isDark ? 0.13 : 0.10),
       bgControl,
     );
     final controlFillDisabled = Color.lerp(t.card, t.frame, 0.55)!;

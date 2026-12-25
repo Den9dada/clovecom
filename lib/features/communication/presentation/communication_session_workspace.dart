@@ -628,60 +628,111 @@ class _GroupView extends StatelessWidget {
           ),
         ),
       ),
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => sessions.activate(group, id),
-          child: DecoratedBox(
-            key: ValueKey('session-tab-stripe-$id'),
-            decoration: BoxDecoration(
-              color: active ? tokens.bgPanel : _kTransparent,
-              border: Border(
-                top: BorderSide(color: labelColor, width: 2),
-                right: BorderSide(color: tokens.borderSubtle),
-              ),
+      child: _SessionTabStripItem(
+        stripeKey: ValueKey('session-tab-stripe-$id'),
+        active: active,
+        labelColor: labelColor,
+        onTap: () => sessions.activate(group, id),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(width: 8),
+            Icon(
+              sessionTagIconData(sessions.tagIcon(id)),
+              key: ValueKey('session-tab-label-$id'),
+              color: labelColor,
+              size: sessions.tagIcon(id) == 'square' ? 9 : 13,
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(width: 8),
-                Icon(
-                  sessionTagIconData(sessions.tagIcon(id)),
-                  key: ValueKey('session-tab-label-$id'),
-                  color: labelColor,
-                  size: sessions.tagIcon(id) == 'square' ? 9 : 13,
-                ),
-                const SizedBox(width: 5),
-                FluentTooltip(
-                  message: tooltipMessage,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 146),
-                    child: Text(
-                      title,
-                      key: ValueKey('session-tab-$id'),
-                      overflow: TextOverflow.ellipsis,
-                      style: fluentText(
-                        size: FluentFontSizes.bodyMd,
-                        weight: active ? FontWeight.w600 : FontWeight.w400,
-                        color: connection?.connected == true
-                            ? tokens.textPrimary
-                            : tokens.statusError,
-                      ),
-                    ),
+            const SizedBox(width: 5),
+            FluentTooltip(
+              message: tooltipMessage,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 146),
+                child: Text(
+                  title,
+                  key: ValueKey('session-tab-$id'),
+                  overflow: TextOverflow.ellipsis,
+                  style: fluentText(
+                    size: FluentFontSizes.bodyMd,
+                    weight: active ? FontWeight.w600 : FontWeight.w400,
+                    color: connection?.connected == true
+                        ? tokens.textPrimary
+                        : tokens.statusError,
                   ),
                 ),
-                const SizedBox(width: 2),
-                FluentButton.icon(
-                  key: ValueKey('session-close-$id'),
-                  icon: FluentAppIcons.close,
-                  tooltip: '关闭 $title',
-                  size: FluentButtonSize.sm,
-                  onPressed: () => _close(context, id),
-                ),
-              ],
+              ),
+            ),
+            const SizedBox(width: 2),
+            FluentButton.icon(
+              key: ValueKey('session-close-$id'),
+              icon: FluentAppIcons.close,
+              tooltip: '关闭 $title',
+              size: FluentButtonSize.sm,
+              onPressed: () => _close(context, id),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SessionTabStripItem extends StatefulWidget {
+  const _SessionTabStripItem({
+    required this.stripeKey,
+    required this.active,
+    required this.labelColor,
+    required this.onTap,
+    required this.child,
+  });
+
+  final Key stripeKey;
+  final bool active;
+  final Color labelColor;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  State<_SessionTabStripItem> createState() => _SessionTabStripItemState();
+}
+
+class _SessionTabStripItemState extends State<_SessionTabStripItem> {
+  bool _hovered = false;
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.fluentTokens;
+    final bg = widget.active
+        ? tokens.bgPanel
+        : _pressed
+        ? tokens.bgActive
+        : _hovered
+        ? tokens.bgHover
+        : _kTransparent;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() {
+        _hovered = false;
+        _pressed = false;
+      }),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        onTap: widget.onTap,
+        child: DecoratedBox(
+          key: widget.stripeKey,
+          decoration: BoxDecoration(
+            color: bg,
+            border: Border(
+              top: BorderSide(color: widget.labelColor, width: 2),
+              right: BorderSide(color: tokens.borderSubtle),
             ),
           ),
+          child: widget.child,
         ),
       ),
     );

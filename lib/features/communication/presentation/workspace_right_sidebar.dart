@@ -8,8 +8,6 @@ import '../application/quick_command_runner.dart';
 import 'communication_session_list.dart';
 import 'quick_command_panel.dart';
 
-const Color _kTransparent = Color(0x00000000);
-
 /// 右侧边栏支持的面板标签类型（后续可扩展历史命令、传输、文件等）。
 enum RightSidebarPanel {
   sessions('会话'),
@@ -381,26 +379,25 @@ class _SidebarTabChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.fluentTokens;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          height: 26,
-          margin: const EdgeInsets.symmetric(horizontal: 2),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: SizedBox(
+        height: 26,
+        child: FluentInteraction(
+          selected: active,
+          showBorder: false,
+          semanticsButton: true,
+          borderRadius: FluentRadius.mdBorder,
           padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(
-            color: active ? tokens.accentSubtle : _kTransparent,
-            borderRadius: FluentRadius.mdBorder,
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            panel.label,
-            style: fluentText(
-              size: FluentFontSizes.bodySm,
-              color: active ? tokens.accentPrimary : tokens.textSecondary,
-              weight: active ? FontWeight.w600 : FontWeight.w400,
+          onTap: onTap,
+          child: Center(
+            child: Text(
+              panel.label,
+              style: fluentText(
+                size: FluentFontSizes.bodySm,
+                color: active ? tokens.accentPrimary : tokens.textSecondary,
+                weight: active ? FontWeight.w600 : FontWeight.w400,
+              ),
             ),
           ),
         ),

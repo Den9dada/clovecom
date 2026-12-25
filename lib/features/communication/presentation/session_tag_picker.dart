@@ -127,33 +127,32 @@ class _SessionTagFieldState extends State<SessionTagField> {
           children: [
             FluentTooltip(
               message: '选择标签图标',
-              child: GestureDetector(
-                key: const ValueKey('session-tag-icon-button'),
-                behavior: HitTestBehavior.opaque,
-                onTap: () async {
-                  final picked = await showSessionTagIconPicker(
-                    context,
-                    selectedKey: _iconKey,
-                    color: previewColor,
-                  );
-                  if (picked != null && mounted) {
-                    setState(() => _iconKey = picked);
-                    widget.onIconChanged(picked);
-                  }
-                },
-                child: Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: tokens.bgInput,
-                    borderRadius: FluentRadius.mdBorder,
-                    border: Border.all(color: tokens.borderDefault),
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(
-                    sessionTagIconData(_iconKey),
-                    size: _iconKey == widget.defaultIconKey ? 11 : 16,
-                    color: previewColor,
+              child: SizedBox(
+                width: 34,
+                height: 34,
+                child: FluentInteraction(
+                  key: const ValueKey('session-tag-icon-button'),
+                  variant: FluentInteractionVariant.standard,
+                  semanticsButton: true,
+                  semanticsLabel: '选择标签图标',
+                  borderRadius: FluentRadius.mdBorder,
+                  onTap: () async {
+                    final picked = await showSessionTagIconPicker(
+                      context,
+                      selectedKey: _iconKey,
+                      color: previewColor,
+                    );
+                    if (picked != null && mounted) {
+                      setState(() => _iconKey = picked);
+                      widget.onIconChanged(picked);
+                    }
+                  },
+                  child: Center(
+                    child: Icon(
+                      sessionTagIconData(_iconKey),
+                      size: _iconKey == widget.defaultIconKey ? 11 : 16,
+                      color: previewColor,
+                    ),
                   ),
                 ),
               ),
@@ -169,24 +168,26 @@ class _SessionTagFieldState extends State<SessionTagField> {
                 placeholder: '#RRGGBB',
                 prefix: FluentTooltip(
                   message: '打开取色板',
-                  child: GestureDetector(
-                    key: const ValueKey('session-tag-color-picker-button'),
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () async {
-                      final picked = await showSessionTagColorPicker(
-                        context,
-                        initialColor: previewColor,
-                      );
-                      if (picked != null && mounted) {
-                        final nextHex = formatTagColorHex(picked);
-                        _colorController.text = nextHex;
-                        setState(() {});
-                        widget.onColorChanged(nextHex);
-                      }
-                    },
-                    child: SizedBox(
-                      width: 22,
-                      height: 22,
+                  child: SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: FluentInteraction(
+                      key: const ValueKey('session-tag-color-picker-button'),
+                      semanticsButton: true,
+                      semanticsLabel: '打开取色板',
+                      borderRadius: FluentRadius.smBorder,
+                      onTap: () async {
+                        final picked = await showSessionTagColorPicker(
+                          context,
+                          initialColor: previewColor,
+                        );
+                        if (picked != null && mounted) {
+                          final nextHex = formatTagColorHex(picked);
+                          _colorController.text = nextHex;
+                          setState(() {});
+                          widget.onColorChanged(nextHex);
+                        }
+                      },
                       child: Center(
                         child: Container(
                           width: 14,
@@ -283,23 +284,20 @@ class _IconOptionTile extends StatelessWidget {
     final isSquare = option.key == 'square';
     return FluentTooltip(
       message: option.label,
-      child: GestureDetector(
-        key: ValueKey('session-tag-icon-option-${option.key}'),
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          width: 42,
-          height: 42,
-          decoration: BoxDecoration(
-            color: selected ? tokens.accentSubtle : tokens.bgInput,
-            borderRadius: FluentRadius.mdBorder,
-            border: Border.all(
-              color: selected ? tokens.accentPrimary : tokens.borderSubtle,
-              width: selected ? 1.5 : 1,
-            ),
+      child: SizedBox(
+        width: 42,
+        height: 42,
+        child: FluentInteraction(
+          key: ValueKey('session-tag-icon-option-${option.key}'),
+          selected: selected,
+          variant: FluentInteractionVariant.standard,
+          semanticsButton: true,
+          semanticsLabel: option.label,
+          borderRadius: FluentRadius.mdBorder,
+          onTap: onTap,
+          child: Center(
+            child: Icon(option.icon, size: isSquare ? 12 : 18, color: color),
           ),
-          alignment: Alignment.center,
-          child: Icon(option.icon, size: isSquare ? 12 : 18, color: color),
         ),
       ),
     );

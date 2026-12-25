@@ -280,10 +280,16 @@ class _CircleActionButton extends StatefulWidget {
 
 class _CircleActionButtonState extends State<_CircleActionButton> {
   bool _hovered = false;
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final bg = _pressed
+        ? widget.accentColor.withValues(alpha: tokens.isDark ? 0.36 : 0.28)
+        : _hovered
+        ? widget.accentColor.withValues(alpha: tokens.isDark ? 0.28 : 0.20)
+        : widget.fillColor;
     return FluentTooltip(
       message: widget.tooltip,
       child: Semantics(
@@ -293,22 +299,27 @@ class _CircleActionButtonState extends State<_CircleActionButton> {
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
           onEnter: (_) => setState(() => _hovered = true),
-          onExit: (_) => setState(() => _hovered = false),
+          onExit: (_) => setState(() {
+            _hovered = false;
+            _pressed = false;
+          }),
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             excludeFromSemantics: true,
+            onTapDown: (_) => setState(() => _pressed = true),
+            onTapUp: (_) => setState(() => _pressed = false),
+            onTapCancel: () => setState(() => _pressed = false),
             onTap: widget.onPressed,
             child: Container(
               width: 30,
               height: 30,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: _hovered
-                    ? widget.accentColor.withValues(
-                        alpha: tokens.isDark ? 0.28 : 0.20,
-                      )
-                    : widget.fillColor,
-                border: Border.all(color: widget.accentColor, width: 1.2),
+                color: bg,
+                border: Border.all(
+                  color: widget.accentColor,
+                  width: _pressed ? 1.5 : 1.2,
+                ),
               ),
               child: Icon(widget.icon, size: 15, color: widget.accentColor),
             ),

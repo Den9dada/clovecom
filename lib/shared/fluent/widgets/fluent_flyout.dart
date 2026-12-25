@@ -223,8 +223,20 @@ class FluentMenuButton<T> extends StatefulWidget {
 class FluentMenuButtonState<T> extends State<FluentMenuButton<T>> {
   OverlayEntry? _entry;
   bool _hovered = false;
+  bool _pressed = false;
+  bool _focused = false;
 
   bool get isOpen => _entry != null;
+
+  @override
+  void didUpdateWidget(covariant FluentMenuButton<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled && (_hovered || _pressed || _focused)) {
+      _hovered = false;
+      _pressed = false;
+      _focused = false;
+    }
+  }
 
   void openMenu() {
     if (!widget.enabled || _entry != null) return;
@@ -274,40 +286,77 @@ class FluentMenuButtonState<T> extends State<FluentMenuButton<T>> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.fluentTokens;
-    final trigger =
-        widget.child ??
-        Container(
-          width: FluentControlHeight.md,
-          height: FluentControlHeight.md,
-          decoration: BoxDecoration(
-            color: isOpen
-                ? tokens.bgActive
-                : (_hovered && widget.enabled ? tokens.bgHover : _kTransparent),
-            borderRadius: FluentRadius.controlBorder,
-          ),
-          child: Icon(
-            widget.icon ?? FluentAppIcons.more,
-            size: 15,
-            color: widget.enabled ? tokens.textSecondary : tokens.textDisabled,
-          ),
-        );
+    final enabled = widget.enabled;
+    final activeBg = isOpen || (_pressed && enabled)
+        ? tokens.bgActive
+        : (_hovered && enabled ? tokens.bgHover : _kTransparent);
+    final focusBorder = enabled && _focused
+        ? Border.all(color: tokens.accentPrimary, width: 1.5)
+        : null;
+
+    final trigger = widget.child != null
+        ? DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              color: activeBg,
+              borderRadius: FluentRadius.controlBorder,
+              border: focusBorder,
+            ),
+            child: widget.child!,
+          )
+        : Container(
+            width: FluentControlHeight.md,
+            height: FluentControlHeight.md,
+            decoration: BoxDecoration(
+              color: activeBg,
+              borderRadius: FluentRadius.controlBorder,
+              border: focusBorder,
+            ),
+            child: Icon(
+              widget.icon ?? FluentAppIcons.more,
+              size: 15,
+              color: enabled ? tokens.textSecondary : tokens.textDisabled,
+            ),
+          );
 
     Widget result = Semantics(
       container: true,
       button: true,
-      enabled: widget.enabled,
+      enabled: enabled,
       label: widget.tooltip,
       child: MouseRegion(
-        cursor: widget.enabled
-            ? SystemMouseCursors.click
-            : SystemMouseCursors.basic,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          excludeFromSemantics: true,
-          onTap: widget.enabled ? () => isOpen ? closeMenu() : openMenu() : null,
-          child: trigger,
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        onEnter: enabled ? (_) => setState(() => _hovered = true) : null,
+        onExit: enabled ? (_) => setState(() => _hovered = false) : null,
+        child: FocusableActionDetector(
+          enabled: enabled,
+          mouseCursor: MouseCursor.defer,
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+          },
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                isOpen ? closeMenu() : openMenu();
+                return null;
+              },
+            ),
+          },
+          onShowFocusHighlight: (v) {
+            if (_focused != v) setState(() => _focused = v);
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
+            onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
+            onTapCancel: enabled
+                ? () => setState(() => _pressed = false)
+                : null,
+            onTap: enabled ? () => isOpen ? closeMenu() : openMenu() : null,
+            child: trigger,
+          ),
         ),
       ),
     );
@@ -581,15 +630,36 @@ class _MenuItemRow<T> extends StatefulWidget {
 
 class _MenuItemRowState<T> extends State<_MenuItemRow<T>> {
   bool _hovered = false;
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.fluentTokens;
     final item = widget.item;
     final enabled = item.enabled;
-    final bg = _hovered && enabled
-        ? (item.danger ? tokens.statusErrorBg : tokens.bgHover)
-        : (item.selected ? tokens.accentSubtle : _kTransparent);
+    final bg = !enabled
+        ? _kTransparent
+        : item.danger
+        ? (_pressed
+              ? tokens.statusError.withValues(alpha: 0.22)
+              : _hovered
+              ? tokens.statusErrorBg
+              : _kTransparent)
+        : item.selected
+        ? (_pressed
+              ? tokens.accentPrimary.withValues(
+                  alpha: tokens.isDark ? 0.26 : 0.22,
+                )
+              : _hovered
+              ? tokens.accentPrimary.withValues(
+                  alpha: tokens.isDark ? 0.20 : 0.16,
+                )
+              : tokens.accentSubtle)
+        : (_pressed
+              ? tokens.bgActive
+              : _hovered
+              ? tokens.bgHover
+              : _kTransparent);
     final fg = !enabled
         ? tokens.textDisabled
         : item.danger
@@ -604,10 +674,16 @@ class _MenuItemRowState<T> extends State<_MenuItemRow<T>> {
         widget.onHover?.call();
         if (enabled) setState(() => _hovered = true);
       },
-      onExit: (_) => setState(() => _hovered = false),
+      onExit: (_) => setState(() {
+        _hovered = false;
+        _pressed = false;
+      }),
       child: GestureDetector(
         key: item.key,
         behavior: HitTestBehavior.opaque,
+        onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
+        onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
+        onTapCancel: enabled ? () => setState(() => _pressed = false) : null,
         onTap: enabled ? widget.onSelect : null,
         child: Container(
           height: 30,
@@ -622,11 +698,7 @@ class _MenuItemRowState<T> extends State<_MenuItemRow<T>> {
                 item.leading!,
                 const SizedBox(width: 8),
               ] else if (item.icon != null) ...[
-                Icon(
-                  item.icon,
-                  size: 14,
-                  color: item.danger ? tokens.statusError : fg,
-                ),
+                Icon(item.icon, size: 14, color: fg),
                 const SizedBox(width: 8),
               ],
               Expanded(
@@ -643,13 +715,19 @@ class _MenuItemRowState<T> extends State<_MenuItemRow<T>> {
               ),
               if (item.trailing != null) ...[
                 const SizedBox(width: 8),
-                item.trailing!,
-              ] else if (item.selected) ...[
+                DefaultTextStyle.merge(
+                  style: TextStyle(
+                    color: enabled ? tokens.textMuted : tokens.textDisabled,
+                  ),
+                  child: item.trailing!,
+                ),
+              ],
+              if (item.selected) ...[
                 const SizedBox(width: 8),
                 Icon(
                   FluentAppIcons.check,
                   size: 13,
-                  color: tokens.accentPrimary,
+                  color: enabled ? tokens.accentPrimary : tokens.textDisabled,
                 ),
               ],
             ],
@@ -677,6 +755,7 @@ class _SubmenuRow<T> extends StatefulWidget {
 
 class _SubmenuRowState<T> extends State<_SubmenuRow<T>> {
   bool _hovered = false;
+  bool _pressed = false;
 
   void _triggerOpen() {
     if (!widget.submenu.enabled) return;
@@ -689,10 +768,15 @@ class _SubmenuRowState<T> extends State<_SubmenuRow<T>> {
   Widget build(BuildContext context) {
     final tokens = context.fluentTokens;
     final sub = widget.submenu;
-    final bg = (widget.active || _hovered) && sub.enabled
+    final bg = !sub.enabled
+        ? _kTransparent
+        : _pressed
+        ? tokens.bgActive
+        : (widget.active || _hovered)
         ? tokens.bgHover
         : _kTransparent;
     final fg = sub.enabled ? tokens.textPrimary : tokens.textDisabled;
+    final iconColor = sub.enabled ? tokens.textSecondary : tokens.textDisabled;
 
     return MouseRegion(
       cursor: sub.enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
@@ -700,10 +784,18 @@ class _SubmenuRowState<T> extends State<_SubmenuRow<T>> {
         setState(() => _hovered = true);
         _triggerOpen();
       },
-      onExit: (_) => setState(() => _hovered = false),
+      onExit: (_) => setState(() {
+        _hovered = false;
+        _pressed = false;
+      }),
       child: GestureDetector(
         key: sub.key,
         behavior: HitTestBehavior.opaque,
+        onTapDown: sub.enabled ? (_) => setState(() => _pressed = true) : null,
+        onTapUp: sub.enabled ? (_) => setState(() => _pressed = false) : null,
+        onTapCancel: sub.enabled
+            ? () => setState(() => _pressed = false)
+            : null,
         onTap: _triggerOpen,
         child: Container(
           height: 30,
@@ -718,7 +810,7 @@ class _SubmenuRowState<T> extends State<_SubmenuRow<T>> {
                 sub.leading!,
                 const SizedBox(width: 8),
               ] else if (sub.icon != null) ...[
-                Icon(sub.icon, size: 14, color: tokens.textSecondary),
+                Icon(sub.icon, size: 14, color: iconColor),
                 const SizedBox(width: 8),
               ],
               Expanded(
@@ -733,7 +825,7 @@ class _SubmenuRowState<T> extends State<_SubmenuRow<T>> {
               Icon(
                 FluentAppIcons.chevronRight,
                 size: 13,
-                color: tokens.textSecondary,
+                color: iconColor,
               ),
             ],
           ),
@@ -891,6 +983,7 @@ class _FluentComboBoxState<T> extends State<FluentComboBox<T>> {
   final GlobalKey _anchorKey = GlobalKey();
   OverlayEntry? _entry;
   bool _hovered = false;
+  bool _pressed = false;
   bool _focused = false;
 
   bool get _isOpen => _entry != null;
@@ -963,7 +1056,7 @@ class _FluentComboBoxState<T> extends State<FluentComboBox<T>> {
 
     final bg = !enabled
         ? tokens.controlFillDisabled
-        : _isOpen
+        : (_isOpen || _pressed)
         ? tokens.controlFillTertiary
         : _hovered
         ? tokens.controlFillSecondary
@@ -975,7 +1068,9 @@ class _FluentComboBoxState<T> extends State<FluentComboBox<T>> {
         ? tokens.borderSubtle
         : (_focused || _isOpen)
         ? tokens.accentPrimary
-        : (_hovered ? tokens.borderStrong : tokens.controlStrokeDefault);
+        : ((_hovered || _pressed)
+              ? tokens.borderStrong
+              : tokens.controlStrokeDefault);
 
     Widget control = Semantics(
       container: true,
@@ -983,30 +1078,36 @@ class _FluentComboBoxState<T> extends State<FluentComboBox<T>> {
       enabled: enabled,
       label: widget.label ?? widget.placeholder,
       value: selected?.label,
-      child: FocusableActionDetector(
-        enabled: enabled,
-        mouseCursor: enabled
-            ? SystemMouseCursors.click
-            : SystemMouseCursors.basic,
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.arrowDown): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              _isOpen ? _close() : _open();
-              return null;
-            },
-          ),
-        },
-        onShowHoverHighlight: (v) => setState(() => _hovered = v),
-        onShowFocusHighlight: (v) => setState(() => _focused = v),
-        child: GestureDetector(
+      child: MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        onEnter: enabled ? (_) => setState(() => _hovered = true) : null,
+        onExit: enabled ? (_) => setState(() => _hovered = false) : null,
+        child: FocusableActionDetector(
+          enabled: enabled,
+          mouseCursor: MouseCursor.defer,
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.arrowDown): ActivateIntent(),
+          },
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                _isOpen ? _close() : _open();
+                return null;
+              },
+            ),
+          },
+          onShowFocusHighlight: (v) {
+            if (_focused != v) setState(() => _focused = v);
+          },
+          child: GestureDetector(
           key: _anchorKey,
           behavior: HitTestBehavior.opaque,
           excludeFromSemantics: true,
+          onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
+          onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
+          onTapCancel: enabled ? () => setState(() => _pressed = false) : null,
           onTap: enabled ? () => _isOpen ? _close() : _open() : null,
           child: Container(
             height: widget.height,
@@ -1055,6 +1156,7 @@ class _FluentComboBoxState<T> extends State<FluentComboBox<T>> {
               ],
             ),
           ),
+        ),
         ),
       ),
     );

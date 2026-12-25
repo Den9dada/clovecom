@@ -73,6 +73,16 @@ class _FluentInteractionState extends State<FluentInteraction> {
   bool _pressed = false;
   bool _focused = false;
 
+  @override
+  void didUpdateWidget(covariant FluentInteraction oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.onTap == null && (_hover || _pressed || _focused)) {
+      _hover = false;
+      _pressed = false;
+      _focused = false;
+    }
+  }
+
   void _handleActivate() {
     if (widget.onTap != null) widget.onTap!();
   }
@@ -126,7 +136,9 @@ class _FluentInteractionState extends State<FluentInteraction> {
               : baseBg)
         : widget.selected
         ? (_pressed
-              ? tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.22 : 0.18)
+              ? tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.26 : 0.22)
+              : _hover
+              ? tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.20 : 0.16)
               : baseBg)
         : standard
         ? (_pressed
@@ -229,48 +241,50 @@ class _FluentInteractionState extends State<FluentInteraction> {
       toggled: widget.semanticsToggled,
       checked: widget.semanticsChecked,
       inMutuallyExclusiveGroup: widget.semanticsInMutuallyExclusiveGroup,
-      child: FocusableActionDetector(
-        enabled: enabled && widget.canRequestFocus,
-        focusNode: widget.focusNode,
-        autofocus: widget.autofocus,
-        mouseCursor: cursor,
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              _handleActivate();
-              return null;
-            },
+      child: MouseRegion(
+        cursor: cursor,
+        onEnter: enabled ? (_) => setState(() => _hover = true) : null,
+        onExit: enabled ? (_) => setState(() => _hover = false) : null,
+        child: FocusableActionDetector(
+          enabled: enabled && widget.canRequestFocus,
+          focusNode: widget.focusNode,
+          autofocus: widget.autofocus,
+          mouseCursor: MouseCursor.defer,
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+          },
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                _handleActivate();
+                return null;
+              },
+            ),
+          },
+          onShowFocusHighlight: (value) {
+            if (_focused != value) setState(() => _focused = value);
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTapDown: enabled
+                ? (details) {
+                    setState(() => _pressed = true);
+                    widget.onTapDown?.call(details);
+                  }
+                : null,
+            onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
+            onTapCancel: enabled
+                ? () {
+                    setState(() => _pressed = false);
+                    widget.onTapCancel?.call();
+                  }
+                : null,
+            onTap: enabled ? widget.onTap : null,
+            onSecondaryTapUp: widget.onSecondaryTapUp,
+            child: decorated,
           ),
-        },
-        onShowHoverHighlight: (value) {
-          if (_hover != value) setState(() => _hover = value);
-        },
-        onShowFocusHighlight: (value) {
-          if (_focused != value) setState(() => _focused = value);
-        },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          excludeFromSemantics: true,
-          onTapDown: enabled
-              ? (details) {
-                  setState(() => _pressed = true);
-                  widget.onTapDown?.call(details);
-                }
-              : null,
-          onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
-          onTapCancel: enabled
-              ? () {
-                  setState(() => _pressed = false);
-                  widget.onTapCancel?.call();
-                }
-              : null,
-          onTap: enabled ? widget.onTap : null,
-          onSecondaryTapUp: widget.onSecondaryTapUp,
-          child: decorated,
         ),
       ),
     );

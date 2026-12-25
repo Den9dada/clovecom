@@ -151,18 +151,23 @@ class CommunicationSessionListState extends State<CommunicationSessionList> {
                     placeholder: '筛选',
                     padding: const EdgeInsets.symmetric(horizontal: 6),
                     suffix: _filter.isNotEmpty
-                        ? MouseRegion(
-                            cursor: SystemMouseCursors.click,
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
+                        ? SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: FluentInteraction(
+                              semanticsButton: true,
+                              semanticsLabel: '清除筛选',
+                              borderRadius: FluentRadius.smBorder,
                               onTap: () {
                                 _filterController.clear();
                                 setState(() => _filter = '');
                               },
-                              child: Icon(
-                                FluentAppIcons.close,
-                                size: 12,
-                                color: tokens.textSecondary,
+                              child: Center(
+                                child: Icon(
+                                  FluentAppIcons.close,
+                                  size: 12,
+                                  color: tokens.textSecondary,
+                                ),
                               ),
                             ),
                           )

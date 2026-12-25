@@ -68,28 +68,20 @@ class SessionModeSwitcher extends StatelessWidget {
     final radius = left
         ? const BorderRadius.horizontal(left: Radius.circular(5))
         : const BorderRadius.horizontal(right: Radius.circular(5));
-    return GestureDetector(
+    return FluentInteraction(
       key: key,
-      behavior: HitTestBehavior.opaque,
+      selected: selected,
+      showBorder: false,
+      semanticsButton: true,
+      borderRadius: radius,
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
       onTap: onTap,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: selected ? tokens.accentSubtle : const Color(0x00000000),
-            borderRadius: radius,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
-            child: Text(
-              label,
-              style: fluentText(
-                size: FluentFontSizes.bodySm,
-                weight: selected ? FontWeight.w600 : FontWeight.w500,
-                color: selected ? tokens.accentPrimary : tokens.textSecondary,
-              ),
-            ),
-          ),
+      child: Text(
+        label,
+        style: fluentText(
+          size: FluentFontSizes.bodySm,
+          weight: selected ? FontWeight.w600 : FontWeight.w500,
+          color: selected ? tokens.accentPrimary : tokens.textSecondary,
         ),
       ),
     );

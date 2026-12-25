@@ -249,7 +249,11 @@ class _FluentToastCardState extends State<_FluentToastCard>
                                 0.0,
                                 1.0,
                               ),
-                              child: ColoredBox(color: accent),
+                              heightFactor: 1.0,
+                              child: ColoredBox(
+                                color: accent,
+                                child: const SizedBox.expand(),
+                              ),
                             ),
                           ),
                         ),

@@ -6,8 +6,6 @@ import 'package:clovecom_core/features/communication/domain/interface_params.dar
 import '../../../shared/fluent/fluent.dart';
 import '../../../shared/platform/core_listenable_bridge.dart';
 
-const Color _kTransparent = Color(0x00000000);
-
 String connectionProtocolLabel(InterfaceProtocol p) => switch (p) {
   InterfaceProtocol.tcpClient => 'TCP 客户端',
   InterfaceProtocol.tcpServer => 'TCP 服务端',
@@ -612,19 +610,14 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
     final tokens = context.fluentTokens;
     final selected = _tabIndex == index;
     return Expanded(
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        height: 28,
+        child: FluentInteraction(
+          selected: selected,
+          semanticsButton: true,
+          borderRadius: FluentRadius.mdBorder,
           onTap: () => setState(() => _tabIndex = index),
-          child: Container(
-            height: 28,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: selected ? tokens.bgPanel : _kTransparent,
-              borderRadius: FluentRadius.mdBorder,
-              border: selected ? Border.all(color: tokens.accentBorder) : null,
-            ),
+          child: Center(
             child: Text(
               label,
               style: fluentText(

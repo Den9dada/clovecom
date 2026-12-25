@@ -120,6 +120,25 @@ void main() {
       expect(dialogStyle?.fontSize, FluentFontSizes.bodyMd);
       expect(dialogStyle?.color, data.tokens.textPrimary);
     });
+
+    testWidgets('FluentThemeColorSwatch 三个色块完整渲染无零高度塌陷', (tester) async {
+      final theme = builtInWincThemes.first;
+      await tester.pumpWidget(
+        FluentApp(
+          home: Center(child: FluentThemeColorSwatch(theme: theme)),
+        ),
+      );
+      final boxes = find.descendant(
+        of: find.byType(FluentThemeColorSwatch),
+        matching: find.byType(ColoredBox),
+      );
+      expect(boxes, findsNWidgets(3));
+      for (var i = 0; i < 3; i++) {
+        final size = tester.getSize(boxes.at(i));
+        expect(size.width, greaterThan(0));
+        expect(size.height, greaterThan(0));
+      }
+    });
   });
 
   group('WindowsBackdropController', () {

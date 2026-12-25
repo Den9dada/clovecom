@@ -926,18 +926,23 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                       placeholder: '筛选',
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       suffix: _filter.isNotEmpty
-                          ? MouseRegion(
-                              cursor: SystemMouseCursors.click,
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
+                          ? SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: FluentInteraction(
+                                semanticsButton: true,
+                                semanticsLabel: '清除筛选',
+                                borderRadius: FluentRadius.smBorder,
                                 onTap: () {
                                   _filterController.clear();
                                   setState(() => _filter = '');
                                 },
-                                child: Icon(
-                                  FluentAppIcons.close,
-                                  size: 12,
-                                  color: tokens.textSecondary,
+                                child: Center(
+                                  child: Icon(
+                                    FluentAppIcons.close,
+                                    size: 12,
+                                    color: tokens.textSecondary,
+                                  ),
                                 ),
                               ),
                             )
@@ -1306,76 +1311,62 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                                           : (cmd.isFile
                                                                 ? '使用协议发送文件'
                                                                 : '发送到已选接口')),
-                                                child: Opacity(
-                                                  opacity: hasSelectedTarget
-                                                      ? 1.0
-                                                      : 0.45,
-                                                  child: MouseRegion(
-                                                    cursor: hasSelectedTarget
-                                                        ? SystemMouseCursors
-                                                              .click
-                                                        : SystemMouseCursors
-                                                              .basic,
-                                                    child: GestureDetector(
-                                                      key: ValueKey(
-                                                        'quick-command-send-$index',
-                                                      ),
-                                                      behavior: HitTestBehavior
-                                                          .opaque,
-                                                      onTap: hasSelectedTarget
-                                                          ? () => unawaited(
-                                                              _sendCommand(cmd),
-                                                            )
-                                                          : null,
-                                                      child: Container(
-                                                        height: 20,
-                                                        alignment:
-                                                            Alignment.center,
-                                                        padding:
-                                                            const EdgeInsets.symmetric(
-                                                              horizontal: 4,
-                                                            ),
-                                                        decoration: BoxDecoration(
-                                                          color:
-                                                              tokens.bgControl,
-                                                          borderRadius:
-                                                              FluentRadius
-                                                                  .controlBorder,
-                                                          border: Border.all(
-                                                            color: tokens
-                                                                .borderSubtle,
-                                                          ),
-                                                        ),
-                                                        child:
-                                                            trimmedName
-                                                                .isNotEmpty
-                                                            ? Text(
-                                                                trimmedName,
-                                                                maxLines: 1,
-                                                                overflow:
-                                                                    TextOverflow
-                                                                        .ellipsis,
-                                                                style: fluentText(
-                                                                  size: FluentFontSizes
-                                                                      .bodySm,
-                                                                  weight:
-                                                                      FontWeight
-                                                                          .w500,
-                                                                  color: tokens
-                                                                      .textPrimary,
-                                                                ),
-                                                              )
-                                                            : Icon(
-                                                                cmd.isFile
-                                                                    ? FluentAppIcons
-                                                                          .documentUpload
-                                                                    : FluentAppIcons
-                                                                          .send,
-                                                                size: 13.5,
-                                                                color: tokens
-                                                                    .accentPrimary,
+                                                child: SizedBox(
+                                                  height: 20,
+                                                  child: FluentInteraction(
+                                                    key: ValueKey(
+                                                      'quick-command-send-$index',
+                                                    ),
+                                                    variant:
+                                                        FluentInteractionVariant
+                                                            .standard,
+                                                    semanticsButton: true,
+                                                    borderRadius: FluentRadius
+                                                        .controlBorder,
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                      horizontal: 4,
+                                                    ),
+                                                    onTap: hasSelectedTarget
+                                                        ? () => unawaited(
+                                                            _sendCommand(cmd),
+                                                          )
+                                                        : null,
+                                                    child: Center(
+                                                      child: trimmedName
+                                                              .isNotEmpty
+                                                          ? Text(
+                                                              trimmedName,
+                                                              maxLines: 1,
+                                                              overflow:
+                                                                  TextOverflow
+                                                                      .ellipsis,
+                                                              style: fluentText(
+                                                                size: FluentFontSizes
+                                                                    .bodySm,
+                                                                weight:
+                                                                    FontWeight
+                                                                        .w500,
+                                                                color: hasSelectedTarget
+                                                                    ? tokens
+                                                                          .textPrimary
+                                                                    : tokens
+                                                                          .textDisabled,
                                                               ),
-                                                      ),
+                                                            )
+                                                          : Icon(
+                                                              cmd.isFile
+                                                                  ? FluentAppIcons
+                                                                        .documentUpload
+                                                                  : FluentAppIcons
+                                                                        .send,
+                                                              size: 13.5,
+                                                              color: hasSelectedTarget
+                                                                  ? tokens
+                                                                        .accentPrimary
+                                                                  : tokens
+                                                                        .textDisabled,
+                                                            ),
                                                     ),
                                                   ),
                                                 ),
@@ -1571,53 +1562,36 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                               message: (!hasSelectedTarget && !_batchRunning)
                                   ? '请先选择至少一个可用接口'
                                   : (_batchRunning ? '停止批量发送' : '启动批量发送'),
-                              child: Opacity(
-                                opacity: (hasSelectedTarget || _batchRunning)
-                                    ? 1.0
-                                    : 0.45,
-                                child: MouseRegion(
-                                  cursor: (hasSelectedTarget || _batchRunning)
-                                      ? SystemMouseCursors.click
-                                      : SystemMouseCursors.basic,
-                                  child: GestureDetector(
-                                    key: const ValueKey(
-                                      'quick-command-batch-toggle',
-                                    ),
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: (hasSelectedTarget || _batchRunning)
-                                        ? () => unawaited(_toggleBatchSend())
-                                        : null,
-                                    child: Container(
-                                      height: 24,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: _batchRunning
-                                            ? tokens.statusErrorBg
-                                            : tokens.bgControl,
-                                        borderRadius:
-                                            FluentRadius.controlBorder,
-                                        border: Border.all(
-                                          color: _batchRunning
-                                              ? tokens.statusError.withValues(
-                                                  alpha: 0.5,
-                                                )
-                                              : tokens.borderSubtle,
-                                        ),
-                                      ),
-                                      child: Center(
-                                        child: Text(
-                                          _batchRunning ? '停止' : '发送',
-                                          overflow: TextOverflow.ellipsis,
-                                          style: fluentText(
-                                            size: FluentFontSizes.bodySm,
-                                            weight: FontWeight.w500,
-                                            color: _batchRunning
-                                                ? tokens.statusError
-                                                : tokens.textPrimary,
-                                          ),
-                                        ),
+                              child: SizedBox(
+                                height: 24,
+                                child: FluentInteraction(
+                                  key: const ValueKey(
+                                    'quick-command-batch-toggle',
+                                  ),
+                                  variant: _batchRunning
+                                      ? FluentInteractionVariant.danger
+                                      : FluentInteractionVariant.standard,
+                                  semanticsButton: true,
+                                  borderRadius: FluentRadius.controlBorder,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                  ),
+                                  onTap: (hasSelectedTarget || _batchRunning)
+                                      ? () => unawaited(_toggleBatchSend())
+                                      : null,
+                                  child: Center(
+                                    child: Text(
+                                      _batchRunning ? '停止' : '发送',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: fluentText(
+                                        size: FluentFontSizes.bodySm,
+                                        weight: FontWeight.w500,
+                                        color:
+                                            (hasSelectedTarget || _batchRunning)
+                                            ? (_batchRunning
+                                                  ? tokens.statusError
+                                                  : tokens.textPrimary)
+                                            : tokens.textDisabled,
                                       ),
                                     ),
                                   ),
