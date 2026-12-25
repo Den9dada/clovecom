@@ -91,6 +91,63 @@ sealed class SessionLayout {
     }
     return null;
   }
+
+  /// 判断 [source] 是否已经沿 [drop] 对应的同向拆分链直接紧邻在 [target] 该侧。
+  bool isAdjacentInDirection(
+    SessionGroup source,
+    SessionGroup target,
+    SessionDrop drop,
+  ) {
+    if (drop == SessionDrop.tabs || identical(source, target)) return false;
+    final horizontal = drop == SessionDrop.left || drop == SessionDrop.right;
+    final before = drop == SessionDrop.left || drop == SessionDrop.top;
+    final lca = _lowestCommonAncestor(source, target);
+    if (lca == null || lca.horizontal != horizontal) return false;
+    final sourceBranch = before ? lca.first : lca.second;
+    final targetBranch = before ? lca.second : lca.first;
+    return identical(
+          _edgeLeaf(sourceBranch, horizontal: horizontal, takeFirst: !before),
+          source,
+        ) &&
+        identical(
+          _edgeLeaf(targetBranch, horizontal: horizontal, takeFirst: before),
+          target,
+        );
+  }
+
+  SessionSplit? _lowestCommonAncestor(SessionGroup a, SessionGroup b) {
+    if (this is! SessionSplit) return null;
+    final split = this as SessionSplit;
+    final aInFirst = split.first.groups.contains(a);
+    final bInFirst = split.first.groups.contains(b);
+    final aInSecond = split.second.groups.contains(a);
+    final bInSecond = split.second.groups.contains(b);
+    if ((aInFirst && bInSecond) || (aInSecond && bInFirst)) return split;
+    if (aInFirst && bInFirst) {
+      return split.first is SessionSplit
+          ? (split.first as SessionSplit)._lowestCommonAncestor(a, b)
+          : null;
+    }
+    if (aInSecond && bInSecond) {
+      return split.second is SessionSplit
+          ? (split.second as SessionSplit)._lowestCommonAncestor(a, b)
+          : null;
+    }
+    return null;
+  }
+
+  static SessionGroup? _edgeLeaf(
+    SessionLayout node, {
+    required bool horizontal,
+    required bool takeFirst,
+  }) {
+    var current = node;
+    while (current is SessionSplit) {
+      if (current.horizontal != horizontal) return null;
+      current = takeFirst ? current.first : current.second;
+    }
+    return current as SessionGroup;
+  }
 }
 
 class SessionGroup extends SessionLayout {

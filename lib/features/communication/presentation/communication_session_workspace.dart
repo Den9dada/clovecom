@@ -364,6 +364,16 @@ class _SessionSplitPaneState extends State<_SessionSplitPane> {
   }
 }
 
+SessionGroup? _findSessionGroup(
+  CommunicationSessions sessions,
+  String draggedId,
+) {
+  for (final group in sessions.layout.groups) {
+    if (group.tabs.contains(draggedId)) return group;
+  }
+  return null;
+}
+
 /// 判断被拖拽的会话是否允许在目标会话组上产生任意有效落点。
 bool canAcceptSessionDropOnGroup({
   required CommunicationSessions sessions,
@@ -373,13 +383,7 @@ bool canAcceptSessionDropOnGroup({
   if (sessions[draggedId] == null || !sessions.layout.groups.contains(target)) {
     return false;
   }
-  SessionGroup? source;
-  for (final group in sessions.layout.groups) {
-    if (group.tabs.contains(draggedId)) {
-      source = group;
-      break;
-    }
-  }
+  final source = _findSessionGroup(sessions, draggedId);
   if (source == null) return false;
   if (identical(source, target) && source.tabs.length <= 1) return false;
   return true;
@@ -399,17 +403,26 @@ bool canAcceptSessionDrop({
   )) {
     return false;
   }
-  if (drop == SessionDrop.tabs && target.tabs.contains(draggedId)) {
+  final source = _findSessionGroup(sessions, draggedId)!;
+  if (drop == SessionDrop.tabs && identical(source, target)) {
+    return false;
+  }
+  if (source.tabs.length == 1 &&
+      sessions.layout.isAdjacentInDirection(source, target, drop)) {
     return false;
   }
   return true;
 }
 
 /// 根据指针在目标内容区的相对位置计算落点方向（四边各占 25%，中心为合并区）。
+///
+/// 若最近的边缘被 [isAllowed] 拒绝，将依次尝试 25% 阈值内的其他有效边缘；
+/// 若均无效，则回退为 [SessionDrop.tabs]（若允许），否则返回 `null`。
 SessionDrop? resolveSessionDropZone(
   Offset localPosition,
   Size size, {
   double edgeRatio = 0.25,
+  bool Function(SessionDrop zone)? isAllowed,
 }) {
   if (size.width <= 0 || size.height <= 0) return null;
   final nx = (localPosition.dx / size.width).clamp(0.0, 1.0);
@@ -419,12 +432,15 @@ SessionDrop? resolveSessionDropZone(
     (SessionDrop.top, ny),
     (SessionDrop.right, 1.0 - nx),
     (SessionDrop.bottom, 1.0 - ny),
-  ];
-  var nearest = edges.first;
-  for (final candidate in edges.skip(1)) {
-    if (candidate.$2 < nearest.$2) nearest = candidate;
+  ]..sort((a, b) => a.$2.compareTo(b.$2));
+  for (final (drop, distance) in edges) {
+    if (distance >= edgeRatio) break;
+    if (isAllowed == null || isAllowed(drop)) return drop;
   }
-  return nearest.$2 < edgeRatio ? nearest.$1 : SessionDrop.tabs;
+  if (isAllowed == null || isAllowed(SessionDrop.tabs)) {
+    return SessionDrop.tabs;
+  }
+  return null;
 }
 
 /// 计算指定落点方向在整组尺寸内的预测框矩形（含边缘内缩与极小尺寸保护）。
@@ -488,15 +504,16 @@ class _GroupViewState extends State<_GroupView> {
     final renderObject = dropContext.findRenderObject();
     if (renderObject is! RenderBox || !renderObject.hasSize) return null;
     final local = renderObject.globalToLocal(details.offset);
-    final zone = resolveSessionDropZone(local, renderObject.size);
-    if (zone == null) return null;
-    final accepted = canAcceptSessionDrop(
-      sessions: sessions,
-      draggedId: details.data,
-      target: group,
-      drop: zone,
+    return resolveSessionDropZone(
+      local,
+      renderObject.size,
+      isAllowed: (drop) => canAcceptSessionDrop(
+        sessions: sessions,
+        draggedId: details.data,
+        target: group,
+        drop: drop,
+      ),
     );
-    return accepted ? zone : null;
   }
 
   @override

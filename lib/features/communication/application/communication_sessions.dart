@@ -1152,6 +1152,10 @@ class CommunicationSessions extends ChangeNotifier {
       return;
     }
     if (identical(source, target) && source.tabs.length == 1) return;
+    if (source.tabs.length == 1 &&
+        layout.isAdjacentInDirection(source, target, drop)) {
+      return;
+    }
     source.remove(id);
     if (drop == SessionDrop.tabs) {
       target.add(id);

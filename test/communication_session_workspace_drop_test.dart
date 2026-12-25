@@ -63,6 +63,114 @@ void main() {
       expect(resolveSessionDropZone(const Offset(10, 10), const Size(0, 100)), isNull);
       expect(resolveSessionDropZone(const Offset(10, 10), const Size(100, -1)), isNull);
     });
+
+    test('边缘被拒绝时，角落吸附到邻近有效边缘，中段回退到合并区，合并也被拒则返回 null', () {
+      // top 被拒，上边缘中段回退到 tabs
+      expect(
+        resolveSessionDropZone(
+          const Offset(200, 10),
+          size,
+          isAllowed: (z) => z != SessionDrop.top,
+        ),
+        SessionDrop.tabs,
+      );
+      // top 被拒，但左上角仍满足 left < 0.25 -> 吸附到 left
+      expect(
+        resolveSessionDropZone(
+          const Offset(40, 10),
+          size,
+          isAllowed: (z) => z != SessionDrop.top,
+        ),
+        SessionDrop.left,
+      );
+      // tabs 被拒且指针在中心 -> null
+      expect(
+        resolveSessionDropZone(
+          const Offset(200, 100),
+          size,
+          isAllowed: (z) => z != SessionDrop.tabs,
+        ),
+        isNull,
+      );
+    });
+  });
+
+  group('SessionLayout.isAdjacentInDirection', () {
+    test('上下双窗格 V(COM9, COM10) 仅紧邻同向边缘为 true', () {
+      final com9 = SessionGroup(['com9']);
+      final com10 = SessionGroup(['com10']);
+      final layout = SessionSplit(com9, com10, horizontal: false);
+
+      expect(layout.isAdjacentInDirection(com9, com10, SessionDrop.top), isTrue);
+      expect(layout.isAdjacentInDirection(com10, com9, SessionDrop.bottom), isTrue);
+      for (final d in [
+        SessionDrop.left,
+        SessionDrop.right,
+        SessionDrop.bottom,
+        SessionDrop.tabs,
+      ]) {
+        expect(layout.isAdjacentInDirection(com9, com10, d), isFalse);
+      }
+      for (final d in [
+        SessionDrop.left,
+        SessionDrop.right,
+        SessionDrop.top,
+        SessionDrop.tabs,
+      ]) {
+        expect(layout.isAdjacentInDirection(com10, com9, d), isFalse);
+      }
+    });
+
+    test('左右双窗格 H(COM9, COM10) 仅紧邻同向边缘为 true', () {
+      final com9 = SessionGroup(['com9']);
+      final com10 = SessionGroup(['com10']);
+      final layout = SessionSplit(com9, com10, horizontal: true);
+
+      expect(layout.isAdjacentInDirection(com9, com10, SessionDrop.left), isTrue);
+      expect(layout.isAdjacentInDirection(com10, com9, SessionDrop.right), isTrue);
+      expect(layout.isAdjacentInDirection(com9, com10, SessionDrop.right), isFalse);
+      expect(layout.isAdjacentInDirection(com9, com10, SessionDrop.top), isFalse);
+      expect(layout.isAdjacentInDirection(com10, com9, SessionDrop.left), isFalse);
+    });
+
+    test('三窗格同向链中相邻窗格为 true，跨窗格为 false', () {
+      final g1 = SessionGroup(['com9']);
+      final g2 = SessionGroup(['com10']);
+      final g3 = SessionGroup(['com7']);
+      final rightNested = SessionSplit(
+        g1,
+        SessionSplit(g2, g3, horizontal: true),
+        horizontal: true,
+      );
+      expect(rightNested.isAdjacentInDirection(g1, g2, SessionDrop.left), isTrue);
+      expect(rightNested.isAdjacentInDirection(g2, g1, SessionDrop.right), isTrue);
+      expect(rightNested.isAdjacentInDirection(g2, g3, SessionDrop.left), isTrue);
+      expect(rightNested.isAdjacentInDirection(g1, g3, SessionDrop.left), isFalse);
+
+      final leftNested = SessionSplit(
+        SessionSplit(g1, g2, horizontal: true),
+        g3,
+        horizontal: true,
+      );
+      expect(leftNested.isAdjacentInDirection(g2, g3, SessionDrop.left), isTrue);
+      expect(leftNested.isAdjacentInDirection(g3, g2, SessionDrop.right), isTrue);
+      expect(leftNested.isAdjacentInDirection(g1, g3, SessionDrop.left), isFalse);
+    });
+
+    test('三窗格 L 型布局异向相邻为 false，同向相邻为 true', () {
+      final com9 = SessionGroup(['com9']);
+      final com10 = SessionGroup(['com10']);
+      final com7 = SessionGroup(['com7']);
+      final lShape = SessionSplit(
+        com9,
+        SessionSplit(com10, com7, horizontal: false),
+        horizontal: true,
+      );
+      expect(lShape.isAdjacentInDirection(com9, com10, SessionDrop.left), isFalse);
+      expect(lShape.isAdjacentInDirection(com9, com7, SessionDrop.left), isFalse);
+      expect(lShape.isAdjacentInDirection(com10, com7, SessionDrop.top), isTrue);
+      expect(lShape.isAdjacentInDirection(com7, com10, SessionDrop.bottom), isTrue);
+    });
   });
 
   group('resolveSessionDropPreviewRect', () {
@@ -106,7 +214,10 @@ void main() {
     late CommunicationRuntime runtime;
     late CommunicationSessions sessions;
 
-    Future<void> mountWorkspace(WidgetTester tester) async {
+    Future<void> mountWorkspace(
+      WidgetTester tester, {
+      bool withCom7 = false,
+    }) async {
       tester.view.physicalSize = const Size(1200, 800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -145,6 +256,10 @@ void main() {
         add(runtime, 'com10');
         await sessions.connect('com9', sessions.layout.groups.first);
         await sessions.connect('com10', sessions.layout.groups.first);
+        if (withCom7) {
+          add(runtime, 'com7');
+          await sessions.connect('com7', sessions.layout.groups.first);
+        }
       });
 
       await tester.pumpWidget(
@@ -214,8 +329,9 @@ void main() {
       await tester.pump();
 
       final probes = <(SessionDrop, Offset)>[
+        // H(com9, com10) 下 com9 拖向 com10 左边缘属冗余拆分，平滑回退为合并到标签页
         (
-          SessionDrop.left,
+          SessionDrop.tabs,
           Offset(
             targetBodyRect.left + targetBodyRect.width * 0.1,
             targetBodyRect.center.dy,
@@ -275,19 +391,84 @@ void main() {
       expect(anyPreview(), findsNothing);
     });
 
+    testWidgets('上下双窗格中紧邻冗余边缘平滑回退为合并，左上角吸附到左侧', (tester) async {
+      await mountWorkspace(tester);
+      sessions.move('com10', sessions.layout.groups.first, SessionDrop.bottom);
+      await tester.pumpAndSettle();
+
+      final com9Group = sessions.layout.groups.firstWhere(
+        (g) => g.tabs.contains('com9'),
+      );
+      final com10Group = sessions.layout.groups.firstWhere(
+        (g) => g.tabs.contains('com10'),
+      );
+      final com10Body = tester.getRect(
+        find.byKey(const ValueKey('pane-body-com10')),
+      );
+      final com9Body = tester.getRect(
+        find.byKey(const ValueKey('pane-body-com9')),
+      );
+
+      // COM9 -> COM10 上边缘中段：不再出现「拆分到上方」，而是平滑回退为「合并到标签页」
+      final dragDown = await tester.startGesture(
+        tester.getCenter(find.byKey(const ValueKey('session-tab-com9'))),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await dragDown.moveTo(
+        Offset(com10Body.center.dx, com10Body.top + com10Body.height * 0.08),
+      );
+      await tester.pumpAndSettle();
+      expect(previewFor(SessionDrop.top), findsNothing);
+      expect(previewFor(SessionDrop.tabs), findsOneWidget);
+
+      // COM9 -> COM10 左上角：top 被屏蔽后顺滑吸附到 left
+      await dragDown.moveTo(
+        Offset(
+          com10Body.left + com10Body.width * 0.10,
+          com10Body.top + com10Body.height * 0.05,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(previewFor(SessionDrop.left), findsOneWidget);
+      await dragDown.cancel();
+      await tester.pumpAndSettle();
+
+      // 反向 COM10 -> COM9 下边缘中段：平滑回退为合并到标签页
+      final dragUp = await tester.startGesture(
+        tester.getCenter(find.byKey(const ValueKey('session-tab-com10'))),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await dragUp.moveTo(
+        Offset(com9Body.center.dx, com9Body.bottom - com9Body.height * 0.08),
+      );
+      await tester.pumpAndSettle();
+      expect(previewFor(SessionDrop.bottom), findsNothing);
+      expect(previewFor(SessionDrop.tabs), findsOneWidget);
+      await dragUp.cancel();
+      await tester.pumpAndSettle();
+
+      // 冗余 move() 不改变自定义分屏比例
+      sessions.resize(sessions.layout as SessionSplit, 0.35);
+      sessions.move('com9', com10Group, SessionDrop.top);
+      sessions.move('com10', com9Group, SessionDrop.bottom);
+      expect((sessions.layout as SessionSplit).ratio, 0.35);
+    });
+
     testWidgets('跨窗格分别在左/右/上/下/标签栏松手后布局与预测方向一致', (tester) async {
       await mountWorkspace(tester);
 
       for (final drop in SessionDrop.values) {
-        // 每次先复位为左右双窗格：com9 | com10
-        if (sessions.layout.groups.length == 1) {
-          sessions.move(
-            'com10',
-            sessions.layout.groups.first,
-            SessionDrop.right,
-          );
+        // left 方向在上下布局下测试（避免左右布局中紧邻冗余）；其余在左右布局下测试
+        final baseDrop =
+            drop == SessionDrop.left ? SessionDrop.bottom : SessionDrop.right;
+        if (sessions.layout.groups.length == 2) {
+          sessions.merge(sessions.layout.groups.last);
           await tester.pumpAndSettle();
         }
+        sessions.move('com10', sessions.layout.groups.first, baseDrop);
+        await tester.pumpAndSettle();
         final targetGroup = sessions.layout.groups.firstWhere(
           (g) => g.tabs.contains('com10'),
         );
@@ -352,6 +533,65 @@ void main() {
           );
         }
       }
+    });
+
+    testWidgets('多标签源组与 L 型异向相邻布局不误拦有效拆分', (tester) async {
+      await mountWorkspace(tester, withCom7: true);
+      // 构造 V(Group([com9, com7]), Group([com10]))
+      sessions.move('com10', sessions.layout.groups.first, SessionDrop.bottom);
+      await tester.pumpAndSettle();
+      final com10Body = tester.getRect(
+        find.byKey(const ValueKey('pane-body-com10')),
+      );
+      final multiDrag = await tester.startGesture(
+        tester.getCenter(find.byKey(const ValueKey('session-tab-com9'))),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await multiDrag.moveTo(
+        Offset(com10Body.center.dx, com10Body.top + com10Body.height * 0.08),
+      );
+      await tester.pumpAndSettle();
+      expect(previewFor(SessionDrop.top), findsOneWidget);
+      await multiDrag.up();
+      await tester.pumpAndSettle();
+      expect(sessions.layout.groups.length, 3);
+
+      // 复位并构造 L 型：H(com9, V(com10, com7))
+      while (sessions.layout.groups.length > 1) {
+        sessions.merge(sessions.layout.groups.last);
+      }
+      sessions.move('com10', sessions.layout.groups.first, SessionDrop.right);
+      final rightGroup = sessions.layout.groups.firstWhere(
+        (g) => g.tabs.contains('com10'),
+      );
+      sessions.move('com7', rightGroup, SessionDrop.bottom);
+      await tester.pumpAndSettle();
+
+      final lCom10Body = tester.getRect(
+        find.byKey(const ValueKey('pane-body-com10')),
+      );
+      final lDrag = await tester.startGesture(
+        tester.getCenter(find.byKey(const ValueKey('session-tab-com9'))),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await lDrag.moveTo(
+        Offset(
+          lCom10Body.left + lCom10Body.width * 0.08,
+          lCom10Body.center.dy,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(previewFor(SessionDrop.left), findsOneWidget);
+      await lDrag.up();
+      await tester.pumpAndSettle();
+
+      final rootSplit = sessions.layout as SessionSplit;
+      expect(rootSplit.horizontal, isFalse);
+      expect(rootSplit.first, isA<SessionSplit>());
+      expect((rootSplit.first as SessionSplit).horizontal, isTrue);
+      expect(rootSplit.second.groups.single.tabs, ['com7']);
     });
 
     testWidgets('单标签组拖到自身屏蔽预测框且不改变布局', (tester) async {
