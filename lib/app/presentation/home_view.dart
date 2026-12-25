@@ -163,7 +163,7 @@ class _HomeViewState extends State<HomeView> with WindowListener {
     final tokens = fluent.tokens;
     final micaActive = fluent.micaActive;
 
-    final workspacePane = Container(
+    final workspacePane = DecoratedBox(
       key: const ValueKey('home-content'),
       decoration: micaActive
           ? BoxDecoration(
@@ -177,20 +177,30 @@ class _HomeViewState extends State<HomeView> with WindowListener {
               ),
             )
           : BoxDecoration(color: tokens.bgPanel),
-      clipBehavior: micaActive ? Clip.antiAlias : Clip.none,
-      child: IndexedStack(
-        index: _modules.indexWhere((module) => module.id == _activeModule),
-        children: [
-          for (final module in _modules)
-            TickerMode(
-              key: ValueKey(module.id),
-              enabled: module.id == _activeModule,
-              child: ExcludeFocus(
-                excluding: module.id != _activeModule,
-                child: Builder(builder: module.builder),
-              ),
-            ),
-        ],
+      child: Padding(
+        padding: micaActive
+            ? const EdgeInsets.only(top: 1, left: 1)
+            : EdgeInsets.zero,
+        child: ClipRRect(
+          borderRadius: micaActive
+              ? const BorderRadius.only(topLeft: Radius.circular(7))
+              : BorderRadius.zero,
+          clipBehavior: micaActive ? Clip.antiAlias : Clip.none,
+          child: IndexedStack(
+            index: _modules.indexWhere((module) => module.id == _activeModule),
+            children: [
+              for (final module in _modules)
+                TickerMode(
+                  key: ValueKey(module.id),
+                  enabled: module.id == _activeModule,
+                  child: ExcludeFocus(
+                    excluding: module.id != _activeModule,
+                    child: Builder(builder: module.builder),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
 
@@ -336,7 +346,7 @@ class _ModuleNavigation extends StatelessWidget {
       width: width,
       child: Stack(
         children: [
-          Container(
+          DecoratedBox(
             decoration: BoxDecoration(
               color: fluent.micaActive
                   ? const Color(0x00000000)
@@ -345,7 +355,12 @@ class _ModuleNavigation extends StatelessWidget {
                   ? null
                   : Border(right: BorderSide(color: tokens.borderSubtle)),
             ),
-            child: ListView(padding: EdgeInsets.zero, children: children),
+            child: Padding(
+              padding: fluent.micaActive
+                  ? EdgeInsets.zero
+                  : const EdgeInsets.only(right: 1),
+              child: ListView(padding: EdgeInsets.zero, children: children),
+            ),
           ),
           Positioned(
             top: 0,

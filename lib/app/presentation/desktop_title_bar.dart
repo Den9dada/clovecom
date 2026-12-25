@@ -150,15 +150,20 @@ class _DesktopTitleBarState extends State<DesktopTitleBar> with WindowListener {
     final fluent = context.fluent;
     final tokens = fluent.tokens;
     final appTheme = FluentThemeScope.maybeOf(context);
-    return Container(
+    return SizedBox(
       height: 40,
-      decoration: BoxDecoration(
-        color: fluent.micaActive ? _kTransparent : tokens.bgSidebar,
-        border: fluent.micaActive
-            ? null
-            : Border(bottom: BorderSide(color: tokens.borderSubtle)),
-      ),
-      child: Row(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: fluent.micaActive ? _kTransparent : tokens.bgSidebar,
+          border: fluent.micaActive
+              ? null
+              : Border(bottom: BorderSide(color: tokens.borderSubtle)),
+        ),
+        child: Padding(
+          padding: fluent.micaActive
+              ? EdgeInsets.zero
+              : const EdgeInsets.only(bottom: 1),
+          child: Row(
         children: [
           const SizedBox(width: 8),
           FluentButton.icon(
@@ -234,7 +239,9 @@ class _DesktopTitleBarState extends State<DesktopTitleBar> with WindowListener {
               onPressed: () => windowManager.close(),
             ),
           ],
-        ],
+          ],
+        ),
+        ),
       ),
     );
   }

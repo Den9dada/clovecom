@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -228,5 +231,51 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('启动阶段 Mica 材质从关闭切换为启用时不重建内容区也不抛异常', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    const backdropChannel = MethodChannel('clovecom/window_backdrop');
+    final capabilities = Completer<Map<String, Object>>();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(backdropChannel, (call) async {
+      if (call.method == 'queryCapabilities') {
+        return capabilities.future;
+      }
+      if (call.method == 'syncTheme') {
+        return true;
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(backdropChannel, null));
+
+    await tester.pumpWidget(const MyApp());
+
+    final content = find.byKey(const ValueKey('home-content'));
+    final stackFinder = find
+        .descendant(of: content, matching: find.byType(IndexedStack))
+        .first;
+    final stackElementBefore = tester.element(stackFinder);
+    expect(FluentTheme.of(tester.element(content)).micaActive, isFalse);
+
+    capabilities.complete(const <String, Object>{
+      'isWindows11': true,
+      'micaSupported': true,
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(ErrorWidget), findsNothing);
+    expect(FluentTheme.of(tester.element(content)).micaActive, isTrue);
+    expect(identical(tester.element(stackFinder), stackElementBefore), isTrue);
   });
 }
