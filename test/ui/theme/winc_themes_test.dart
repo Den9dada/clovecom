@@ -2,12 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:clovecom/features/lua/presentation/lua_code_editor_view.dart';
-import 'package:clovecom/shared/design_system/desktop_theme.dart';
-import 'package:clovecom/shared/design_system/theme/app_theme_controller.dart';
-import 'package:clovecom/shared/design_system/theme/winc_theme_parser.dart';
 import 'package:clovecom/shared/fluent/fluent.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 
 void main() {
   test('内置 16 套 Winc 主题（8 浅 + 8 深）ID 唯一且结构完整', () {
@@ -106,7 +103,7 @@ void main() {
       }),
     );
 
-    final controller = AppThemeController(
+    final controller = FluentThemeController(
       file: configFile,
       themesDirectory: themesDir,
     );

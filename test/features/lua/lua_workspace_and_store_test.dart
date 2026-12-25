@@ -4,11 +4,11 @@ import 'package:clovecom/features/communication/communication.dart';
 import 'package:clovecom/features/lua/lua.dart';
 import 'package:clovecom/features/lua/lua_page.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
-import 'package:clovecom/shared/design_system/widgets/ds_toast.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:clovecom_core/shared/transport/comm_gateway.dart';
 import 'package:clovecom_core/shared/transport/connection_definition.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 
 import '../../support/communication_transports.dart';
 
@@ -142,13 +142,9 @@ print("CLOCK=" .. tostring(os.clock() >= 0))
     });
 
     await tester.pumpWidget(
-      MaterialApp(
-        builder: (context, child) =>
-            DsToastHost(key: DsToastHostState.rootKey, child: child!),
-        home: Scaffold(
-          body: LuaPage(
-            workspaceService: workspace,
-          ),
+      FluentApp(
+        home: LuaPage(
+          workspaceService: workspace,
         ),
       ),
     );

@@ -146,16 +146,14 @@ Future<void> _measureUdpSession(int rate, {required bool showSession}) async {
     });
 
     runApp(
-      MaterialApp(
-        home: Scaffold(
-          body: showSession
-              ? CommunicationSessionDataView(
-                  session: session,
-                  saveDisplay: () {},
-                  layoutMenu: const [],
-                )
-              : const SizedBox.expand(),
-        ),
+      FluentApp(
+        home: showSession
+            ? CommunicationSessionDataView(
+                session: session,
+                saveDisplay: () {},
+                layoutMenu: const [],
+              )
+            : const SizedBox.expand(),
       ),
     );
     await binding.endOfFrame;

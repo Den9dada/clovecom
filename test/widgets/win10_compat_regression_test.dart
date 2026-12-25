@@ -1,9 +1,8 @@
 import 'package:clovecom/features/communication/presentation/session/session_gutter_kernel.dart';
-import 'package:clovecom/shared/design_system/desktop_theme.dart';
-import 'package:clovecom/shared/design_system/widgets/desktop_scroll.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 
 void main() {
   test('SessionGutterMetrics.forDebug 随系统 TextScaler 等比缩放', () {
@@ -34,9 +33,10 @@ void main() {
     expect(scaled.totalWidth, greaterThan(normal.totalWidth));
   });
 
-  test('DesktopTokens.monoFallback 提供 Windows 跨版本一致回退字体链', () {
-    expect(DesktopTokens.monoFallback, isNotEmpty);
-    expect(DesktopTokens.monoFallback, contains('Consolas'));
+  test('fluentMono 提供 Windows 跨版本一致回退字体链', () {
+    final fallback = fluentMono().fontFamilyFallback;
+    expect(fallback, isNotEmpty);
+    expect(fallback, contains('Consolas'));
   });
 
   testWidgets('DesktopHScroll 未附着 ScrollController 时收到滚轮事件不抛异常', (
@@ -46,15 +46,13 @@ void main() {
     addTearDown(detached.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SizedBox(
-            width: 200,
-            height: 60,
-            child: DesktopHScroll(
-              wheelRequiresModifier: false,
-              child: const SizedBox(width: 600, height: 40),
-            ),
+      const FluentApp(
+        home: SizedBox(
+          width: 200,
+          height: 60,
+          child: DesktopHScroll(
+            wheelRequiresModifier: false,
+            child: SizedBox(width: 600, height: 40),
           ),
         ),
       ),

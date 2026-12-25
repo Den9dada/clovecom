@@ -13,7 +13,7 @@ import 'package:clovecom/features/communication/application/quick_command_catalo
 import 'package:clovecom/features/communication/application/quick_command_catalog.dart';
 import 'package:clovecom/app/platform/app_update_preferences.dart';
 import 'package:clovecom_core/shared/platform/configuration_file.dart';
-import 'package:clovecom/shared/design_system/theme/app_theme_controller.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/communication_store.dart';
@@ -269,7 +269,7 @@ void main() {
   test('主题、更新间隔和接口偏好只读取当前版本', () async {
     final themeFile = await file('theme.json')
         .writeAsString('{"version":1,"scheme":"github-dark"}');
-    final theme = AppThemeController(
+    final theme = FluentThemeController(
       file: themeFile,
       themesDirectory: Directory(directory.uri.resolve('themes').toFilePath()),
     );

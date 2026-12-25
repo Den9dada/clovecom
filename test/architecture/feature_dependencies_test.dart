@@ -129,6 +129,31 @@ void main() {
       reason: '交互协议必须经 ProtocolTaskController 执行，禁止直接调用 runtime.start：${violations.join(', ')}',
     );
   });
+
+  test('lib/ 全面零 Material 依赖（禁止 material_ui / flutter/material / design_system）', () {
+    final forbidden = <String>[
+      'package:material_ui/',
+      'package:flutter/material.dart',
+      'shared/design_system/',
+    ];
+    final directives = RegExp(
+      r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]''',
+      multiLine: true,
+    );
+    final violations = <String>[];
+    final libDir = Directory('lib');
+    for (final file in libDir.listSync(recursive: true).whereType<File>()) {
+      if (!file.path.endsWith('.dart')) continue;
+      final content = file.readAsStringSync();
+      for (final match in directives.allMatches(content)) {
+        final uri = match.group(1)!;
+        if (forbidden.any(uri.contains)) {
+          violations.add('${file.path} 禁止引用 $uri');
+        }
+      }
+    }
+    expect(violations, isEmpty, reason: violations.join('\n'));
+  });
 }
 
 List<String>? _projectPath(

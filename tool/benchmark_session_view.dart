@@ -16,13 +16,14 @@ import 'package:clovecom_core/features/communication/application/network/windows
 import 'package:clovecom/features/communication/application/session_history.dart';
 import 'package:clovecom_core/features/communication/domain/interface_params.dart';
 import 'package:clovecom/features/communication/presentation/communication_session_data_view.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:clovecom_core/shared/transport/recording.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart'
     show ClearSelectionEvent, SelectWordSelectionEvent;
 import 'package:flutter/scheduler.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 
 part 'benchmark_session_udp.dart';
 
@@ -52,7 +53,7 @@ Future<void> _measureHexShaping() async {
           .toUpperCase(),
     ).join(' '),
   );
-  final body = ThemeData().textTheme.bodyMedium!;
+  final body = fluentMono(height: 1.4);
   final font = Platform.environment['CLOVECOM_BENCH_HEX_FONT'] ?? 'monospace';
   stdout.writeln('HEX 排版字体 $font');
   for (final size in [8.0, 13.0, 22.0, 32.0]) {
@@ -470,21 +471,19 @@ Future<void> _run() async {
     }
     final keys = [for (final _ in views) GlobalKey()];
     runApp(
-      MaterialApp(
-        home: Scaffold(
-          body: Row(
-            children: [
-              for (final (index, session) in views.indexed)
-                Expanded(
-                  child: CommunicationSessionDataView(
-                    key: keys[index],
-                    session: session,
-                    saveDisplay: () {},
-                    layoutMenu: const [],
-                  ),
+      FluentApp(
+        home: Row(
+          children: [
+            for (final (index, session) in views.indexed)
+              Expanded(
+                child: CommunicationSessionDataView(
+                  key: keys[index],
+                  session: session,
+                  saveDisplay: () {},
+                  layoutMenu: const [],
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );

@@ -7,7 +7,8 @@
 CloveCOM is a modern, minimalist, desktop-first embedded engineering workbench. Its atmosphere is **calm, precise, utilitarian, and low-fatigue**, designed for long debugging sessions across serial/network interfaces, binary tools, CH34x I2C registers, and Lua protocol editors.
 
 - **Flat IDE Split-Pane Architecture:** Rejects heavy drop shadows and inconsistent floating rounded cards. Workspaces are partitioned cleanly using **hairline 1px dividers (`border-subtle`)** and subtle surface luminance steps between chrome (`bg-sidebar`) and active workspaces (`bg-panel`). Lightweight rounded containers (`radius-lg: 8px`) are reserved strictly for form groups, parameter inspection blocks, and floating overlays/dialogs.
-- **Multi-Theme Ready (Zero Hardcoded Colors):** Supports dynamic switching between Light and Dark modes and multiple curated accent themes. Every widget consumes semantic design tokens (`AppDesignTokens`) rather than raw Hex/RGB values.
+- **Multi-Theme Ready (Zero Hardcoded Colors):** Supports dynamic switching between Light, Dark, and System modes across 16 built-in Winc themes (8 light + 8 dark) plus custom JSON themes, with **zero-duration switching** via `FluentTheme` (`InheritedWidget`). Every widget consumes semantic design tokens (`FluentDesignTokens` via `context.fluentTokens` / `context.tokens`) rather than raw Hex/RGB values.
+- **Zero-Material Fluent 2 & Native Win11 Mica:** Built directly on pure `flutter/widgets.dart` (`FluentApp` wrapping `WidgetsApp`) with MIT-licensed `fluentui_system_icons` — zero `material_ui` / `flutter/material.dart` dependency. Windows 11 22H2+ renders native system Mica (`clovecom/window_backdrop` DWM channel) under mandatory **Windows Impeller** (`ImpellerSwitch::Enabled`), with safe opaque layered fallback on Windows 10 (retaining 1px window focus/maximize border) and test environments.
 - **Strict Semantic Decoupling:** UI accent colors, semantic status colors (`success / warning / error / info`), terminal RX/TX log colors, and Lua code syntax highlighting are completely decoupled so switching UI accent themes never confuses connection states or degrades log/code legibility.
 
 ## 2. Color Palette & Roles
@@ -50,7 +51,9 @@ Never derived from the active UI accent:
 
 ## 3. Typography Rules
 - **UI Font Family:** `MiSans` (fallback: `Microsoft YaHei`, `Segoe UI`), clean geometric sans-serif for crisp CJK + Latin rendering.
-- **Monospace Font Family:** `MapleMonoCN` / `Consolas` (fallback: `Menlo`, `Courier New`, `MiSans`) for hex dumps, register offsets, serial logs, and Lua code.
+- **Monospace Font Family:** `MapleMonoCN` (fallback: `Consolas`, `Menlo`, `Courier New`, `Microsoft YaHei`) for hex dumps, register offsets, serial logs, and Lua code.
+- **Icon Library:** `fluentui_system_icons` semantic mappings in `lib/shared/fluent/theme/fluent_icons.dart` (`FluentAppIcons`), consistent across Windows 10 and Windows 11.
+- **Default Text Isolation:** `fluentText` and `fluentMono` default to `decoration: TextDecoration.none`, and `FluentApp` passes the default `TextStyle` directly to `WidgetsApp(textStyle: ...)`.
 - **Scale:**
   - Page / Dialog Title: `15px`–`16px` SemiBold (`w600`)
   - Section Title: `13px` SemiBold (`w600`)
@@ -58,21 +61,27 @@ Never derived from the active UI accent:
   - Captions / Metadata / Group Headers: `11px` Regular (`w400`) / Medium (`w500`)
   - Compact Badges (`R`, `RW`, `HEX`): `10px` SemiBold (`w600`)
 
-## 4. Component Stylings
-- **Top Sub-Navigation (`DsSubTabBar`):** Single unified sub-tab bar across Toolbox, CH34x Debug, and Protocol Editor. Full-width 36px strip on `bg-panel` with 1px `border-subtle` bottom divider and a 2px `accent-primary` underline indicator on the active tab.
-- **Buttons (`DsButton` / `DesktopAction`):** Strictly four tiers (+ Danger), unified 28px height (`sm: 24px`, `md: 28px`, `lg: 32px`), subtly rounded (`radius-md: 6px`):
-  - **Primary:** Solid `accent-primary` fill + `accent-fg` text, zero border. Max 1–2 per screen (e.g., Send, Save, Write, Import).
-  - **Secondary:** `bg-elevated` fill + 1px `border-default` stroke + `text-primary`.
-  - **Ghost:** Transparent background, zero border, reveals `bg-hover` on hover.
-  - **Icon Button:** Fixed square (`28x28` or `24x24`), `radius-md: 6px`, transparent rest, `bg-hover` hover.
-- **Selectable List Items (`DsListItem`):** Unified across Left Navigation, CH34x Register List, and Protocol Script List. Subtly rounded (`radius-md: 6px`), consistent horizontal padding (`10px–12px`), `accent-subtle` fill + `accent-primary` foreground when selected, **no solid outer border stroke**.
-- **Status Badges (`DsBadge` / `DsTag`):** Gently rounded (`radius-sm: 4px`), soft low-saturation tinted background (`status-*-bg` or `accent-subtle`) paired with crisp high-contrast foreground text (e.g., `R` in warning tint, `RW` in info tint).
-- **Toggle Pills (`DsTogglePill`):** Interactive option switches (e.g., Text / Protocol Frame / No EOL / Loop in the send composer). Active state renders `accent-subtle` fill + 1px `accent-primary` (at 40% alpha) border + `accent-primary` text; inactive state renders transparent/subtle fill + `text-secondary` with `bg-hover` on hover.
+## 4. Component Stylings (`lib/shared/fluent/`)
+All self-owned components live under `lib/shared/fluent/` and use the `Fluent*` prefix (formerly `Ds*` under `lib/shared/design_system/`). Interactive states (hover / pressed / selected / disabled / focus ring) use outer `MouseRegion` + `FocusableActionDetector` for consistent mouse hover and keyboard accessibility across desktop environments.
+
+- **Root Shell (`FluentApp`):** Pure `WidgetsApp` root providing `FluentTheme`, `DefaultTextStyle`, `IconTheme`, `FluentScrollBehavior`, `ResponsiveScope`, and `FluentToastHost` (see ADR-0003).
+- **Top Sub-Navigation (`FluentSubTabBar`):** Single unified sub-tab bar across Toolbox, CH34x Debug, and Protocol Editor. Full-width 36px strip on `bg-panel` with 1px `border-subtle` bottom divider and a 2px `accent-primary` underline indicator on the active tab.
+- **Buttons (`FluentButton` / `FluentAction`):** Variants `accent`, `standard`, `subtle`, `hyperlink`, `danger`; unified 28px height (`sm: 24px`, `md: 28px`, `lg: 32px`), `control: 4px` radius:
+  - **Accent:** Solid `accentFill` + `accentFillFg` text with 1px beveled bottom stroke (`controlStrokeAccentBottom`).
+  - **Standard:** `controlFillDefault` + 1px `controlStrokeDefault` stroke with subtle bottom bevel.
+  - **Subtle:** Transparent rest, reveals `bgHover` on hover and `bgActive` on press.
+  - **Icon Button (`FluentButton.icon`):** Fixed square (`28x28` or `24x24`), `4px` radius, transparent rest, `bgHover` hover.
+- **Text Inputs (`FluentTextBox`):** Pure `EditableText` with `4px` radius, `bgInput` fill, `1px` border, signature `2px` bottom accent focus bar, and Fluent right-click context menu.
+- **Menus & Combos (`FluentMenuButton` / `FluentComboBox` / `openFluentContextMenu`):** Independent `OverlayEntry` menus avoiding Windows `ui::AXTree` issues, supporting multi-level submenus, dynamic `entriesBuilder`, `closeOnActivate: false`, non-focus-stealing `Escape` handling, and unified foreground hover/pressed/open/focus overlay states on custom triggers.
+- **Dialogs & Toasts (`FluentDialog` / `FluentToast`):** `showFluentDialog` wraps overlays with smoke fill and focus isolation. `showFluentToast` provides bottom-left 3s countdown alerts with deduplication and exception-prefix stripping (ADR-0003; no `SnackBar`).
+- **Selectable List Items (`FluentListItem`):** Unified across Left Navigation, CH34x Register List, and Protocol Script List. Subtly rounded (`radius-md: 6px`), consistent horizontal padding (`10px–12px`), and signature `3x16` rounded `accent-primary` left indicator bar when selected.
+- **Status Badges (`FluentTag`):** Gently rounded (`radius-sm: 4px`), soft low-saturation tinted background (`status-*-bg` or `accent-subtle`) paired with crisp high-contrast foreground text (e.g., `R` in warning tint, `RW` in info tint).
+- **Toggle Pills (`FluentTogglePill`):** Interactive option switches (e.g., Text / Protocol Frame / No EOL / Loop). Active state renders `accent-subtle` fill + 1px `accentBorder` + `accent-primary` text with hover/pressed/focus feedback.
 - **Active Split-Pane Focus:** Multi-pane workspaces (e.g., side-by-side serial sessions) clearly indicate the active pane with a crisp `2px` `accent-primary` top highlight bar and active header typography, while inactive panes recede with `border-subtle`.
-- **Empty State (`DsEmptyState`):** Unified across all modules: muted line icon (`32px–40px`, `text-muted`), concise title (`text-secondary`), brief guidance hint (`text-muted`), and optional Secondary/Primary action button.
+- **Empty State (`FluentEmptyState`):** Unified across all modules: muted line icon (`32px–40px`, `text-muted`), concise title (`text-secondary`), brief guidance hint (`text-muted`), and optional action button.
 
 ## 5. Layout Principles
 - **4px Base Grid:** All padding, gaps, and margins follow multiples of 4px (`4, 8, 12, 16, 20, 24`).
-- **Corner Radii:** `radius-sm: 4px` (badges/tags), `radius-md: 6px` (buttons/inputs/dropdowns/selected list rows/toggle pills), `radius-lg: 8px` (floating popovers/dialogs/form parameter groups).
-- **Unified Control Height:** Standard interactive controls (buttons, inputs, dropdowns, segmented toggles) share `28px` height (`24px` compact inline, `32px` spacious form).
+- **Corner Radii (`FluentRadius`):** `sm: 4px` (badges/tags), `control: 4px` (buttons/inputs/comboboxes/checkboxes), `md: 6px` (selected list rows/toggle pills), `overlay: 8px` (floating popovers/dialogs/cards), `full: 999px` (pills/dots).
+- **Unified Control Height (`FluentControlHeight`):** `sm: 24px`, `md: 28px`, `lg: 32px`, `bar: 36px`.
 - **Structural Separation:** Prefer 1px `border-subtle` dividers and `bg-sidebar` vs `bg-panel` contrast over nested rounded cards.

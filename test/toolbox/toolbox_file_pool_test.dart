@@ -11,7 +11,8 @@ import 'package:clovecom/features/toolbox/presentation/tools/crc_tool.dart';
 import 'package:clovecom/features/toolbox/presentation/tools/hxe_tool.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
+import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 T _readVmInside<T extends ChangeNotifier>(WidgetTester tester, Type toolType) {
@@ -113,13 +114,11 @@ void main() {
     addTearDown(pool.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SizedBox(
-            width: 1100,
-            height: 700,
-            child: ToolboxView(filePool: pool),
-          ),
+      FluentApp(
+        home: SizedBox(
+          width: 1100,
+          height: 700,
+          child: ToolboxView(filePool: pool),
         ),
       ),
     );

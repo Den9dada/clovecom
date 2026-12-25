@@ -38,7 +38,7 @@ Future<void> main() async {
         size: AppWindowMetrics.preferredSize,
         minimumSize: AppWindowMetrics.minimumSize,
         center: true,
-        title: '通信助手',
+        title: 'CloveCOM',
         backgroundColor: null,
         titleBarStyle: TitleBarStyle.hidden,
         windowButtonVisibility: false,
@@ -352,7 +352,7 @@ class _MyAppState extends State<MyApp>
             micaActive: micaActive,
           );
           return FluentApp(
-            title: '通信助手',
+            title: 'CloveCOM',
             theme: fluentData,
             home: HomeView(
               updateController: _updateController,

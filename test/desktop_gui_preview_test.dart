@@ -1,12 +1,14 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:clovecom/main.dart';
 import 'package:clovecom/features/communication/presentation/communication_session_workspace.dart';
+
+import 'support/material_ui_finders.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -16,9 +18,6 @@ void main() {
     final loader = FontLoader('MiSans')
       ..addFont(rootBundle.load('assets/fonts/MiSans/MiSans-Regular.ttf'));
     await loader.load();
-    final icons = FontLoader('MaterialIcons')
-      ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
-    await icons.load();
     final mono = FontLoader('Consolas');
     final monoFile = File('C:/Windows/Fonts/consola.ttf');
     if (monoFile.existsSync()) {
@@ -47,7 +46,7 @@ void main() {
       await tester.tap(find.text(page.value).first);
       await tester.pump(const Duration(milliseconds: 300));
       expect(tester.takeException(), isNull, reason: page.value);
-      expect(find.byTooltip('通信管理'), findsNothing);
+      expect(findMaterialTooltip('通信管理'), findsNothing);
       expect(
         find.byKey(const ValueKey('communication-session-list')),
         page.key == 'interface' ? findsOneWidget : findsNothing,

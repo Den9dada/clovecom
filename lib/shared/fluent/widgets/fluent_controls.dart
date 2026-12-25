@@ -306,6 +306,16 @@ class _FluentCheckboxState extends State<FluentCheckbox> {
   bool _pressed = false;
   bool _focused = false;
 
+  @override
+  void didUpdateWidget(covariant FluentCheckbox oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.onChanged == null && (_hovered || _pressed || _focused)) {
+      _hovered = false;
+      _pressed = false;
+      _focused = false;
+    }
+  }
+
   void _toggle() {
     final onChanged = widget.onChanged;
     if (onChanged == null) return;
@@ -398,35 +408,41 @@ class _FluentCheckboxState extends State<FluentCheckbox> {
       checked: checked,
       mixed: indeterminate,
       label: widget.label,
-      child: FocusableActionDetector(
-        enabled: enabled,
-        mouseCursor: enabled
-            ? SystemMouseCursors.click
-            : SystemMouseCursors.basic,
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              _toggle();
-              return null;
-            },
-          ),
-        },
-        onShowHoverHighlight: (v) => setState(() => _hovered = v),
-        onShowFocusHighlight: (v) => setState(() => _focused = v),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          excludeFromSemantics: true,
-          onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
-          onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
-          onTapCancel: enabled ? () => setState(() => _pressed = false) : null,
-          onTap: enabled ? _toggle : null,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 2),
-            child: row,
+      child: MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        onEnter: enabled ? (_) => setState(() => _hovered = true) : null,
+        onExit: enabled ? (_) => setState(() => _hovered = false) : null,
+        child: FocusableActionDetector(
+          enabled: enabled,
+          mouseCursor: MouseCursor.defer,
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          },
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                _toggle();
+                return null;
+              },
+            ),
+          },
+          onShowFocusHighlight: (v) {
+            if (_focused != v) setState(() => _focused = v);
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
+            onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
+            onTapCancel: enabled
+                ? () => setState(() => _pressed = false)
+                : null,
+            onTap: enabled ? _toggle : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 2),
+              child: row,
+            ),
           ),
         ),
       ),
@@ -457,6 +473,16 @@ class _FluentToggleSwitchState extends State<FluentToggleSwitch> {
   bool _hovered = false;
   bool _pressed = false;
   bool _focused = false;
+
+  @override
+  void didUpdateWidget(covariant FluentToggleSwitch oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.onChanged == null && (_hovered || _pressed || _focused)) {
+      _hovered = false;
+      _pressed = false;
+      _focused = false;
+    }
+  }
 
   void _toggle() {
     widget.onChanged?.call(!widget.value);
@@ -528,67 +554,73 @@ class _FluentToggleSwitchState extends State<FluentToggleSwitch> {
       enabled: enabled,
       toggled: on,
       label: widget.label,
-      child: FocusableActionDetector(
-        enabled: enabled,
-        mouseCursor: enabled
-            ? SystemMouseCursors.click
-            : SystemMouseCursors.basic,
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              _toggle();
-              return null;
-            },
-          ),
-        },
-        onShowHoverHighlight: (v) => setState(() => _hovered = v),
-        onShowFocusHighlight: (v) => setState(() => _focused = v),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          excludeFromSemantics: true,
-          onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
-          onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
-          onTapCancel: enabled ? () => setState(() => _pressed = false) : null,
-          onTap: enabled ? _toggle : null,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                track,
-                if (widget.label != null) ...[
-                  const SizedBox(width: FluentSpacing.s8),
-                  Flexible(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.label!,
-                          style: fluentText(
-                            size: FluentFontSizes.bodyMd,
-                            color: enabled
-                                ? tokens.textPrimary
-                                : tokens.textDisabled,
-                          ),
-                        ),
-                        if (widget.description != null)
+      child: MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        onEnter: enabled ? (_) => setState(() => _hovered = true) : null,
+        onExit: enabled ? (_) => setState(() => _hovered = false) : null,
+        child: FocusableActionDetector(
+          enabled: enabled,
+          mouseCursor: MouseCursor.defer,
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          },
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                _toggle();
+                return null;
+              },
+            ),
+          },
+          onShowFocusHighlight: (v) {
+            if (_focused != v) setState(() => _focused = v);
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
+            onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
+            onTapCancel: enabled
+                ? () => setState(() => _pressed = false)
+                : null,
+            onTap: enabled ? _toggle : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  track,
+                  if (widget.label != null) ...[
+                    const SizedBox(width: FluentSpacing.s8),
+                    Flexible(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           Text(
-                            widget.description!,
+                            widget.label!,
                             style: fluentText(
-                              size: FluentFontSizes.bodySm,
-                              color: tokens.textSecondary,
+                              size: FluentFontSizes.bodyMd,
+                              color: enabled
+                                  ? tokens.textPrimary
+                                  : tokens.textDisabled,
                             ),
                           ),
-                      ],
+                          if (widget.description != null)
+                            Text(
+                              widget.description!,
+                              style: fluentText(
+                                size: FluentFontSizes.bodySm,
+                                color: tokens.textSecondary,
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -618,6 +650,16 @@ class _FluentRadioChoiceState extends State<FluentRadioChoice> {
   bool _hovered = false;
   bool _pressed = false;
   bool _focused = false;
+
+  @override
+  void didUpdateWidget(covariant FluentRadioChoice oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.onTap == null && (_hovered || _pressed || _focused)) {
+      _hovered = false;
+      _pressed = false;
+      _focused = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -655,70 +697,76 @@ class _FluentRadioChoiceState extends State<FluentRadioChoice> {
       checked: selected,
       inMutuallyExclusiveGroup: true,
       label: widget.label,
-      child: FocusableActionDetector(
-        enabled: enabled,
-        mouseCursor: enabled
-            ? SystemMouseCursors.click
-            : SystemMouseCursors.basic,
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-        },
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onTap?.call();
-              return null;
-            },
-          ),
-        },
-        onShowHoverHighlight: (v) => setState(() => _hovered = v),
-        onShowFocusHighlight: (v) => setState(() => _focused = v),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          excludeFromSemantics: true,
-          onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
-          onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
-          onTapCancel: enabled ? () => setState(() => _pressed = false) : null,
-          onTap: widget.onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 100),
-                  width: 16,
-                  height: 16,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: outerBg,
-                    border: Border.all(
-                      color: outerBorder,
-                      width: _focused ? 1.5 : 1,
+      child: MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        onEnter: enabled ? (_) => setState(() => _hovered = true) : null,
+        onExit: enabled ? (_) => setState(() => _hovered = false) : null,
+        child: FocusableActionDetector(
+          enabled: enabled,
+          mouseCursor: MouseCursor.defer,
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          },
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                widget.onTap?.call();
+                return null;
+              },
+            ),
+          },
+          onShowFocusHighlight: (v) {
+            if (_focused != v) setState(() => _focused = v);
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
+            onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
+            onTapCancel: enabled
+                ? () => setState(() => _pressed = false)
+                : null,
+            onTap: widget.onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 100),
+                    width: 16,
+                    height: 16,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: outerBg,
+                      border: Border.all(
+                        color: outerBorder,
+                        width: _focused ? 1.5 : 1,
+                      ),
                     ),
-                  ),
-                  child: Center(
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 100),
-                      width: innerDot,
-                      height: innerDot,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: enabled ? tokens.accentFillFg : tokens.bgPanel,
+                    child: Center(
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 100),
+                        width: innerDot,
+                        height: innerDot,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: enabled ? tokens.accentFillFg : tokens.bgPanel,
+                        ),
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  widget.label,
-                  style: fluentText(
-                    size: FluentFontSizes.bodyMd,
-                    color: enabled ? tokens.textPrimary : tokens.textDisabled,
+                  const SizedBox(width: 6),
+                  Text(
+                    widget.label,
+                    style: fluentText(
+                      size: FluentFontSizes.bodyMd,
+                      color: enabled ? tokens.textPrimary : tokens.textDisabled,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -753,6 +801,16 @@ class _FluentSliderState extends State<FluentSlider> {
   bool _hovered = false;
   bool _dragging = false;
   bool _focused = false;
+
+  @override
+  void didUpdateWidget(covariant FluentSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.onChanged == null && (_hovered || _dragging || _focused)) {
+      _hovered = false;
+      _dragging = false;
+      _focused = false;
+    }
+  }
 
   @override
   void dispose() {
@@ -808,29 +866,32 @@ class _FluentSliderState extends State<FluentSlider> {
       decreasedValue: decVal,
       onIncrease: enabled ? () => _stepBy(1) : null,
       onDecrease: enabled ? () => _stepBy(-1) : null,
-      child: FocusableActionDetector(
-        enabled: enabled,
-        focusNode: _focusNode,
-        mouseCursor: enabled
-            ? SystemMouseCursors.click
-            : SystemMouseCursors.basic,
-        shortcuts: const <ShortcutActivator, Intent>{
-          SingleActivator(LogicalKeyboardKey.arrowRight): _SliderStepIntent(1),
-          SingleActivator(LogicalKeyboardKey.arrowUp): _SliderStepIntent(1),
-          SingleActivator(LogicalKeyboardKey.arrowLeft): _SliderStepIntent(-1),
-          SingleActivator(LogicalKeyboardKey.arrowDown): _SliderStepIntent(-1),
-        },
-        actions: <Type, Action<Intent>>{
-          _SliderStepIntent: CallbackAction<_SliderStepIntent>(
-            onInvoke: (intent) {
-              _stepBy(intent.direction);
-              return null;
-            },
-          ),
-        },
-        onShowHoverHighlight: (v) => setState(() => _hovered = v),
-        onShowFocusHighlight: (v) => setState(() => _focused = v),
-        child: LayoutBuilder(
+      child: MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        onEnter: enabled ? (_) => setState(() => _hovered = true) : null,
+        onExit: enabled ? (_) => setState(() => _hovered = false) : null,
+        child: FocusableActionDetector(
+          enabled: enabled,
+          focusNode: _focusNode,
+          mouseCursor: MouseCursor.defer,
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.arrowRight): _SliderStepIntent(1),
+            SingleActivator(LogicalKeyboardKey.arrowUp): _SliderStepIntent(1),
+            SingleActivator(LogicalKeyboardKey.arrowLeft): _SliderStepIntent(-1),
+            SingleActivator(LogicalKeyboardKey.arrowDown): _SliderStepIntent(-1),
+          },
+          actions: <Type, Action<Intent>>{
+            _SliderStepIntent: CallbackAction<_SliderStepIntent>(
+              onInvoke: (intent) {
+                _stepBy(intent.direction);
+                return null;
+              },
+            ),
+          },
+          onShowFocusHighlight: (v) {
+            if (_focused != v) setState(() => _focused = v);
+          },
+          child: LayoutBuilder(
           builder: (context, constraints) {
             const thumbOuter = 18.0;
             final usable = (constraints.maxWidth - thumbOuter).clamp(
@@ -936,6 +997,7 @@ class _FluentSliderState extends State<FluentSlider> {
               ),
             );
           },
+        ),
         ),
       ),
     );

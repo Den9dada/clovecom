@@ -8,8 +8,6 @@ import 'package:clovecom_core/features/communication/application/communication_t
 import 'package:clovecom/features/communication/application/session_history_search.dart';
 import 'package:clovecom_core/features/communication/domain/interface_params.dart';
 import 'package:clovecom/shared/platform/core_listenable_bridge.dart';
-import 'package:clovecom/shared/design_system/desktop_theme.dart';
-import 'package:clovecom/shared/design_system/theme/app_theme_controller.dart';
 import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:clovecom/features/communication/presentation/serial_port_view.dart';
 import 'package:clovecom/features/communication/presentation/communication_session_data_view.dart';
@@ -24,8 +22,8 @@ import 'package:flutter/rendering.dart'
         SelectionHandler,
         SelectParagraphSelectionEvent,
         SelectWordSelectionEvent;
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
@@ -1742,21 +1740,16 @@ void main() {
         controller: themeController,
         child: ListenableBuilder(
           listenable: themeController,
-          builder: (context, _) => FluentTheme(
-            data: themeController.buildThemeData(),
-            child: MaterialApp(
-              theme: buildDesktopTheme(wincTheme: themeController.activeTheme),
-              themeAnimationDuration: Duration.zero,
-              home: CoreChangeNotifierProvider<CommunicationRuntime>.value(
-                value: runtime,
-                child: Scaffold(
-                  body: Column(
-                    children: [
-                      DesktopTitleBar(navigationExpanded: true, onMenu: () {}),
-                      const Expanded(child: SerialPortView()),
-                    ],
-                  ),
-                ),
+          builder: (context, _) => FluentApp(
+            theme: themeController.buildThemeData(),
+            mountToastHost: false,
+            home: CoreChangeNotifierProvider<CommunicationRuntime>.value(
+              value: runtime,
+              child: Column(
+                children: [
+                  DesktopTitleBar(navigationExpanded: true, onMenu: () {}),
+                  const Expanded(child: SerialPortView()),
+                ],
               ),
             ),
           ),

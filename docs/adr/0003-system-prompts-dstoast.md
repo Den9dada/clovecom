@@ -18,3 +18,7 @@ Status: accepted（取代 ADR-0002 的"内联面板（持久错误）"适配器�
 - 权衡：toast 3 秒自动消失，持久错误可见性由连接态补偿（clovertls 同款）。若未来需要持久错误清单，应走功能态浮窗而非页面内联。
 - 保留非事件提示的功能态内容：固件"协议有新版本"上下文 hint（绑定 hasNewVersion）、i2c 日志条目错误（日志记录）、工具箱规划状态面板（功能态）。
 - 未来架构评审不应重新建议把系统提示内联到页面内容，亦不应重新引入 SnackBar（见 ADR-0002）。
+
+## Update (2026-12-25 · Fluent 2 迁移)
+
+随全仓零 `material_ui` Fluent 2 迁移完成，全局提示浮层已由 `DsToast` / `showDsToast` 更名为 `FluentToast` / `showFluentToast`（实现位于 `lib/shared/fluent/widgets/fluent_toast.dart`），并由 `FluentApp` 根壳默认挂载 `FluentToastHost(key: FluentToastHostState.rootKey)`。本 ADR 确立的所有行为不变量（左下角呈现、3 秒倒计时进度条、悬停暂停、单击关闭、同文同语义去重、异常前缀剥离、禁止 `SnackBar` 与页面内联错误面板）保持不变。

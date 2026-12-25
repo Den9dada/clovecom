@@ -4,11 +4,11 @@ import 'package:clovecom/features/lua/lua.dart';
 import 'package:clovecom/features/lua/lua_page.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor_page.dart';
-import 'package:clovecom/shared/design_system/widgets/ds_toast.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 
 import 'support/protocol_messages.dart';
 
@@ -25,10 +25,8 @@ void main() {
     addTearDown(library.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
-        builder: (context, child) =>
-            DsToastHost(key: DsToastHostState.rootKey, child: child!),
-        home: Scaffold(body: ProtocolEditorPage(library: library)),
+      FluentApp(
+        home: ProtocolEditorPage(library: library),
       ),
     );
     await tester.pump();
@@ -61,13 +59,9 @@ void main() {
     });
 
     await tester.pumpWidget(
-      MaterialApp(
-        builder: (context, child) =>
-            DsToastHost(key: DsToastHostState.rootKey, child: child!),
-        home: Scaffold(
-          body: LuaPage(
-            workspaceService: workspace,
-          ),
+      FluentApp(
+        home: LuaPage(
+          workspaceService: workspace,
         ),
       ),
     );
@@ -161,13 +155,9 @@ void main() {
       });
 
       await tester.pumpWidget(
-        MaterialApp(
-          builder: (context, child) =>
-              DsToastHost(key: DsToastHostState.rootKey, child: child!),
-          home: Scaffold(
-            body: LuaPage(
-              workspaceService: workspace,
-            ),
+        FluentApp(
+          home: LuaPage(
+            workspaceService: workspace,
           ),
         ),
       );
