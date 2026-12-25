@@ -364,7 +364,86 @@ class _SessionSplitPaneState extends State<_SessionSplitPane> {
   }
 }
 
-class _GroupView extends StatelessWidget {
+/// 判断被拖拽的会话是否允许在目标会话组上产生任意有效落点。
+bool canAcceptSessionDropOnGroup({
+  required CommunicationSessions sessions,
+  required String draggedId,
+  required SessionGroup target,
+}) {
+  if (sessions[draggedId] == null || !sessions.layout.groups.contains(target)) {
+    return false;
+  }
+  SessionGroup? source;
+  for (final group in sessions.layout.groups) {
+    if (group.tabs.contains(draggedId)) {
+      source = group;
+      break;
+    }
+  }
+  if (source == null) return false;
+  if (identical(source, target) && source.tabs.length <= 1) return false;
+  return true;
+}
+
+/// 判断被拖拽的会话是否允许在目标会话组执行指定的拆分或合并操作。
+bool canAcceptSessionDrop({
+  required CommunicationSessions sessions,
+  required String draggedId,
+  required SessionGroup target,
+  required SessionDrop drop,
+}) {
+  if (!canAcceptSessionDropOnGroup(
+    sessions: sessions,
+    draggedId: draggedId,
+    target: target,
+  )) {
+    return false;
+  }
+  if (drop == SessionDrop.tabs && target.tabs.contains(draggedId)) {
+    return false;
+  }
+  return true;
+}
+
+/// 根据指针在目标内容区的相对位置计算落点方向（四边各占 25%，中心为合并区）。
+SessionDrop? resolveSessionDropZone(
+  Offset localPosition,
+  Size size, {
+  double edgeRatio = 0.25,
+}) {
+  if (size.width <= 0 || size.height <= 0) return null;
+  final nx = (localPosition.dx / size.width).clamp(0.0, 1.0);
+  final ny = (localPosition.dy / size.height).clamp(0.0, 1.0);
+  final edges = <(SessionDrop, double)>[
+    (SessionDrop.left, nx),
+    (SessionDrop.top, ny),
+    (SessionDrop.right, 1.0 - nx),
+    (SessionDrop.bottom, 1.0 - ny),
+  ];
+  var nearest = edges.first;
+  for (final candidate in edges.skip(1)) {
+    if (candidate.$2 < nearest.$2) nearest = candidate;
+  }
+  return nearest.$2 < edgeRatio ? nearest.$1 : SessionDrop.tabs;
+}
+
+/// 计算指定落点方向在整组尺寸内的预测框矩形（含边缘内缩与极小尺寸保护）。
+Rect resolveSessionDropPreviewRect(SessionDrop drop, Size paneSize) {
+  if (paneSize.width <= 0 || paneSize.height <= 0) return Rect.zero;
+  final w = paneSize.width;
+  final h = paneSize.height;
+  final raw = switch (drop) {
+    SessionDrop.tabs => Rect.fromLTWH(0, 0, w, h),
+    SessionDrop.left => Rect.fromLTWH(0, 0, w * 0.5, h),
+    SessionDrop.right => Rect.fromLTWH(w * 0.5, 0, w * 0.5, h),
+    SessionDrop.top => Rect.fromLTWH(0, 0, w, h * 0.5),
+    SessionDrop.bottom => Rect.fromLTWH(0, h * 0.5, w, h * 0.5),
+  };
+  final inset = math.min(4.0, math.min(raw.width, raw.height) * 0.15);
+  return raw.deflate(inset);
+}
+
+class _GroupView extends StatefulWidget {
   const _GroupView({
     required this.group,
     required this.sessions,
@@ -380,6 +459,47 @@ class _GroupView extends StatelessWidget {
   final VoidCallback onToggleFocusMode;
 
   @override
+  State<_GroupView> createState() => _GroupViewState();
+}
+
+class _GroupViewState extends State<_GroupView> {
+  bool _tabBarHover = false;
+  SessionDrop? _bodyHoverDrop;
+
+  SessionGroup get group => widget.group;
+  CommunicationSessions get sessions => widget.sessions;
+  SessionDrop? get _activeDrop =>
+      _tabBarHover ? SessionDrop.tabs : _bodyHoverDrop;
+
+  @override
+  void didUpdateWidget(covariant _GroupView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.group, widget.group) ||
+        !identical(oldWidget.sessions, widget.sessions)) {
+      _tabBarHover = false;
+      _bodyHoverDrop = null;
+    }
+  }
+
+  SessionDrop? _resolveBodyDrop(
+    BuildContext dropContext,
+    DragTargetDetails<String> details,
+  ) {
+    final renderObject = dropContext.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return null;
+    final local = renderObject.globalToLocal(details.offset);
+    final zone = resolveSessionDropZone(local, renderObject.size);
+    if (zone == null) return null;
+    final accepted = canAcceptSessionDrop(
+      sessions: sessions,
+      draggedId: details.data,
+      target: group,
+      drop: zone,
+    );
+    return accepted ? zone : null;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final tokens = context.fluentTokens;
     final active = group.active;
@@ -388,6 +508,7 @@ class _GroupView extends StatelessWidget {
     final isMultiSplit = sessions.layout.groups.length > 1;
     final isFocusedPane =
         isMultiSplit && active != null && sessions.activeSession?.id == active;
+    final activeDrop = _activeDrop;
     return DecoratedBox(
       decoration: BoxDecoration(
         border: Border(
@@ -407,130 +528,184 @@ class _GroupView extends StatelessWidget {
         ),
       ),
       child: LayoutBuilder(
-        builder: (context, constraints) => Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        builder: (context, constraints) => Stack(
+          fit: StackFit.expand,
           children: [
-            Offstage(
-              offstage: focusMode || constraints.maxHeight < 32,
-              child: ExcludeFocus(
-                excluding: focusMode || constraints.maxHeight < 32,
-                child: RepaintBoundary(
-                  child: DragTarget<String>(
-                    onAcceptWithDetails: (details) =>
-                        sessions.move(details.data, group, SessionDrop.tabs),
-                    builder: (context, candidates, _) => DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: candidates.isEmpty
-                            ? tokens.bgSidebar
-                            : tokens.accentSubtle,
-                        border: Border(
-                          bottom: BorderSide(color: tokens.borderSubtle),
-                        ),
-                      ),
-                      child: SizedBox(
-                        height: 34,
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              for (final id in group.tabs) _tab(context, id),
-                            ],
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Offstage(
+                  offstage: widget.focusMode || constraints.maxHeight < 32,
+                  child: ExcludeFocus(
+                    excluding: widget.focusMode || constraints.maxHeight < 32,
+                    child: RepaintBoundary(
+                      child: DragTarget<String>(
+                        onWillAcceptWithDetails: (details) {
+                          final accept = canAcceptSessionDrop(
+                            sessions: sessions,
+                            draggedId: details.data,
+                            target: group,
+                            drop: SessionDrop.tabs,
+                          );
+                          if (accept && !_tabBarHover) {
+                            setState(() => _tabBarHover = true);
+                          }
+                          return accept;
+                        },
+                        onLeave: (_) {
+                          if (_tabBarHover) {
+                            setState(() => _tabBarHover = false);
+                          }
+                        },
+                        onAcceptWithDetails: (details) {
+                          if (_tabBarHover) {
+                            setState(() => _tabBarHover = false);
+                          }
+                          if (canAcceptSessionDrop(
+                            sessions: sessions,
+                            draggedId: details.data,
+                            target: group,
+                            drop: SessionDrop.tabs,
+                          )) {
+                            sessions.move(
+                              details.data,
+                              group,
+                              SessionDrop.tabs,
+                            );
+                          }
+                        },
+                        builder: (context, _, _) => DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: _tabBarHover
+                                ? tokens.accentSubtle
+                                : tokens.bgSidebar,
+                            border: Border(
+                              bottom: BorderSide(color: tokens.borderSubtle),
+                            ),
+                          ),
+                          child: SizedBox(
+                            height: 34,
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  for (final id in group.tabs)
+                                    _tab(context, id),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ),
-            Expanded(
-              child: Builder(
-                builder: (dropContext) => DragTarget<String>(
-                  onAcceptWithDetails: (details) {
-                    final box = dropContext.findRenderObject()! as RenderBox;
-                    final point = box.globalToLocal(details.offset);
-                    final x = point.dx / box.size.width;
-                    final y = point.dy / box.size.height;
-                    final edges = {
-                      SessionDrop.left: x,
-                      SessionDrop.top: y,
-                      SessionDrop.right: 1 - x,
-                      SessionDrop.bottom: 1 - y,
-                    };
-                    final edge = edges.entries.reduce(
-                      (a, b) => a.value < b.value ? a : b,
-                    );
-                    sessions.move(
-                      details.data,
-                      group,
-                      edge.value < 0.28 ? edge.key : SessionDrop.tabs,
-                    );
-                  },
-                  builder: (context, candidates, _) => Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (session != null && connection != null)
-                        KeyedSubtree(
-                          key: PageStorageKey('session-${session.id}'),
-                          child: content(context, session, connection, [
-                            FluentMenuItem<void>(
-                              label: focusMode ? '退出专注模式 (F11)' : '专注模式 (F11)',
-                              onTap: onToggleFocusMode,
-                            ),
-                            FluentMenuItem<void>(
-                              label: '向右拆分',
-                              enabled: group.tabs.length > 1,
-                              onTap: group.tabs.length > 1
-                                  ? () => sessions.move(
-                                      session.id,
-                                      group,
-                                      SessionDrop.right,
-                                    )
-                                  : null,
-                            ),
-                            FluentMenuItem<void>(
-                              label: '向下拆分',
-                              enabled: group.tabs.length > 1,
-                              onTap: group.tabs.length > 1
-                                  ? () => sessions.move(
-                                      session.id,
-                                      group,
-                                      SessionDrop.bottom,
-                                    )
-                                  : null,
-                            ),
-                            FluentMenuItem<void>(
-                              label: '合并会话组',
-                              enabled: sessions.layout.neighbor(group) != null,
-                              onTap: sessions.layout.neighbor(group) != null
-                                  ? () => sessions.merge(group)
-                                  : null,
-                            ),
-                          ]),
-                        )
-                      else
-                        const FluentEmptyState(
-                          icon: FluentAppIcons.cable,
-                          title: '未打开通信会话',
-                          description: '双击右侧会话列表中的会话以打开',
-                        ),
-                      if (candidates.isNotEmpty)
-                        IgnorePointer(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              border: Border.all(
-                                color: tokens.accentPrimary,
-                                width: 2,
+                Expanded(
+                  child: Builder(
+                    builder: (dropContext) => DragTarget<String>(
+                      onWillAcceptWithDetails: (details) {
+                        final accept = canAcceptSessionDropOnGroup(
+                          sessions: sessions,
+                          draggedId: details.data,
+                          target: group,
+                        );
+                        if (!accept) return false;
+                        final next = _resolveBodyDrop(dropContext, details);
+                        if (next != _bodyHoverDrop) {
+                          setState(() => _bodyHoverDrop = next);
+                        }
+                        return true;
+                      },
+                      onMove: (details) {
+                        final next = _resolveBodyDrop(dropContext, details);
+                        if (next != _bodyHoverDrop) {
+                          setState(() => _bodyHoverDrop = next);
+                        }
+                      },
+                      onLeave: (_) {
+                        if (_bodyHoverDrop != null) {
+                          setState(() => _bodyHoverDrop = null);
+                        }
+                      },
+                      onAcceptWithDetails: (details) {
+                        final drop = _resolveBodyDrop(dropContext, details);
+                        if (_bodyHoverDrop != null) {
+                          setState(() => _bodyHoverDrop = null);
+                        }
+                        if (drop != null) {
+                          sessions.move(details.data, group, drop);
+                        }
+                      },
+                      builder: (context, _, _) => Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (session != null && connection != null)
+                            KeyedSubtree(
+                              key: PageStorageKey('session-${session.id}'),
+                              child: widget.content(
+                                context,
+                                session,
+                                connection,
+                                [
+                                  FluentMenuItem<void>(
+                                    label: widget.focusMode
+                                        ? '退出专注模式 (F11)'
+                                        : '专注模式 (F11)',
+                                    onTap: widget.onToggleFocusMode,
+                                  ),
+                                  FluentMenuItem<void>(
+                                    label: '向右拆分',
+                                    enabled: group.tabs.length > 1,
+                                    onTap: group.tabs.length > 1
+                                        ? () => sessions.move(
+                                            session.id,
+                                            group,
+                                            SessionDrop.right,
+                                          )
+                                        : null,
+                                  ),
+                                  FluentMenuItem<void>(
+                                    label: '向下拆分',
+                                    enabled: group.tabs.length > 1,
+                                    onTap: group.tabs.length > 1
+                                        ? () => sessions.move(
+                                            session.id,
+                                            group,
+                                            SessionDrop.bottom,
+                                          )
+                                        : null,
+                                  ),
+                                  FluentMenuItem<void>(
+                                    label: '合并会话组',
+                                    enabled:
+                                        sessions.layout.neighbor(group) != null,
+                                    onTap:
+                                        sessions.layout.neighbor(group) != null
+                                        ? () => sessions.merge(group)
+                                        : null,
+                                  ),
+                                ],
                               ),
+                            )
+                          else
+                            const FluentEmptyState(
+                              icon: FluentAppIcons.cable,
+                              title: '未打开通信会话',
+                              description: '双击右侧会话列表中的会话以打开',
                             ),
-                          ),
-                        ),
-                    ],
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              ),
+              ],
             ),
+            if (activeDrop != null)
+              _SessionDropPreviewOverlay(
+                drop: activeDrop,
+                paneSize: constraints.biggest,
+              ),
           ],
         ),
       ),
@@ -734,6 +909,103 @@ class _SessionTabStripItemState extends State<_SessionTabStripItem> {
           ),
           child: widget.child,
         ),
+      ),
+    );
+  }
+}
+
+class _SessionDropPreviewOverlay extends StatelessWidget {
+  const _SessionDropPreviewOverlay({
+    required this.drop,
+    required this.paneSize,
+  });
+
+  final SessionDrop drop;
+  final Size paneSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.fluentTokens;
+    final rect = resolveSessionDropPreviewRect(drop, paneSize);
+    final (icon, label) = switch (drop) {
+      SessionDrop.left => (FluentAppIcons.arrowLeft, '拆分到左侧'),
+      SessionDrop.right => (FluentAppIcons.arrowRight, '拆分到右侧'),
+      SessionDrop.top => (FluentAppIcons.arrowUp, '拆分到上方'),
+      SessionDrop.bottom => (FluentAppIcons.arrowDown, '拆分到下方'),
+      SessionDrop.tabs => (FluentAppIcons.layers, '合并到标签页'),
+    };
+    final showBadge = rect.width >= 104 && rect.height >= 44;
+
+    return IgnorePointer(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          AnimatedPositioned(
+            key: const ValueKey('session-drop-preview-frame'),
+            duration: const Duration(milliseconds: 110),
+            curve: Curves.easeOutCubic,
+            left: rect.left,
+            top: rect.top,
+            width: rect.width,
+            height: rect.height,
+            child: DecoratedBox(
+              key: ValueKey('session-drop-preview-${drop.name}'),
+              decoration: BoxDecoration(
+                color: tokens.accentPrimary.withValues(
+                  alpha: tokens.isDark ? 0.18 : 0.12,
+                ),
+                borderRadius: FluentRadius.mdBorder,
+                border: Border.all(
+                  color: tokens.accentPrimary,
+                  width: 2,
+                ),
+              ),
+              child: showBadge
+                  ? Center(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: tokens.bgElevated.withValues(alpha: 0.94),
+                          borderRadius: FluentRadius.controlBorder,
+                          border: Border.all(color: tokens.accentBorder),
+                          boxShadow: [
+                            BoxShadow(
+                              color: tokens.shadowColor,
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                icon,
+                                size: 14,
+                                color: tokens.accentPrimary,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                label,
+                                style: fluentText(
+                                  size: FluentFontSizes.bodySm,
+                                  weight: FontWeight.w600,
+                                  color: tokens.textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ),
+        ],
       ),
     );
   }
