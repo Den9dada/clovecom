@@ -1,10 +1,10 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:clovecom/main.dart';
-import 'package:clovecom/shared/design_system/layout/responsive.dart';
+import 'package:clovecom/shared/fluent/fluent.dart';
 
 import 'support/material_ui_finders.dart';
 
@@ -47,7 +47,7 @@ void main() {
       ],
     );
     await tester.pumpWidget(
-      MaterialApp(
+      FluentApp(
         home: ValueListenableBuilder(
           valueListenable: size,
           child: readers,
@@ -94,6 +94,9 @@ void main() {
     }
 
     expect(find.text('接口通信'), findsOneWidget);
+    final rootTextStyle = DefaultTextStyle.of(contentElement).style;
+    expect(rootTextStyle.decoration, TextDecoration.none);
+    expect(rootTextStyle.fontSize, FluentFontSizes.bodyMd);
     expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth);
     await tester.tap(find.text('工具箱'));
     await tester.pump();
@@ -134,9 +137,12 @@ void main() {
     expect(selectedIndex(), 0);
 
     final context = tester.element(content);
-    final dialog = showDialog<void>(
+    final dialog = showFluentDialog<void>(
       context: context,
-      builder: (_) => const AlertDialog(title: Text('模态操作')),
+      builder: (_) => const FluentDialog(
+        title: Text('模态操作'),
+        content: SizedBox.shrink(),
+      ),
     );
     await tester.pumpAndSettle();
     await pressModule(LogicalKeyboardKey.digit2);

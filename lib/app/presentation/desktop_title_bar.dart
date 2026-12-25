@@ -153,7 +153,7 @@ class _DesktopTitleBarState extends State<DesktopTitleBar> with WindowListener {
     return Container(
       height: 40,
       decoration: BoxDecoration(
-        color: tokens.micaChromeSurface(fluent.micaActive),
+        color: fluent.micaActive ? _kTransparent : tokens.bgSidebar,
         border: fluent.micaActive
             ? null
             : Border(bottom: BorderSide(color: tokens.borderSubtle)),

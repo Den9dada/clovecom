@@ -78,6 +78,48 @@ void main() {
       expect(capturedBg, isNot(equals(lightBg)));
       expect(capturedBg, equals(FluentDesignTokens.fallbackDark.bgPanel));
     });
+
+    testWidgets('FluentApp 页面与弹窗内 DefaultTextStyle 无黄色下划线回退', (tester) async {
+      final data = FluentThemeData.fallbackLight;
+      TextStyle? pageStyle;
+      TextStyle? dialogStyle;
+      await tester.pumpWidget(
+        FluentApp(
+          theme: data,
+          home: Builder(
+            builder: (context) {
+              pageStyle = DefaultTextStyle.of(context).style;
+              return FluentButton(
+                label: '打开弹窗',
+                onPressed: () {
+                  showFluentDialog<void>(
+                    context: context,
+                    builder: (dialogContext) => FluentDialog(
+                      title: const Text('测试'),
+                      content: Builder(
+                        builder: (innerContext) {
+                          dialogStyle = DefaultTextStyle.of(innerContext).style;
+                          return const Text('正文');
+                        },
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      );
+      expect(pageStyle?.decoration, TextDecoration.none);
+      expect(pageStyle?.fontSize, FluentFontSizes.bodyMd);
+      expect(pageStyle?.color, data.tokens.textPrimary);
+
+      await tester.tap(find.text('打开弹窗'));
+      await tester.pumpAndSettle();
+      expect(dialogStyle?.decoration, TextDecoration.none);
+      expect(dialogStyle?.fontSize, FluentFontSizes.bodyMd);
+      expect(dialogStyle?.color, data.tokens.textPrimary);
+    });
   });
 
   group('WindowsBackdropController', () {

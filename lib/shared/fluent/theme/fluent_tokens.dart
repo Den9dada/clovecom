@@ -114,12 +114,14 @@ TextStyle fluentMono({
   Color? color,
   FontWeight weight = FontWeight.w400,
   double? height,
+  TextDecoration decoration = TextDecoration.none,
 }) => TextStyle(
   fontFamily: _kMonoFontFamily,
   fontSize: size,
   color: color,
   fontWeight: weight,
   height: height,
+  decoration: decoration,
   fontFamilyFallback: _kMonoFontFallback,
 );
 
@@ -130,6 +132,7 @@ TextStyle fluentText({
   FontWeight weight = FontWeight.w400,
   double letterSpacing = 0,
   double? height,
+  TextDecoration decoration = TextDecoration.none,
 }) => TextStyle(
   fontFamily: _kDefaultFontFamily,
   fontSize: size,
@@ -137,6 +140,7 @@ TextStyle fluentText({
   fontWeight: weight,
   letterSpacing: letterSpacing,
   height: height,
+  decoration: decoration,
   fontFamilyFallback: _kUiFontFallback,
 );
 

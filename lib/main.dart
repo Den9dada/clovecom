@@ -12,13 +12,12 @@ import 'shared/platform/core_listenable_bridge.dart';
 import 'shared/workbench/status_bar_service.dart';
 
 import 'package:clovecom_core/shared/platform/app_data_directory.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 
-import 'shared/design_system/desktop_theme.dart';
 import 'shared/fluent/fluent.dart';
 import 'app/presentation/home_view.dart';
 
@@ -352,28 +351,12 @@ class _MyAppState extends State<MyApp>
           final fluentData = _themeController.buildThemeData(
             micaActive: micaActive,
           );
-          final legacyTheme = buildDesktopTheme(
-            wincTheme: _themeController.activeTheme,
-          );
-          return FluentTheme(
-            data: fluentData,
-            child: MaterialApp(
-              title: '通信助手',
-              debugShowCheckedModeBanner: false,
-              theme: micaActive
-                  ? legacyTheme.copyWith(
-                      scaffoldBackgroundColor: const Color(0x00000000),
-                    )
-                  : legacyTheme,
-              themeAnimationDuration: Duration.zero,
-              builder: (context, child) => FluentToastHost(
-                key: FluentToastHostState.rootKey,
-                child: ResponsiveScope(child: child!),
-              ),
-              home: HomeView(
-                updateController: _updateController,
-                onExitForUpdate: _closeWindow,
-              ),
+          return FluentApp(
+            title: '通信助手',
+            theme: fluentData,
+            home: HomeView(
+              updateController: _updateController,
+              onExitForUpdate: _closeWindow,
             ),
           );
         },

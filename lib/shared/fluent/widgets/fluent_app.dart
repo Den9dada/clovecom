@@ -35,14 +35,15 @@ class FluentApp extends StatelessWidget {
   Widget build(BuildContext context) {
     final data = theme ?? FluentThemeData.fallbackLight;
     final tokens = data.tokens;
+    final defaultTextStyle = fluentText(
+      size: FluentFontSizes.bodyMd,
+      color: tokens.textPrimary,
+    );
 
     return FluentTheme(
       data: data,
       child: DefaultTextStyle(
-        style: fluentText(
-          size: FluentFontSizes.bodyMd,
-          color: tokens.textPrimary,
-        ),
+        style: defaultTextStyle,
         child: IconTheme(
           data: IconThemeData(size: 16, color: tokens.textSecondary),
           child: ScrollConfiguration(
@@ -51,6 +52,7 @@ class FluentApp extends StatelessWidget {
               title: title,
               navigatorKey: navigatorKey,
               color: tokens.accentPrimary,
+              textStyle: defaultTextStyle,
               debugShowCheckedModeBanner: showDebugBanner,
               localizationsDelegates: const [
                 DefaultWidgetsLocalizations.delegate,

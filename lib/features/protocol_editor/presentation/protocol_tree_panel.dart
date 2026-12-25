@@ -49,7 +49,16 @@ class ProtocolTreePanel extends StatelessWidget {
             padding: const EdgeInsets.all(12),
             child: Row(
               children: [
-                const Expanded(child: Text('协议列表')),
+                Expanded(
+                  child: Text(
+                    '协议列表',
+                    style: fluentText(
+                      size: FluentFontSizes.bodyCompact,
+                      weight: FontWeight.w600,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                ),
                 FluentButton(
                   label: '新建协议',
                   icon: FluentAppIcons.add,
