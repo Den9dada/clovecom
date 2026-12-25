@@ -4,7 +4,16 @@ import 'dart:math' as math;
 
 import 'package:clovecom_core/shared/binary/hex_lookup_tables.dart';
 import 'package:flutter/gestures.dart'
-    show kPrimaryMouseButton, kSecondaryMouseButton;
+    show
+        Drag,
+        DragDownDetails,
+        DragEndDetails,
+        DragStartDetails,
+        DragUpdateDetails,
+        PointerDeviceKind,
+        VerticalDragGestureRecognizer,
+        kPrimaryMouseButton,
+        kSecondaryMouseButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -155,6 +164,8 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
   final _horizontalCtrl = ScrollController();
   final _focusNode = FocusNode();
   final _editBuffer = <int, int>{};
+  ScrollHoldController? _blankScrollHold;
+  Drag? _blankScrollDrag;
   late HexAsciiViewerController _controller;
   late bool _ownsController;
   int _lastScrollVersion = 0;
@@ -189,6 +200,7 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
 
   @override
   void dispose() {
+    _cancelBlankScrollDrag();
     _navDelayTimer?.cancel();
     _navRepeatTimer?.cancel();
     _controller.removeListener(_onControllerChanged);
@@ -200,6 +212,47 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
     _focusNode.dispose();
     _cache?.dispose();
     super.dispose();
+  }
+
+  double _dataAreaEnd(double asciiWidth, double charW) =>
+      _hPad +
+      _addressColWidth +
+      _gap +
+      (_bytesPerLine * 3 - 1) * charW +
+      charW * 3 +
+      asciiWidth;
+
+  void _handleBlankDragDown(DragDownDetails _) {
+    if (!_scrollCtrl.hasClients || !_scrollCtrl.position.hasContentDimensions) {
+      return;
+    }
+    _blankScrollHold = _scrollCtrl.position.hold(() => _blankScrollHold = null);
+  }
+
+  void _handleBlankDragStart(DragStartDetails details) {
+    if (!_scrollCtrl.hasClients || !_scrollCtrl.position.hasContentDimensions) {
+      return;
+    }
+    _blankScrollDrag = _scrollCtrl.position.drag(
+      details,
+      () => _blankScrollDrag = null,
+    );
+  }
+
+  void _handleBlankDragUpdate(DragUpdateDetails details) {
+    _blankScrollDrag?.update(details);
+  }
+
+  void _handleBlankDragEnd(DragEndDetails details) {
+    _blankScrollDrag?.end(details);
+    _blankScrollDrag = null;
+  }
+
+  void _cancelBlankScrollDrag() {
+    _blankScrollHold?.cancel();
+    _blankScrollHold = null;
+    _blankScrollDrag?.cancel();
+    _blankScrollDrag = null;
   }
 
   void _onControllerChanged() {
@@ -335,6 +388,10 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
                   ),
                 ),
               );
+              final baseScrollBehavior = ScrollConfiguration.of(context);
+              final nonMouseDragDevices = baseScrollBehavior.dragDevices
+                  .where((device) => device != PointerDeviceKind.mouse)
+                  .toSet();
               final body = widget.bytes.isEmpty
                   ? _empty(context, tokens)
                   : FluentScrollbar(
@@ -344,9 +401,10 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
                           notification.metrics.axis == Axis.vertical &&
                           notification.depth == 1,
                       child: ScrollConfiguration(
-                        behavior: ScrollConfiguration.of(
-                          context,
-                        ).copyWith(scrollbars: false),
+                        behavior: baseScrollBehavior.copyWith(
+                          scrollbars: false,
+                          dragDevices: nonMouseDragDevices,
+                        ),
                         child: FluentScrollbar(
                           controller: _horizontalCtrl,
                           thumbVisibility: hasHorizontalScroll,
@@ -463,48 +521,82 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
         },
         onPointerUp: (_) => _dragSelecting = false,
         onPointerCancel: (_) => _dragSelecting = false,
-        child: NotificationListener<ScrollMetricsNotification>(
-          onNotification: (notification) {
-            widget.onScrollChanged?.call(notification.metrics);
-            return false;
-          },
-          child: RepaintBoundary(
-            child: ListView.builder(
-              controller: _scrollCtrl,
-              padding: EdgeInsets.zero,
-              itemExtent: _lineHeight,
-              itemCount: count,
-              itemBuilder: (context, row) {
-                final firstByte = row * _bytesPerLine;
-                final cursor =
-                    _cursorOffset >= firstByte &&
-                        _cursorOffset < firstByte + _bytesPerLine
-                    ? _cursorOffset
-                    : -1;
-                return CustomPaint(
-                  painter: HexEditorPainter(
-                    bytes: widget.bytes,
-                    baseAddress: widget.baseAddress,
-                    draftByte: _editBuffer[cursor],
-                    cursorOffset: cursor,
-                    selectionStart: selection?.start ?? -1,
-                    selectionEnd: selection?.end ?? -1,
-                    highNibble: _highNibble,
-                    addressRadix: _addressRadix,
-                    addressColWidth: _addressColWidth,
-                    asciiColWidth: asciiWidth,
-                    gap: _gap,
-                    hPad: _hPad,
-                    editable: widget.onByteChanged != null,
-                    cursorColor: tokens.accentPrimary,
-                    charWidth: charW,
-                    firstByte: firstByte,
-                    cache: _cache!,
-                  ),
-                );
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            NotificationListener<ScrollMetricsNotification>(
+              onNotification: (notification) {
+                widget.onScrollChanged?.call(notification.metrics);
+                return false;
               },
+              child: RepaintBoundary(
+                child: ListView.builder(
+                  controller: _scrollCtrl,
+                  padding: EdgeInsets.zero,
+                  itemExtent: _lineHeight,
+                  itemCount: count,
+                  itemBuilder: (context, row) {
+                    final firstByte = row * _bytesPerLine;
+                    final cursor =
+                        _cursorOffset >= firstByte &&
+                            _cursorOffset < firstByte + _bytesPerLine
+                        ? _cursorOffset
+                        : -1;
+                    return CustomPaint(
+                      painter: HexEditorPainter(
+                        bytes: widget.bytes,
+                        baseAddress: widget.baseAddress,
+                        draftByte: _editBuffer[cursor],
+                        cursorOffset: cursor,
+                        selectionStart: selection?.start ?? -1,
+                        selectionEnd: selection?.end ?? -1,
+                        highNibble: _highNibble,
+                        addressRadix: _addressRadix,
+                        addressColWidth: _addressColWidth,
+                        asciiColWidth: asciiWidth,
+                        gap: _gap,
+                        hPad: _hPad,
+                        editable: widget.onByteChanged != null,
+                        cursorColor: tokens.accentPrimary,
+                        charWidth: charW,
+                        firstByte: firstByte,
+                        cache: _cache!,
+                      ),
+                    );
+                  },
+                ),
+              ),
             ),
-          ),
+            if (width > _dataAreaEnd(asciiWidth, charW))
+              Positioned(
+                key: const ValueKey('hex-viewer-blank-scroll-area'),
+                left: _dataAreaEnd(asciiWidth, charW),
+                top: 0,
+                right: 0,
+                bottom: 0,
+                child: RawGestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  gestures: <Type, GestureRecognizerFactory>{
+                    VerticalDragGestureRecognizer:
+                        GestureRecognizerFactoryWithHandlers<
+                          VerticalDragGestureRecognizer
+                        >(
+                          () => VerticalDragGestureRecognizer(
+                            supportedDevices: const {PointerDeviceKind.mouse},
+                          ),
+                          (instance) {
+                            instance
+                              ..onDown = _handleBlankDragDown
+                              ..onStart = _handleBlankDragStart
+                              ..onUpdate = _handleBlankDragUpdate
+                              ..onEnd = _handleBlankDragEnd
+                              ..onCancel = _cancelBlankScrollDrag;
+                          },
+                        ),
+                  },
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -656,7 +748,7 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
     final hexStart = addrRight + _gap;
     final hexEnd = hexStart + (_bytesPerLine * 3 - 1) * cw;
     final aStart = hexEnd + cw * 3;
-    final aEnd = aStart + asciiWidth;
+    final aEnd = _dataAreaEnd(asciiWidth, cw);
     final hexAsciiMid = (hexEnd + aStart) / 2;
     final pitch = cw * 3;
 
