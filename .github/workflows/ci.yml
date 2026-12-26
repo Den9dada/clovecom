@@ -32,6 +32,20 @@ jobs:
         run: |
           flutter pub get
           if ($LASTEXITCODE -ne 0) { throw 'Flutter 依赖获取失败。' }
+      - name: 缓存 Rust rtt_probe 依赖
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            packages/clovecom_core/native/rtt_probe/target/
+          key: ${{ runner.os }}-cargo-rtt-probe-${{ hashFiles('packages/clovecom_core/native/rtt_probe/Cargo.lock') }}
+      - name: 构建 Rust RTT 探针侧车（clovecom_rtt_probe.exe）
+        run: |
+          cargo build --release --manifest-path packages/clovecom_core/native/rtt_probe/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'RTT 探针侧车构建失败。' }
       - name: 构建 Lua 工作进程
         run: |
           cmake -S native/lua_runner -B build/lua_runner -A x64
