@@ -13,6 +13,7 @@ class RttRuntimeSnapshot {
     this.upChannelCount = 1,
     this.downChannelCount = 1,
     this.virtualTerminal,
+    this.virtualTerminals = const {},
     this.activeTerminal = 0,
     this.halted = false,
     this.supportsTargetControl = false,
@@ -31,8 +32,16 @@ class RttRuntimeSnapshot {
   final int upChannelCount;
   final int downChannelCount;
 
-  /// `null` 表示接收全部虚拟终端（All）；`0..15` 表示仅输出指定虚拟终端。
+  /// 单选兼容字段：当仅选中单个虚拟终端时为其编号，全部或多选时为 `null`。
   final int? virtualTerminal;
+
+  /// 已选中的虚拟终端集合（空集表示接收全部虚拟终端）。
+  final Set<int> virtualTerminals;
+
+  /// 统一归一化后的虚拟终端过滤集合（兼容仅传旧 `virtualTerminal` 的构造方式）。
+  Set<int> get effectiveVirtualTerminals => virtualTerminals.isNotEmpty
+      ? virtualTerminals
+      : (virtualTerminal != null ? {virtualTerminal!} : const <int>{});
   final int activeTerminal;
   final bool halted;
   final bool supportsTargetControl;
@@ -45,26 +54,32 @@ class RttRuntimeSnapshot {
 
   String get backendLabel => backend.label;
 
-  Map<String, dynamic> toMap() => {
-    'kind': 'rtt',
-    'backend': backend.name,
-    'backendLabel': backendLabel,
-    'controlBlockAddress': controlBlockAddress,
-    'upChannel': upChannel,
-    'downChannel': downChannel,
-    'upChannelCount': upChannelCount,
-    'downChannelCount': downChannelCount,
-    'virtualTerminal': virtualTerminal,
-    'activeTerminal': activeTerminal,
-    'halted': halted,
-    'supportsTargetControl': supportsTargetControl,
-    'supportsServerShare': supportsServerShare,
-    'serverRunning': serverRunning,
-    'serverPort': serverPort,
-    'serverClients': serverClients,
-    if (endpoint != null) 'endpoint': endpoint,
-    if (targetDevice != null) 'targetDevice': targetDevice,
-  };
+  Map<String, dynamic> toMap() {
+    final sortedTerminals = effectiveVirtualTerminals.toList()..sort();
+    return {
+      'kind': 'rtt',
+      'backend': backend.name,
+      'backendLabel': backendLabel,
+      'controlBlockAddress': controlBlockAddress,
+      'upChannel': upChannel,
+      'downChannel': downChannel,
+      'upChannelCount': upChannelCount,
+      'downChannelCount': downChannelCount,
+      'virtualTerminal': sortedTerminals.length == 1
+          ? sortedTerminals.first
+          : null,
+      'virtualTerminals': sortedTerminals,
+      'activeTerminal': activeTerminal,
+      'halted': halted,
+      'supportsTargetControl': supportsTargetControl,
+      'supportsServerShare': supportsServerShare,
+      'serverRunning': serverRunning,
+      'serverPort': serverPort,
+      'serverClients': serverClients,
+      if (endpoint != null) 'endpoint': endpoint,
+      if (targetDevice != null) 'targetDevice': targetDevice,
+    };
+  }
 
   factory RttRuntimeSnapshot.fromMap(
     Map<String, dynamic> map, {
@@ -80,6 +95,16 @@ class RttRuntimeSnapshot {
                 fallbackParams.controlBlockAddress.trim().isNotEmpty
             ? fallbackParams.controlBlockAddress.trim()
             : fallbackParams.controlBlockMode.label;
+    final rawList = map['virtualTerminals'];
+    final single = (map['virtualTerminal'] as num?)?.toInt();
+    final terminals = <int>{
+      if (rawList is List)
+        for (final item in rawList)
+          if (item is num && item.toInt() >= 0 && item.toInt() <= 15)
+            item.toInt(),
+      if (rawList is! List && single != null && single >= 0 && single <= 15)
+        single,
+    };
     return RttRuntimeSnapshot(
       backend: backend,
       controlBlockAddress:
@@ -89,7 +114,8 @@ class RttRuntimeSnapshot {
           (map['downChannel'] as num?)?.toInt() ?? fallbackParams.downChannel,
       upChannelCount: (map['upChannelCount'] as num?)?.toInt() ?? 1,
       downChannelCount: (map['downChannelCount'] as num?)?.toInt() ?? 1,
-      virtualTerminal: (map['virtualTerminal'] as num?)?.toInt(),
+      virtualTerminal: terminals.length == 1 ? terminals.first : null,
+      virtualTerminals: Set<int>.unmodifiable(terminals),
       activeTerminal: (map['activeTerminal'] as num?)?.toInt() ?? 0,
       halted: (map['halted'] as bool?) ?? false,
       supportsTargetControl:
@@ -134,6 +160,8 @@ class RttRuntimePatch {
   const RttRuntimePatch({
     this.setVirtualTerminal = false,
     this.virtualTerminal,
+    this.setVirtualTerminals = false,
+    this.virtualTerminals = const {},
     this.upChannel,
     this.downChannel,
     this.action,
@@ -142,12 +170,16 @@ class RttRuntimePatch {
 
   final bool setVirtualTerminal;
   final int? virtualTerminal;
+  final bool setVirtualTerminals;
+  final Set<int> virtualTerminals;
   final int? upChannel;
   final int? downChannel;
   final RttRuntimeAction? action;
   final int? serverPort;
 
   Map<String, dynamic> toMap() => {
+    if (setVirtualTerminals)
+      'virtualTerminals': (virtualTerminals.toList()..sort()),
     if (setVirtualTerminal) 'virtualTerminal': virtualTerminal,
     if (upChannel != null) 'upChannel': upChannel,
     if (downChannel != null) 'downChannel': downChannel,
@@ -155,12 +187,24 @@ class RttRuntimePatch {
     if (serverPort != null) 'port': serverPort,
   };
 
-  factory RttRuntimePatch.fromMap(Map<String, dynamic> map) => RttRuntimePatch(
-    setVirtualTerminal: map.containsKey('virtualTerminal'),
-    virtualTerminal: (map['virtualTerminal'] as num?)?.toInt(),
-    upChannel: (map['upChannel'] as num?)?.toInt(),
-    downChannel: (map['downChannel'] as num?)?.toInt(),
-    action: RttRuntimeAction.tryParse(map['action'] as String?),
-    serverPort: (map['port'] as num?)?.toInt(),
-  );
+  factory RttRuntimePatch.fromMap(Map<String, dynamic> map) {
+    final hasList = map.containsKey('virtualTerminals');
+    final rawList = map['virtualTerminals'];
+    final parsedTerminals = <int>{
+      if (rawList is List)
+        for (final item in rawList)
+          if (item is num && item.toInt() >= 0 && item.toInt() <= 15)
+            item.toInt(),
+    };
+    return RttRuntimePatch(
+      setVirtualTerminal: map.containsKey('virtualTerminal'),
+      virtualTerminal: (map['virtualTerminal'] as num?)?.toInt(),
+      setVirtualTerminals: hasList,
+      virtualTerminals: Set<int>.unmodifiable(parsedTerminals),
+      upChannel: (map['upChannel'] as num?)?.toInt(),
+      downChannel: (map['downChannel'] as num?)?.toInt(),
+      action: RttRuntimeAction.tryParse(map['action'] as String?),
+      serverPort: (map['port'] as num?)?.toInt(),
+    );
+  }
 }

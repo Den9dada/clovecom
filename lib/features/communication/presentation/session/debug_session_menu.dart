@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
@@ -23,7 +24,7 @@ List<FluentMenuEntry<void>> buildDebugSessionMenu({
   required void Function(VoidCallback) updateGutter,
   required ValueChanged<double> zoom,
   required Future<void> Function() chooseProtocol,
-  required Future<void> Function() chooseFrameGap,
+  required String? Function(String raw) updateFrameGap,
   required Future<void> Function() clearHistory,
   required bool Function() isMounted,
   required List<FluentMenuEntry<void>> layoutMenu,
@@ -96,10 +97,16 @@ List<FluentMenuEntry<void>> buildDebugSessionMenu({
           label: '选择解析协议...',
           onTap: () => unawaited(chooseProtocol()),
         ),
-        FluentMenuItem<void>(
+        FluentMenuEditableItem<void>(
           key: const ValueKey('session-framing-custom-timeout'),
-          label: '自定义超时时间...',
-          onTap: () => unawaited(chooseFrameGap()),
+          inputKey: const ValueKey('session-framing-timeout-input'),
+          submitKey: const ValueKey('session-framing-timeout-save'),
+          label: '超时时间',
+          value: '${display.frameGapMs}',
+          suffix: 'ms',
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          onSubmit: updateFrameGap,
         ),
       ]),
       sessionSubmenu('视图选项', [

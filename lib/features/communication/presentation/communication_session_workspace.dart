@@ -8,11 +8,13 @@ import 'package:clovecom_core/features/communication/application/communication_t
     show InterfaceRegistry;
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/workbench/window_chrome_insets.dart';
 import '../application/communication_sessions.dart';
 import '../application/quick_command_catalog.dart';
 import '../application/quick_command_runner.dart';
 import '../application/session_layout.dart';
-import 'communication_session_list.dart' show showSessionContextMenu;
+import 'communication_session_list.dart'
+    show showSessionConfigureDialog, showSessionContextMenu;
 import 'session/session_focus_mode.dart';
 import 'session/session_shortcuts.dart';
 import 'session_tag_picker.dart';
@@ -146,6 +148,10 @@ class _CommunicationSessionWorkspaceState
     const maxWidth = SessionWorkspaceLayout.maxSidebarWidth;
     final docked = !_focusMode && sessions.workspaceLayout.sidebarExpanded;
     final tokens = context.fluentTokens;
+    final chrome = WindowChromeInsets.of(context);
+    final hasRightTopHeader = !_focusMode && chrome.trailingInset > 0;
+    final hasFullRightDockHeader = docked && chrome.trailingInset > 0;
+    final sidebarTopInset = hasRightTopHeader ? chrome.topBarHeight : 0.0;
     final widthLimit = math
         .min(
           constraints.maxWidth * 0.38,
@@ -170,7 +176,12 @@ class _CommunicationSessionWorkspaceState
       child: RepaintBoundary(
         child: SessionFocusMode(
           enabled: _focusMode,
-          child: _buildNode(sessions.layout),
+          child: _buildNode(
+            sessions.layout,
+            isTopEdge: true,
+            isLeftEdge: true,
+            isRightEdge: !hasFullRightDockHeader,
+          ),
         ),
       ),
       builder: (context, dragWidth, data) {
@@ -184,20 +195,23 @@ class _CommunicationSessionWorkspaceState
               children: [
                 Expanded(child: data!),
                 if (docked) ...[
-                  ResizableDivider(
-                    key: const ValueKey('session-list-resize'),
-                    axis: Axis.horizontal,
-                    label: '调整会话栏宽度，双击复位',
-                    onResize: (delta) {
-                      final current = _sidebarDragWidth.value ?? width;
-                      _sidebarDragWidth.value = (current - delta).clamp(
-                        minWidth,
-                        widthLimit,
-                      );
-                    },
-                    onResizeEnd: _saveSidebarWidth,
-                    onReset: () => sessions.saveSidebarLayout(
-                      width: SessionWorkspaceLayout.defaultSidebarWidth,
+                  Padding(
+                    padding: EdgeInsets.only(top: sidebarTopInset),
+                    child: ResizableDivider(
+                      key: const ValueKey('session-list-resize'),
+                      axis: Axis.horizontal,
+                      label: '调整会话栏宽度，双击复位',
+                      onResize: (delta) {
+                        final current = _sidebarDragWidth.value ?? width;
+                        _sidebarDragWidth.value = (current - delta).clamp(
+                          minWidth,
+                          widthLimit,
+                        );
+                      },
+                      onResizeEnd: _saveSidebarWidth,
+                      onReset: () => sessions.saveSidebarLayout(
+                        width: SessionWorkspaceLayout.defaultSidebarWidth,
+                      ),
                     ),
                   ),
                   SizedBox(width: width),
@@ -210,22 +224,41 @@ class _CommunicationSessionWorkspaceState
                         left: BorderSide(color: tokens.borderSubtle),
                       ),
                     ),
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: FluentButton.icon(
-                        key: const ValueKey('session-workspace-sidebar'),
-                        icon: FluentAppIcons.sidebarRight,
-                        tooltip: '展开会话列表',
-                        onPressed: _toggleSidebar,
+                    child: Padding(
+                      padding: EdgeInsets.only(top: sidebarTopInset),
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        child: FluentButton.icon(
+                          key: const ValueKey('session-workspace-sidebar'),
+                          icon: FluentAppIcons.sidebarRight,
+                          tooltip: '展开会话列表',
+                          onPressed: _toggleSidebar,
+                        ),
                       ),
                     ),
                   ),
               ],
             ),
+            if (hasRightTopHeader)
+              Positioned(
+                top: 0,
+                right: 0,
+                width: docked ? width + 6 : 36,
+                height: chrome.topBarHeight,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: tokens.bgSidebar,
+                    border: Border(
+                      bottom: BorderSide(color: tokens.borderSubtle),
+                    ),
+                  ),
+                  child: const WindowDragArea(),
+                ),
+              ),
             Positioned(
               key: const ValueKey('session-workspace-sidebar-slot'),
               width: width,
-              top: 0,
+              top: sidebarTopInset,
               right: 0,
               bottom: 0,
               child: Offstage(
@@ -239,7 +272,7 @@ class _CommunicationSessionWorkspaceState
             if (_focusMode && sessions.activeSession == null)
               Positioned(
                 top: 4,
-                right: 4,
+                right: 4 + chrome.trailingInset,
                 child: FluentButton.icon(
                   icon: FluentAppIcons.minimizePane,
                   tooltip: '退出专注模式 (F11)',
@@ -252,7 +285,12 @@ class _CommunicationSessionWorkspaceState
     );
   }
 
-  Widget _buildNode(SessionLayout node) => switch (node) {
+  Widget _buildNode(
+    SessionLayout node, {
+    required bool isTopEdge,
+    required bool isLeftEdge,
+    required bool isRightEdge,
+  }) => switch (node) {
     final SessionGroup group => FocusTraversalGroup(
       key: ObjectKey(group),
       child: _GroupView(
@@ -261,14 +299,27 @@ class _CommunicationSessionWorkspaceState
         content: widget.content,
         focusMode: _focusMode,
         onToggleFocusMode: _toggleFocusMode,
+        isTopEdge: isTopEdge,
+        isLeftEdge: isLeftEdge,
+        isRightEdge: isRightEdge,
       ),
     ),
     final SessionSplit split => _SessionSplitPane(
       key: ObjectKey(split),
       split: split,
       sessions: sessions,
-      first: _buildNode(split.first),
-      second: _buildNode(split.second),
+      first: _buildNode(
+        split.first,
+        isTopEdge: isTopEdge,
+        isLeftEdge: isLeftEdge,
+        isRightEdge: split.horizontal ? false : isRightEdge,
+      ),
+      second: _buildNode(
+        split.second,
+        isTopEdge: split.horizontal ? isTopEdge : false,
+        isLeftEdge: split.horizontal ? false : isLeftEdge,
+        isRightEdge: isRightEdge,
+      ),
     ),
   };
 }
@@ -469,6 +520,9 @@ class _GroupView extends StatefulWidget {
     required this.content,
     required this.focusMode,
     required this.onToggleFocusMode,
+    this.isTopEdge = false,
+    this.isLeftEdge = false,
+    this.isRightEdge = false,
   });
 
   final SessionGroup group;
@@ -476,6 +530,9 @@ class _GroupView extends StatefulWidget {
   final SessionContentBuilder content;
   final bool focusMode;
   final VoidCallback onToggleFocusMode;
+  final bool isTopEdge;
+  final bool isLeftEdge;
+  final bool isRightEdge;
 
   @override
   State<_GroupView> createState() => _GroupViewState();
@@ -533,41 +590,126 @@ class _GroupViewState extends State<_GroupView> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.fluentTokens;
+    final chrome = WindowChromeInsets.of(context);
     final active = group.active;
     final session = active == null ? null : sessions[active];
     final connection = sessions.connections[active];
     final isMultiSplit = sessions.layout.groups.length > 1;
     final isFocusedPane =
         isMultiSplit && active != null && sessions.activeSession?.id == active;
-    final tabStripChild = SizedBox(
-      height: 27,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [for (final id in group.tabs) _tab(context, id)],
+    final topLeading = widget.isTopEdge && widget.isLeftEdge
+        ? chrome.leadingInset
+        : 0.0;
+    final topTrailing = widget.isTopEdge && widget.isRightEdge
+        ? chrome.trailingInset
+        : 0.0;
+    final tabBarHeight = widget.isTopEdge && chrome.topBarHeight > 0
+        ? chrome.topBarHeight
+        : 34.0;
+    final flushFirstLeft = topLeading == 0;
+    final tabItems = <Widget>[];
+    for (var i = 0; i < group.tabs.length; i++) {
+      final id = group.tabs[i];
+      final isActive = group.active == id;
+      final nextActive = i + 1 < group.tabs.length &&
+          group.active == group.tabs[i + 1];
+      tabItems.add(
+        Flexible(
+          fit: FlexFit.loose,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 220),
+            child: _tab(
+              context,
+              id,
+              flushLeft: i == 0 && flushFirstLeft,
+              showTrailingDivider:
+                  !isActive && !nextActive && i + 1 < group.tabs.length,
+            ),
+          ),
+        ),
+      );
+    }
+    tabItems.add(
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
+        child: Center(
+          child: FluentButton.icon(
+            key: const ValueKey('session-tab-new'),
+            icon: FluentAppIcons.add,
+            tooltip: '新建会话',
+            size: FluentButtonSize.sm,
+            onPressed: () => unawaited(
+              showSessionConfigureDialog(
+                context: context,
+                sessions: sessions,
+                targetGroup: group,
+              ),
+            ),
+          ),
         ),
       ),
     );
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(
-            color: isFocusedPane ? tokens.accentPrimary : tokens.borderSubtle,
-            width: isFocusedPane ? 2 : 1,
-          ),
-          left: BorderSide(
-            color: isFocusedPane ? tokens.accentBorder : tokens.borderSubtle,
-          ),
-          right: BorderSide(
-            color: isFocusedPane ? tokens.accentBorder : tokens.borderSubtle,
-          ),
-          bottom: BorderSide(
-            color: isFocusedPane ? tokens.accentBorder : tokens.borderSubtle,
-          ),
-        ),
+    final tabRow = Padding(
+      padding: EdgeInsets.only(
+        left: flushFirstLeft ? 0 : 2,
+        right: 6,
       ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: tabItems,
+      ),
+    );
+    final tabStripChild = SizedBox(
+      height: tabBarHeight,
+      child: widget.isTopEdge && chrome.topBarHeight > 0
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (topLeading > 0) SizedBox(width: topLeading),
+                Expanded(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      const Positioned.fill(child: WindowDragArea()),
+                      tabRow,
+                    ],
+                  ),
+                ),
+                if (topTrailing > 0) SizedBox(width: topTrailing),
+              ],
+            )
+          : tabRow,
+    );
+    final hideSinglePaneFrameBorder =
+        !isMultiSplit && widget.isTopEdge && chrome.topBarHeight > 0;
+    return DecoratedBox(
+      decoration: hideSinglePaneFrameBorder
+          ? const BoxDecoration()
+          : BoxDecoration(
+              border: Border(
+                top: BorderSide(
+                  color: isFocusedPane
+                      ? tokens.accentPrimary
+                      : tokens.borderSubtle,
+                  width: isFocusedPane ? 2 : 1,
+                ),
+                left: BorderSide(
+                  color: isFocusedPane
+                      ? tokens.accentBorder
+                      : tokens.borderSubtle,
+                ),
+                right: BorderSide(
+                  color: isFocusedPane
+                      ? tokens.accentBorder
+                      : tokens.borderSubtle,
+                ),
+                bottom: BorderSide(
+                  color: isFocusedPane
+                      ? tokens.accentBorder
+                      : tokens.borderSubtle,
+                ),
+              ),
+            ),
       child: LayoutBuilder(
         builder: (context, constraints) => Stack(
           fit: StackFit.expand,
@@ -620,16 +762,12 @@ class _GroupViewState extends State<_GroupView> {
                           child: ValueListenableBuilder<bool>(
                             valueListenable: _tabBarHover,
                             child: tabStripChild,
-                            builder: (context, hovered, child) => DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: hovered
+                            builder: (context, hovered, child) => CustomPaint(
+                              painter: _TabBarBottomLinePainter(
+                                backgroundColor: hovered
                                     ? tokens.accentSubtle
                                     : tokens.bgSidebar,
-                                border: Border(
-                                  bottom: BorderSide(
-                                    color: tokens.borderSubtle,
-                                  ),
-                                ),
+                                borderColor: tokens.borderSubtle,
                               ),
                               child: child,
                             ),
@@ -770,7 +908,12 @@ class _GroupViewState extends State<_GroupView> {
     return detail;
   }
 
-  Widget _tab(BuildContext context, String id) {
+  Widget _tab(
+    BuildContext context,
+    String id, {
+    required bool flushLeft,
+    required bool showTrailingDivider,
+  }) {
     final theme = FluentTheme.of(context);
     final tokens = theme.tokens;
     final connection = sessions.connections[id];
@@ -828,7 +971,8 @@ class _GroupViewState extends State<_GroupView> {
       child: _SessionTabStripItem(
         stripeKey: ValueKey('session-tab-stripe-$id'),
         active: active,
-        labelColor: labelColor,
+        flushLeft: flushLeft,
+        showTrailingDivider: showTrailingDivider,
         onTap: () => sessions.activate(group, id),
         onSecondaryTapUp: (details) => unawaited(
           showSessionContextMenu(
@@ -842,33 +986,55 @@ class _GroupViewState extends State<_GroupView> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const SizedBox(width: 8),
             Icon(
               sessionTagIconData(sessions.tagIcon(id)),
               key: ValueKey('session-tab-label-$id'),
               color: labelColor,
               size: sessions.tagIcon(id) == 'square' ? 9 : 13,
             ),
-            const SizedBox(width: 5),
-            FluentTooltip(
-              message: tooltipMessage,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 146),
-                child: Text(
-                  title,
-                  key: ValueKey('session-tab-$id'),
-                  overflow: TextOverflow.ellipsis,
-                  style: fluentText(
-                    size: FluentFontSizes.bodyMd,
-                    weight: active ? FontWeight.w600 : FontWeight.w400,
-                    color: connection?.connected == true
-                        ? tokens.textPrimary
-                        : tokens.statusError,
-                  ),
+            const SizedBox(width: 7),
+            Flexible(
+              fit: FlexFit.loose,
+              child: FluentTooltip(
+                message: tooltipMessage,
+                child: Stack(
+                  alignment: Alignment.centerLeft,
+                  children: [
+                    // 用粗体透明文本锁定占位宽度，避免切换激活态时因字重变化引发水平抖动。
+                    ExcludeSemantics(
+                      child: Opacity(
+                        opacity: 0,
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: fluentText(
+                            size: FluentFontSizes.bodyMd,
+                            weight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Text(
+                      title,
+                      key: ValueKey('session-tab-$id'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: fluentText(
+                        size: FluentFontSizes.bodyMd,
+                        weight: active ? FontWeight.w600 : FontWeight.w400,
+                        color: connection?.connected == true
+                            ? (active
+                                  ? tokens.textPrimary
+                                  : tokens.textSecondary)
+                            : tokens.statusError,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-            const SizedBox(width: 2),
+            const SizedBox(width: 6),
             FluentButton.icon(
               key: ValueKey('session-close-$id'),
               icon: FluentAppIcons.close,
@@ -883,11 +1049,121 @@ class _GroupViewState extends State<_GroupView> {
   }
 }
 
+class _TabBarBottomLinePainter extends CustomPainter {
+  const _TabBarBottomLinePainter({
+    required this.backgroundColor,
+    required this.borderColor,
+  });
+
+  final Color backgroundColor;
+  final Color borderColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = backgroundColor,
+    );
+    final linePaint = Paint()
+      ..color = borderColor
+      ..strokeWidth = 1;
+    final y = size.height - 0.5;
+    canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
+  }
+
+  @override
+  bool shouldRepaint(_TabBarBottomLinePainter oldDelegate) =>
+      backgroundColor != oldDelegate.backgroundColor ||
+      borderColor != oldDelegate.borderColor;
+}
+
+class _Win11ActiveTabPainter extends CustomPainter {
+  const _Win11ActiveTabPainter({
+    required this.fillColor,
+    required this.borderColor,
+    required this.topGap,
+    required this.leftTopRadius,
+    required this.rightTopRadius,
+    required this.leftFootRadius,
+    required this.rightFootRadius,
+  });
+
+  final Color fillColor;
+  final Color borderColor;
+  final double topGap;
+  final double leftTopRadius;
+  final double rightTopRadius;
+  final double leftFootRadius;
+  final double rightFootRadius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final lf = leftFootRadius;
+    final rf = rightFootRadius;
+    final lr = leftTopRadius;
+    final rr = rightTopRadius;
+    final top = topGap;
+    final bottom = h;
+
+    // 完整填充路径（贴紧底边以自然遮盖顶栏底部的 1px 分割线）
+    final fillPath = Path()
+      ..moveTo(0, bottom)
+      ..quadraticBezierTo(lf, bottom, lf, bottom - lf)
+      ..lineTo(lf, top + lr)
+      ..quadraticBezierTo(lf, top, lf + lr, top)
+      ..lineTo(w - rf - rr, top)
+      ..quadraticBezierTo(w - rf, top, w - rf, top + rr)
+      ..lineTo(w - rf, bottom - rf)
+      ..quadraticBezierTo(w - rf, bottom, w, bottom)
+      ..close();
+
+    canvas.drawPath(
+      fillPath,
+      Paint()
+        ..color = fillColor
+        ..style = PaintingStyle.fill,
+    );
+
+    // 开放底边的 1px 外轮廓描边（对齐底栏 0.5px 水平分割线）
+    final strokeBottom = bottom - 0.5;
+    final strokePath = Path()
+      ..moveTo(0, strokeBottom)
+      ..quadraticBezierTo(lf - 0.5, strokeBottom, lf - 0.5, strokeBottom - lf)
+      ..lineTo(lf - 0.5, top + lr)
+      ..quadraticBezierTo(lf - 0.5, top + 0.5, lf + lr, top + 0.5)
+      ..lineTo(w - rf - rr, top + 0.5)
+      ..quadraticBezierTo(w - rf + 0.5, top + 0.5, w - rf + 0.5, top + rr)
+      ..lineTo(w - rf + 0.5, strokeBottom - rf)
+      ..quadraticBezierTo(w - rf + 0.5, strokeBottom, w, strokeBottom);
+
+    canvas.drawPath(
+      strokePath,
+      Paint()
+        ..color = borderColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_Win11ActiveTabPainter oldDelegate) =>
+      fillColor != oldDelegate.fillColor ||
+      borderColor != oldDelegate.borderColor ||
+      topGap != oldDelegate.topGap ||
+      leftTopRadius != oldDelegate.leftTopRadius ||
+      rightTopRadius != oldDelegate.rightTopRadius ||
+      leftFootRadius != oldDelegate.leftFootRadius ||
+      rightFootRadius != oldDelegate.rightFootRadius;
+}
+
 class _SessionTabStripItem extends StatefulWidget {
   const _SessionTabStripItem({
     required this.stripeKey,
     required this.active,
-    required this.labelColor,
+    required this.flushLeft,
+    required this.showTrailingDivider,
     required this.onTap,
     this.onSecondaryTapUp,
     required this.child,
@@ -895,7 +1171,8 @@ class _SessionTabStripItem extends StatefulWidget {
 
   final Key stripeKey;
   final bool active;
-  final Color labelColor;
+  final bool flushLeft;
+  final bool showTrailingDivider;
   final VoidCallback onTap;
   final GestureTapUpCallback? onSecondaryTapUp;
   final Widget child;
@@ -905,19 +1182,83 @@ class _SessionTabStripItem extends StatefulWidget {
 }
 
 class _SessionTabStripItemState extends State<_SessionTabStripItem> {
+  static const double _kTopGap = 4;
+  static const double _kTopRadius = 7;
+  static const double _kFirstLeftTopRadius = 6;
+  static const double _kFootRadius = 6;
+  static const double _kFirstLeftFootRadius = 4;
+
   bool _hovered = false;
   bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.fluentTokens;
-    final bg = widget.active
-        ? tokens.bgPanel
-        : _pressed
+    final leftFoot = widget.flushLeft ? _kFirstLeftFootRadius : _kFootRadius;
+    const rightFoot = _kFootRadius;
+    final inactiveBg = _pressed
         ? tokens.bgActive
         : _hovered
         ? tokens.bgHover
         : _kTransparent;
+
+    // 激活态与未激活态使用完全一致的内容内边距，切换时图标与文本零移位。
+    final paddedChild = Padding(
+      padding: EdgeInsets.fromLTRB(
+        leftFoot + 10,
+        _kTopGap,
+        rightFoot + 4,
+        0,
+      ),
+      child: Center(widthFactor: 1.0, child: widget.child),
+    );
+
+    final content = Stack(
+      alignment: Alignment.center,
+      children: [
+        if (widget.active)
+          Positioned.fill(
+            child: CustomPaint(
+              key: widget.stripeKey,
+              painter: _Win11ActiveTabPainter(
+                fillColor: tokens.bgPanel,
+                borderColor: tokens.borderSubtle,
+                topGap: _kTopGap,
+                leftTopRadius: widget.flushLeft
+                    ? _kFirstLeftTopRadius
+                    : _kTopRadius,
+                rightTopRadius: _kTopRadius,
+                leftFootRadius: leftFoot,
+                rightFootRadius: rightFoot,
+              ),
+            ),
+          )
+        else ...[
+          Positioned.fill(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(leftFoot, _kTopGap, rightFoot, 4),
+              child: DecoratedBox(
+                key: widget.stripeKey,
+                decoration: BoxDecoration(
+                  color: inactiveBg,
+                  borderRadius: FluentRadius.mdBorder,
+                ),
+              ),
+            ),
+          ),
+          if (widget.showTrailingDivider)
+            Positioned(
+              right: 0,
+              top: _kTopGap + 8,
+              bottom: 10,
+              width: 1,
+              child: ColoredBox(color: tokens.borderSubtle),
+            ),
+        ],
+        paddedChild,
+      ],
+    );
+
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
@@ -932,17 +1273,7 @@ class _SessionTabStripItemState extends State<_SessionTabStripItem> {
         onTapCancel: () => setState(() => _pressed = false),
         onTap: widget.onTap,
         onSecondaryTapUp: widget.onSecondaryTapUp,
-        child: DecoratedBox(
-          key: widget.stripeKey,
-          decoration: BoxDecoration(
-            color: bg,
-            border: Border(
-              top: BorderSide(color: widget.labelColor, width: 2),
-              right: BorderSide(color: tokens.borderSubtle),
-            ),
-          ),
-          child: widget.child,
-        ),
+        child: content,
       ),
     );
   }

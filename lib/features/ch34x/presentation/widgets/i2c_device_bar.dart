@@ -3,6 +3,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/workbench/window_chrome_insets.dart';
 import '../../application/i2c_tool_viewmodel.dart';
 
 class I2cDeviceBar extends StatelessWidget {
@@ -13,6 +14,7 @@ class I2cDeviceBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.fluentTokens;
+    final chrome = WindowChromeInsets.of(context);
     final vm = viewModel;
 
     final deviceItems = vm.availableDevices.isEmpty
@@ -42,15 +44,24 @@ class I2cDeviceBar extends StatelessWidget {
         .toList();
 
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: FluentSpacing.s12,
-        vertical: 6,
+      constraints: BoxConstraints(
+        minHeight: chrome.topBarHeight > 0 ? chrome.topBarHeight : 0,
       ),
       decoration: BoxDecoration(
         color: tokens.bgSidebar,
         border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
       ),
-      child: Row(
+      child: Stack(
+        children: [
+          const Positioned.fill(child: WindowDragArea()),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              FluentSpacing.s12 + chrome.leadingInset,
+              6,
+              FluentSpacing.s12 + chrome.trailingInset,
+              6,
+            ),
+            child: Row(
         children: [
           // 状态指示
           Container(
@@ -125,6 +136,9 @@ class I2cDeviceBar extends StatelessWidget {
                       vm.connect(idx);
                     },
             ),
+        ],
+      ),
+          ),
         ],
       ),
     );

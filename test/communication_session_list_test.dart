@@ -102,14 +102,15 @@ void main() {
     await tester.pumpAndSettle();
     await _choose(tester, '串口 · COM7 - 调试接口');
     await tester.enterText(_key('connection-baud'), '9600');
-    await _choose(tester, '保存');
+    await _choose(tester, '连接');
 
     final original = runtime.snapshot.connections.single;
     final listItem = _key('session-list-${original.id}');
     expect(original.name, 'COM7');
     expect(original.definition.serial!.baudRate, 9600);
     final tab = _key('session-tab-${original.id}');
-    expect(tab, findsNothing);
+    expect(tab, findsOneWidget);
+    expect(runtime.connection(original.id).connected, isTrue);
     await tester.tap(listItem, kind: PointerDeviceKind.mouse);
     await tester.pump(kDoubleTapTimeout);
     await tester.pumpAndSettle();
@@ -123,8 +124,6 @@ void main() {
           .any((item) => item.properties.selected == true),
       isTrue,
     );
-    expect(tab, findsNothing);
-    expect(runtime.connection(original.id).completelyClosed, isTrue);
 
     await _rightClick(tester, tester.getCenter(listItem));
     for (final label in ['打开会话', '复制会话', '删除会话', '新建会话', '会话配置']) {
@@ -161,9 +160,7 @@ void main() {
     final icon = _key('session-tab-label-${original.id}');
     final stripe = _key('session-tab-stripe-${original.id}');
     expect(tester.widget<Icon>(icon).color, customColor);
-    final decoration =
-        tester.widget<DecoratedBox>(stripe).decoration as BoxDecoration;
-    expect((decoration.border! as Border).top.color, customColor);
+    expect(stripe, findsOneWidget);
     final swatch = _key('session-list-label-${original.id}');
     expect(tester.widget<ColoredBox>(swatch).color, customColor);
     expect(runtime.connection(original.id).definition.serial!.baudRate, 57600);
@@ -226,12 +223,13 @@ void main() {
     await tester.pumpAndSettle();
     await _choose(tester, 'TCP 服务端');
     await tester.enterText(_key('connection-localPort'), '5500');
-    await _choose(tester, '保存');
+    await _choose(tester, '连接');
 
     final definition = runtime.snapshot.connections.single.definition;
     expect(definition.protocol, InterfaceProtocol.tcpServer);
     expect(definition.tcpServer.nicKey, '192.0.2.10');
     expect(definition.tcpServer.localPort, 5500);
+    expect(_key('session-tab-${definition.id}'), findsOneWidget);
     await _rightClick(
       tester,
       tester.getCenter(_key('session-list-${definition.id}')),

@@ -19,11 +19,17 @@ import 'package:flutter/rendering.dart'
         RenderProxyBox,
         RenderPointerListener,
         RenderShiftedBox,
+        SelectAllSelectionEvent,
+        SelectParagraphSelectionEvent,
+        SelectWordSelectionEvent,
         Selectable,
+        SelectionEdgeUpdateEvent,
         SelectionEvent,
+        SelectionEventType,
         SelectionHandler,
         SelectionRegistrar,
         SelectionResult,
+        SelectedContent,
         ViewportOffset;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart'
@@ -116,7 +122,18 @@ class _DataViewState extends State<CommunicationSessionDataView>
     () => !_following && !_correcting && _scrollbarPreview.value == null,
     onCtrlWheelZoom: (delta) => _zoom(delta > 0 ? -1 : 1),
   );
-  late final _rowSelection = _SessionSelectionDelegate(_visibleTextLayouts);
+  late final _rowSelection = _SessionSelectionDelegate(
+    _visibleTextLayouts,
+    _selection.marks,
+    _selectionFocus,
+    (anchor, focus) => _selection.marks.selectBetween(
+      anchor,
+      focus,
+      _projection,
+      _selectionText,
+    ),
+  );
+  ScrollBehavior? _viewportBehavior;
   bool _selectionLayoutPending = false;
   final _viewportKey = GlobalKey();
   final _scrollbarPreview = ValueNotifier<double?>(null);
@@ -169,8 +186,9 @@ class _DataViewState extends State<CommunicationSessionDataView>
   final FocusNode _hexSelectionFocus = FocusNode(
     debugLabel: 'HexAsciiSelectionFocus',
   );
-  final FocusNode _selectionFocus = FocusNode(
+  late final FocusNode _selectionFocus = FocusNode(
     debugLabel: 'DataViewSelectionFocus',
+    onKeyEvent: _handleTextSelectionKey,
   );
   final GlobalKey<SelectableRegionState> _selectableRegionKey =
       GlobalKey<SelectableRegionState>();
@@ -190,10 +208,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
   OpenCommunicationSession get session => widget.session;
   SessionDisplay get display => session.display;
   bool get _followingSplitRows =>
-      _following &&
-      !_selection.hasText &&
-      !display.wrap &&
-      _projection.hasSplitRecords;
+      _following && !display.wrap && _projection.hasSplitRecords;
 
   void _onSystemFontsChanged() {
     _visibleTextLayouts.invalidate();
@@ -283,13 +298,11 @@ class _DataViewState extends State<CommunicationSessionDataView>
   }
 
   void _prepareScrollForSeek() {
-    _selectableRegionKey.currentState?.clearSelection();
     _scroll.cancelPendingWheel();
     _scroll.nextLayoutOffset = null;
     _wheelRemainder = 0;
     _towardsOlder = null;
     _correcting = false;
-    _selection.text = '';
     _loading = false;
     _requestHistorySeek();
   }
@@ -301,9 +314,23 @@ class _DataViewState extends State<CommunicationSessionDataView>
     }
   }
 
+  ScrollBehavior _createViewportBehavior() {
+    // 鼠标拖动只用于选择。保留滚轮、滚动条、触控及平台自身的滚动物理规则。
+    final behavior = ScrollConfiguration.of(context);
+    return behavior.copyWith(
+      scrollbars: false,
+      dragDevices: behavior.dragDevices.difference({PointerDeviceKind.mouse}),
+      physics: _SessionSelectionPhysics(
+        _rowSelection,
+        parent: behavior.getScrollPhysics(context),
+      ),
+    );
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _viewportBehavior = null;
     final active = TickerMode.valuesOf(context).enabled;
     if (_active != active) {
       _active = active;
@@ -411,7 +438,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
     _chromeTimer = null;
     _chromeIssue = null;
     final plan = _debug.prepareOpenView();
-    _resetViewportShell(resetController: false);
+    _resetViewportShell();
     if (plan.shouldRestore && plan.anchor != null) {
       _tailLayout = false;
       _scroll.nextLayoutOffset = null;
@@ -422,14 +449,14 @@ class _DataViewState extends State<CommunicationSessionDataView>
     }
   }
 
-  void _resetViewportShell({required bool resetController}) {
+  void _resetViewportShell({bool preserveSelection = false}) {
     _liveFramePacer.cancelPending(this);
     _scroll.nextLayoutOffset = null;
     _scrollbarPreview.value = null;
     _scroll.stopActivity();
     _wheelRemainder = 0;
-    if (resetController) {
-      _debug.resetWindow();
+    if (!preserveSelection) {
+      _selection.clear();
       _historyThumbModel.reset();
       _observedAvgRecordHeight = null;
       _lastStableFraction = 1.0;
@@ -457,7 +484,6 @@ class _DataViewState extends State<CommunicationSessionDataView>
     _towardsOlder = null;
     _loading = false;
     _correcting = false;
-    _selection.clear();
   }
 
   void _refreshChrome() {
@@ -488,14 +514,11 @@ class _DataViewState extends State<CommunicationSessionDataView>
     }
     _refreshPending = false;
     _refreshChrome();
-    switch (_debug.onSessionEvent(
-      isLoading: _loading,
-      hasSelection: _selection.hasText,
-    )) {
+    switch (_debug.onSessionEvent(isLoading: _loading)) {
       case DebugSessionEventAction.none:
         return;
       case DebugSessionEventAction.resetWindow:
-        setState(() => _resetViewportShell(resetController: false));
+        setState(_resetViewportShell);
         if (_following) _scrollToTail();
       case DebugSessionEventAction.seededLatest:
         _historySeekLayout = false;
@@ -520,12 +543,10 @@ class _DataViewState extends State<CommunicationSessionDataView>
     if (!_active) return;
     final needsViewportRebuild = _debug.refreshLiveWindow(
       hexAsciiStride: _hexAsciiStride,
-      hasSelection: _selection.hasText,
     );
     if (!needsViewportRebuild &&
         (!_following ||
             _debug.paused ||
-            _selection.hasText ||
             _debug.historyChanged ||
             _window.lastOrNull?.sequence == session.latestSequence)) {
       return;
@@ -554,10 +575,10 @@ class _DataViewState extends State<CommunicationSessionDataView>
     }
   }
 
-  void _returnToLatest() {
-    _selectableRegionKey.currentState?.clearSelection();
+  void _returnToLatest({bool preserveSelection = true}) {
+    if (!preserveSelection) _selectableRegionKey.currentState?.clearSelection();
     _debug.returnToLatest();
-    setState(() => _resetViewportShell(resetController: false));
+    setState(() => _resetViewportShell(preserveSelection: preserveSelection));
     _scrollToTail(force: true);
   }
 
@@ -594,22 +615,34 @@ class _DataViewState extends State<CommunicationSessionDataView>
 
   void _syncTailLayout(ScrollMetrics metrics) {
     if (_tailSyncScheduled) return;
+    // 历史定位后，窗口放大或行高缩小时，中心行以下可能不再铺满视口。
+    final checkGap = !_following && _center != null && metrics.extentAfter < 0.5;
     final action = _anchorModel.evaluateTailTransition(
       tailLayout: _tailLayout,
       following: _following,
-      hasSelection: _selection.hasText,
       minScrollExtent: metrics.minScrollExtent,
       maxScrollExtent: metrics.maxScrollExtent,
     );
-    if (action == TailLayoutAction.none) return;
+    if (!checkGap && action == TailLayoutAction.none) return;
     _tailSyncScheduled = true;
     final generation = _generation;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _tailSyncScheduled = false;
+      if (checkGap) {
+        if (mounted &&
+            generation == _generation &&
+            !_following &&
+            !_correcting &&
+            !_draggingScrollbar &&
+            _scrollbarPreview.value == null &&
+            _fillBottomGapIfNeeded()) {
+          _scheduleAnchorUpdate();
+        }
+        return;
+      }
       if (!mounted ||
           generation != _generation ||
           !_following ||
-          _selection.hasText ||
           !_scroll.hasClients) {
         return;
       }
@@ -632,6 +665,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
         });
       }
     });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _anchorLiveTail() {
@@ -649,12 +683,11 @@ class _DataViewState extends State<CommunicationSessionDataView>
       if (mounted &&
           generation == _generation &&
           _scroll.hasClients &&
-          (force || (_following && !_selection.hasText))) {
+          _following) {
         final position = _scroll.position;
         if (position.hasContentDimensions) {
           if (!_tailLayout &&
               _following &&
-              !_selection.hasText &&
               _projection.length >= _unmeasuredViewportRows &&
               position.maxScrollExtent > 0.5) {
             // 先改变视口锚点，避免按估算长度跳转时布局大量中间行。
@@ -753,7 +786,12 @@ class _DataViewState extends State<CommunicationSessionDataView>
     if (maxBottom == null) return false;
     final gap = viewport.size.height - maxBottom;
     if (gap <= 1) return false;
-    _jump(position.pixels - gap);
+    if (position.extentBefore >= gap) {
+      // 只改变当前页的布局锚点，保留浏览状态，避免滚轮再次滚入空白。
+      _anchorLiveTail();
+    } else {
+      _jump(position.minScrollExtent);
+    }
     return true;
   }
 
@@ -859,7 +897,6 @@ class _DataViewState extends State<CommunicationSessionDataView>
     if (_draggingScrollbar || _scrollbarPreview.value != null) return false;
     switch (_debug.tailAction(
       extentAfter: extentAfter,
-      hasSelection: _selection.hasText,
       towardsLatest: _towardsOlder == false,
       dragEnded: dragEnded,
     )) {
@@ -872,11 +909,21 @@ class _DataViewState extends State<CommunicationSessionDataView>
         if (dragEnded) _towardsOlder = false;
         final generation = _generation;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted &&
-              !_draggingScrollbar &&
-              _towardsOlder == false &&
-              _debug.canCommitFollow(generation, hasSelection: _selection.hasText)) {
+          if (!mounted ||
+              !_debug.isCurrentWindow(generation) ||
+              _draggingScrollbar ||
+              _scrollbarPreview.value != null ||
+              _towardsOlder != false ||
+              !_scroll.hasClients ||
+              !_scroll.position.hasContentDimensions ||
+              _scroll.position.extentAfter >= 1) {
+            return;
+          }
+          if (_debug.canCommitFollow(generation)) {
             _returnToLatest();
+          } else if (!_following) {
+            // 到帧末又收到数据时，先补齐新记录，避免停在旧页末尾。
+            _checkEdges();
           }
         });
         WidgetsBinding.instance.ensureVisualUpdate();
@@ -898,6 +945,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
 
   void _scrollDirection(double delta) {
     if (_correcting || _debug.historyChanged) return;
+    _discardOppositeWheel(delta);
     if (delta < 0 && !_canScrollOlder) return;
     _towardsOlder = delta < 0;
     if (delta < 0 && _following) {
@@ -938,8 +986,8 @@ class _DataViewState extends State<CommunicationSessionDataView>
     }
     final delta = event.scrollDelta.dy;
     if (delta == 0) return;
+    _discardOppositeWheel(delta);
     if (delta < 0 && !_canScrollOlder) return;
-    if (_wheelRemainder.sign != delta.sign) _wheelRemainder = 0;
     final position = _scroll.position as _HistoryScrollPosition;
     final target = position.projectedWheelOffset + delta;
     final excess =
@@ -949,7 +997,15 @@ class _DataViewState extends State<CommunicationSessionDataView>
       // 原生滚动只消费本窗口内的距离，补页后继续执行剩余的滚轮位移。
       _wheelRemainder += excess;
       _scrollDirection(delta);
+      // 已经贴底时滚轮没有位移，Flutter 不会发出滚动结束通知。
+      if (delta > 0 && !_correcting && position.extentAfter == 0) {
+        _tryScheduleReturnToLatest(extentAfter: position.extentAfter);
+      }
     }
+  }
+
+  void _discardOppositeWheel(double delta) {
+    if (_wheelRemainder * delta < 0) _wheelRemainder = 0;
   }
 
   void _continueWheelScroll() {
@@ -1025,10 +1081,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
     }
     final row = _mountedRows[rowId]?.findRenderObject();
     final viewport = _viewportKey.currentContext?.findRenderObject();
-    if (row is! RenderBox ||
-        !row.attached ||
-        !row.hasSize ||
-        viewport is! RenderBox) {
+    if (row is! RenderBox || !row.attached || !row.hasSize || viewport is! RenderBox) {
       return false;
     }
     final leadingEdge = row.localToGlobal(Offset.zero, ancestor: viewport).dy;
@@ -1384,6 +1437,8 @@ class _DataViewState extends State<CommunicationSessionDataView>
                   _endHistoryDrag();
                 },
                 onVerticalDragStart: (event) {
+                  _scroll.cancelPendingWheel();
+                  _wheelRemainder = 0;
                   _draggingScrollbar = true;
                   _historyThumbModel.beginDrag(fallbackThumbLength: thumb);
                   _scrollbarPreview.value = fraction;
@@ -1477,6 +1532,8 @@ class _DataViewState extends State<CommunicationSessionDataView>
     bool stillBrowsing() =>
         mounted &&
         _debug.isCurrentWindow(generation) &&
+        _scrollbarPreview.value == null &&
+        !_draggingScrollbar &&
         !_following &&
         _towardsOlder == older;
     _loading = true;
@@ -1547,7 +1604,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
     }
     if (advanced) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && generation == _generation) {
+        if (stillBrowsing()) {
           _continueWheelScroll();
           _scheduleAnchorUpdate();
           _checkEdges();
@@ -1575,8 +1632,20 @@ class _DataViewState extends State<CommunicationSessionDataView>
 
   void _changeRows(VoidCallback change) {
     final anchor = _following ? null : _visibleAnchor();
+    // 字号、换行和视窗尺寸只影响布局。改变字符含义时旧偏移不再适用。
+    final format = (
+      display.hex,
+      display.hexAscii,
+      display.encoding,
+      display.framing,
+    );
     setState(() {
       change();
+      if (format !=
+          (display.hex, display.hexAscii, display.encoding, display.framing)) {
+        _selectableRegionKey.currentState?.clearSelection();
+        _selection.clear();
+      }
       if (anchor != null) {
         final rows = _rows;
         final index = rows.lowerBound((anchor.sequence, anchor.byteOffset));
@@ -1672,7 +1741,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
     try {
       final owner = session;
       await owner.clear();
-      if (mounted && session == owner) _returnToLatest();
+      if (mounted && session == owner) _returnToLatest(preserveSelection: false);
     } catch (error) {
       if (mounted) showFluentToast('清空历史失败：$error', kind: FluentToastKind.error);
     }
@@ -1698,14 +1767,33 @@ class _DataViewState extends State<CommunicationSessionDataView>
   }
 
   void _handleViewportPointerDown(PointerDownEvent event) {
+    if (event.buttons == kPrimaryMouseButton) _rowSelection.beginDrag(event);
     if ((event.buttons & kSecondaryMouseButton) != 0) {
       // 菜单取得焦点或 SelectableRegion 响应右键前，先快照当前选区文本。
-      _selection.captureMenuText();
+      _selection.captureMenu(hexAscii: display.hexAscii);
     }
     menuPointerDown(event);
   }
 
+  KeyEventResult _handleTextSelectionKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent || _selection.marks.isEmpty) {
+      return KeyEventResult.ignored;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      _selectableRegionKey.currentState?.clearSelection();
+      _selection.marks.clear();
+      return KeyEventResult.handled;
+    }
+    if (HardwareKeyboard.instance.isControlPressed &&
+        event.logicalKey == LogicalKeyboardKey.keyC) {
+      unawaited(Clipboard.setData(ClipboardData(text: _selection.marks.text)));
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   void _finishViewportPointer(PointerEvent event) {
+    _rowSelection.endDrag();
     // Windows 上需要在菜单获得焦点前清除系统选区工具栏。
     finishMenuPointer(event, beforeOpen: ContextMenuController.removeAny);
   }
@@ -1728,101 +1816,28 @@ class _DataViewState extends State<CommunicationSessionDataView>
     _chromeChanges.value++;
   }
 
-  Future<void> _openCustomFrameGapDialog() async {
-    final controller = TextEditingController(text: '${display.frameGapMs}');
-    String? error;
-    final result = await showFluentDialog<int>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          void submit() {
-            final parsed = int.tryParse(controller.text.trim());
-            if (parsed == null ||
-                parsed < SessionDisplay.minFrameGapMs ||
-                parsed > SessionDisplay.maxFrameGapMs) {
-              setDialogState(
-                () => error =
-                    '请输入 ${SessionDisplay.minFrameGapMs} ~ ${SessionDisplay.maxFrameGapMs} 之间的整数（毫秒）',
-              );
-              return;
-            }
-            Navigator.of(context).pop(parsed);
-          }
-
-          return FluentDialog(
-            maxWidth: 360,
-            error: error,
-            title: const Text('自定义超时断帧时间'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                FluentTextBox(
-                  key: const ValueKey('session-framing-timeout-input'),
-                  controller: controller,
-                  autofocus: true,
-                  label: '帧间超时阈值',
-                  suffix: Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: Text(
-                      'ms',
-                      style: fluentText(
-                        size: FluentFontSizes.bodySm,
-                        color: context.fluentTokens.textSecondary,
-                      ),
-                    ),
-                  ),
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  onChanged: (_) {
-                    if (error != null) setDialogState(() => error = null);
-                  },
-                  onSubmitted: (_) => submit(),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '相邻接收数据间隔超过该时间则自动断帧（${SessionDisplay.minFrameGapMs} ~ ${SessionDisplay.maxFrameGapMs} ms）',
-                  style: fluentText(
-                    size: FluentFontSizes.bodySm,
-                    color: context.fluentTokens.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              FluentButton(
-                label: '取消',
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-              FluentButton(
-                key: const ValueKey('session-framing-timeout-save'),
-                label: '应用',
-                variant: FluentButtonVariant.accent,
-                onPressed: submit,
-              ),
-            ],
-          );
-        },
-      ),
-    );
-    controller.dispose();
-    if (result != null && mounted) {
-      _applyTimeoutFraming(result);
+  String? _updateFrameGapInline(String raw) {
+    final parsed = int.tryParse(raw.trim());
+    if (parsed == null ||
+        parsed < SessionDisplay.minFrameGapMs ||
+        parsed > SessionDisplay.maxFrameGapMs) {
+      return '请输入 ${SessionDisplay.minFrameGapMs} ~ ${SessionDisplay.maxFrameGapMs} 之间的整数';
     }
+    _applyTimeoutFraming(parsed);
+    return null;
   }
 
   List<FluentMenuEntry<void>> _dataActions() {
-    final hasHexSelection = display.hexAscii && _selection.hex.value != null;
+    final hex = _selection.menuHex;
+    final text = _selection.menuText;
     return buildDebugSessionMenu(
       session: session,
       debug: _debug,
-      copy: hasHexSelection
-          ? () => unawaited(_copyHexByteSelection())
-          : _selection.menuText.isEmpty
+      copy: hex != null
+          ? () => unawaited(_copyHexByteSelection(hex))
+          : text.isEmpty
           ? null
-          : () => unawaited(
-              Clipboard.setData(ClipboardData(text: _selection.menuText)),
-            ),
+          : () => unawaited(Clipboard.setData(ClipboardData(text: text))),
       frameProtocolName: _debug.activeFrameProtocol?.name,
       showClearShortcut: widget.commands != null,
       toggleSearch: _toggleSearch,
@@ -1837,7 +1852,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
       updateGutter: _changeGutter,
       zoom: _zoom,
       chooseProtocol: _selectFrameProtocol,
-      chooseFrameGap: _openCustomFrameGapDialog,
+      updateFrameGap: _updateFrameGapInline,
       clearHistory: _clear,
       isMounted: () => mounted,
       layoutMenu: widget.layoutMenu,
@@ -2232,8 +2247,6 @@ class _DataViewState extends State<CommunicationSessionDataView>
       focusNode: _selectionFocus,
       selectionControls: emptyTextSelectionControls,
       contextMenuBuilder: (context, state) => const SizedBox.shrink(),
-      onSelectionChanged: (selection) =>
-          _selection.text = selection?.plainText ?? '',
       child: NotificationListener<ScrollMetricsNotification>(
         onNotification: (event) {
           if (event.depth == 0) {
@@ -2250,8 +2263,6 @@ class _DataViewState extends State<CommunicationSessionDataView>
             child: _SessionScrollView(
               selection: _rowSelection,
               key: PageStorageKey('data-${session.id}'),
-              scrollBehavior: ScrollConfiguration.of(context)
-                  .copyWith(scrollbars: false),
               controller: _scroll,
               // 不换行的长报文同时创建文本和横向视口，缩短两侧的预建距离。
               scrollCacheExtent: _following
@@ -2270,10 +2281,13 @@ class _DataViewState extends State<CommunicationSessionDataView>
         ),
       ),
     );
-    if (scheme.selection == null) return selectionArea;
     return DefaultSelectionStyle.merge(
-      selectionColor: scheme.selection,
-      child: selectionArea,
+      // 原生选择仅解析手势，实际高亮由数据标记绘制。
+      selectionColor: const Color(0x00000000),
+      child: ScrollConfiguration(
+        behavior: _viewportBehavior ??= _createViewportBehavior(),
+        child: selectionArea,
+      ),
     );
   }
 
@@ -2300,6 +2314,18 @@ class _DataViewState extends State<CommunicationSessionDataView>
       );
     }
     return const SizedBox.shrink();
+  }
+
+  String _selectionText(SessionDisplayRow row) {
+    final data = _projection.textFor(
+      row,
+      hex: display.hex,
+      encoding: display.encoding,
+    );
+    if (display.hex || row.record.notice != null || !data.contains('\x1B[')) {
+      return data;
+    }
+    return terminalPlainText(data);
   }
 
   Widget _dataRow(
@@ -2433,9 +2459,13 @@ class _DataViewState extends State<CommunicationSessionDataView>
     );
   }
 
-  Future<void> _copyHexByteSelection() async {
-    final copied = _selection.copyHex(_window);
-    if (copied == null) return;
+  Future<void> _copyHexByteSelection([HexSelectionCopy? snapshot]) async {
+    final copied = snapshot ?? _selection.copyHex();
+    if (copied == null) {
+      _selection.hex.value = null;
+      showFluentToast('选中报文没有可复制的字节');
+      return;
+    }
     await Clipboard.setData(ClipboardData(text: copied.text));
     if (mounted) {
       showFluentToast(
@@ -2570,12 +2600,26 @@ class _HistoryScrollPosition extends ScrollPositionWithSingleContext {
   }
 }
 
+/// 空白起拖仍走正常的选区计算，只关闭该次手势的边缘自动滚动。
+class _SessionSelectionPhysics extends ScrollPhysics {
+  const _SessionSelectionPhysics(this.selection, {super.parent});
+
+  final _SessionSelectionDelegate selection;
+
+  @override
+  _SessionSelectionPhysics applyTo(ScrollPhysics? ancestor) =>
+      _SessionSelectionPhysics(selection, parent: buildParent(ancestor));
+
+  @override
+  bool get allowSelectionEdgeScrolling =>
+      selection.allowEdgeScroll && super.allowSelectionEdgeScrolling;
+}
+
 /// 只登记已挂载的行，滚动锚点无需遍历窗口中曾经出现的行。
 class _SessionScrollView extends CustomScrollView {
   const _SessionScrollView({
     required this.selection,
     super.key,
-    super.scrollBehavior,
     super.controller,
     super.scrollCacheExtent,
     super.center,
@@ -2597,12 +2641,111 @@ class _SessionScrollView extends CustomScrollView {
   );
 }
 
-// 记录及其分行的顺序固定。保持 Flutter 的选区分发和边缘自动滚动。
-class _SessionSelectionDelegate extends StaticSelectionContainerDelegate {
-  _SessionSelectionDelegate(this.layouts);
+// 记录及其分行的顺序固定。
+// 保留跨行拖选所需的 start/end 边沿补发机制，但在列表滚动或新行挂载（didChangeSelectables）时
+// 绝不按旧屏幕绝对坐标重算选区，避免选区随滚动漂移到新数据。
+class _SessionSelectionDelegate
+    extends MultiSelectableSelectionContainerDelegate {
+  _SessionSelectionDelegate(
+    this.layouts,
+    this.marks,
+    this.focus,
+    this.selectBetween,
+  );
+
+  final DebugTextMarks marks;
+  final FocusNode focus;
+  final void Function(TextEndpoint, TextEndpoint) selectBetween;
+  TextEndpoint? _anchor;
+  bool _dragging = false;
+
+  Offset? _blankStart;
+  bool get allowEdgeScroll => _blankStart == null;
+
+  void beginDrag(PointerDownEvent event) {
+    _dragging = true;
+    _blankStart = event.kind == PointerDeviceKind.mouse && !_hitsText(event)
+        ? event.position
+        : null;
+    if (!HardwareKeyboard.instance.isShiftPressed) _anchor = null;
+  }
+
+  bool _hitsText(PointerDownEvent event) {
+    final hit = HitTestResult();
+    GestureBinding.instance.hitTestInView(hit, event.position, event.viewId);
+    // 段落可能占满整行，实际字形或延迟排版的长行才算文字起点。
+    return hit.path.any(
+      (entry) =>
+          entry.target is TextSpan ||
+          entry.target is _RenderHorizontalTextPaint,
+    );
+  }
+
+  void endDrag() {
+    _dragging = false;
+    _blankStart = null;
+  }
 
   final _VisibleTextLayouts layouts;
   final _rows = Map<Selectable, (int, int)>.identity();
+  final _hasReceivedStartEvent = <Selectable>{};
+  final _hasReceivedEndEvent = <Selectable>{};
+  Offset? _lastStartEdgeGlobalPosition;
+  Offset? _lastEndEdgeGlobalPosition;
+  bool _dispatchingSelectionEvent = false;
+
+  void _clearChildState(Selectable selectable) {
+    _hasReceivedStartEvent.remove(selectable);
+    _hasReceivedEndEvent.remove(selectable);
+  }
+
+  void _clearAllState() {
+    _anchor = null;
+    _hasReceivedStartEvent.clear();
+    _hasReceivedEndEvent.clear();
+    _lastStartEdgeGlobalPosition = null;
+    _lastEndEdgeGlobalPosition = null;
+  }
+
+  void _recordBoundaryEvents() {
+    if (currentSelectionStartIndex == -1 || currentSelectionEndIndex == -1) {
+      return;
+    }
+    final start = math.min(currentSelectionStartIndex, currentSelectionEndIndex);
+    final end = math.max(currentSelectionStartIndex, currentSelectionEndIndex);
+    for (var i = start; i <= end; i++) {
+      _hasReceivedStartEvent.add(selectables[i]);
+      _hasReceivedEndEvent.add(selectables[i]);
+    }
+  }
+
+  @override
+  void ensureChildUpdated(Selectable selectable) {
+    if (!_dispatchingSelectionEvent) {
+      // 重新挂载只读取数据标记，不向新行重放选择事件。
+      return;
+    }
+    if (_lastEndEdgeGlobalPosition != null &&
+        _hasReceivedEndEvent.add(selectable)) {
+      final event = SelectionEdgeUpdateEvent.forEnd(
+        globalPosition: _lastEndEdgeGlobalPosition!,
+      );
+      if (currentSelectionEndIndex == -1) {
+        handleSelectionEdgeUpdate(event);
+      }
+      selectable.dispatchSelectionEvent(event);
+    }
+    if (_lastStartEdgeGlobalPosition != null &&
+        _hasReceivedStartEvent.add(selectable)) {
+      final event = SelectionEdgeUpdateEvent.forStart(
+        globalPosition: _lastStartEdgeGlobalPosition!,
+      );
+      if (currentSelectionStartIndex == -1) {
+        handleSelectionEdgeUpdate(event);
+      }
+      selectable.dispatchSelectionEvent(event);
+    }
+  }
 
   @override
   SelectionResult dispatchSelectionEvent(SelectionEvent event) {
@@ -2611,7 +2754,154 @@ class _SessionSelectionDelegate extends StaticSelectionContainerDelegate {
     } else {
       layouts.ensureAllLaidOut();
     }
-    return super.dispatchSelectionEvent(event);
+    final prev = _dispatchingSelectionEvent;
+    _dispatchingSelectionEvent = true;
+    try {
+      final result = super.dispatchSelectionEvent(event);
+      if (event is ClearSelectionEvent) {
+        // 菜单或滚动条取走焦点时，Flutter 也会发送 clear。
+        if (focus.hasFocus || !_selectedWithFocus) marks.clear();
+      } else {
+        _captureMarks(event);
+      }
+      return result;
+    } finally {
+      _dispatchingSelectionEvent = prev;
+    }
+  }
+
+  bool _selectedWithFocus = false;
+
+  TextEndpoint? _endpoint(int index, {required bool start}) {
+    if (index < 0 || index >= selectables.length) return null;
+    final item = selectables[index];
+    final id = _rows[item];
+    final range = item.getSelection();
+    if (id == null || range == null) return null;
+    return (id: id, offset: start ? range.startOffset : range.endOffset);
+  }
+
+  void _captureMarks(SelectionEvent event) {
+    // Scrollable 在布局变化时会用旧坐标补发两条边沿。只在拖动期间
+    // 取第一次有效的起点，后续仅允许终点改变，松手后冻结数据标记。
+    if (event is SelectionEdgeUpdateEvent && !_dragging) return;
+    _selectedWithFocus = focus.hasFocus;
+    if (event is SelectionEdgeUpdateEvent) {
+      final anchor = _anchor ??= _endpoint(
+        currentSelectionStartIndex,
+        start: true,
+      );
+      final end = _endpoint(currentSelectionEndIndex, start: false);
+      if (anchor != null && end != null) {
+        selectBetween(anchor, end);
+      }
+      return;
+    }
+    _anchor = null;
+    final ranges = <SessionRowId, TextMark>{};
+    for (final selectable in selectables) {
+      final id = _rows[selectable];
+      final range = selectable.getSelection();
+      if (id == null || range == null || range.startOffset == range.endOffset) {
+        continue;
+      }
+      final text = selectable.getSelectedContent()?.plainText;
+      if (text == null || text.isEmpty) continue;
+      ranges[id] = (
+        start: math.min(range.startOffset, range.endOffset),
+        end: math.max(range.startOffset, range.endOffset),
+        text: text,
+      );
+    }
+    marks.replace(ranges);
+  }
+
+  @override
+  SelectedContent? getSelectedContent() =>
+      marks.isEmpty ? null : SelectedContent(plainText: marks.text);
+
+  @override
+  SelectionResult handleSelectionEdgeUpdate(SelectionEdgeUpdateEvent event) {
+    if (event.type == SelectionEventType.endEdgeUpdate) {
+      // 按在末行下方时，Flutter 可能只在拖入文字后才送达终点。
+      // 补齐缺失的起点，由段落将它约束到最近的字符边界。
+      final start = _blankStart;
+      if (start != null &&
+          currentSelectionStartIndex == -1 &&
+          _lastStartEdgeGlobalPosition == null) {
+        handleSelectionEdgeUpdate(
+          SelectionEdgeUpdateEvent.forStart(globalPosition: start),
+        );
+      }
+      _lastEndEdgeGlobalPosition = event.globalPosition;
+    } else {
+      _lastStartEdgeGlobalPosition = event.globalPosition;
+    }
+    return super.handleSelectionEdgeUpdate(event);
+  }
+
+  @override
+  SelectionResult handleSelectAll(SelectAllSelectionEvent event) {
+    final result = super.handleSelectAll(event);
+    _recordBoundaryEvents();
+    return result;
+  }
+
+  @override
+  SelectionResult handleSelectWord(SelectWordSelectionEvent event) {
+    final result = super.handleSelectWord(event);
+    _recordBoundaryEvents();
+    return result;
+  }
+
+  @override
+  SelectionResult handleSelectParagraph(SelectParagraphSelectionEvent event) {
+    final result = super.handleSelectParagraph(event);
+    _recordBoundaryEvents();
+    return result;
+  }
+
+  @override
+  SelectionResult handleClearSelection(ClearSelectionEvent event) {
+    final result = super.handleClearSelection(event);
+    _clearAllState();
+    return result;
+  }
+
+  @override
+  SelectionResult dispatchSelectionEventToChild(
+    Selectable selectable,
+    SelectionEvent event,
+  ) {
+    switch (event.type) {
+      case SelectionEventType.startEdgeUpdate:
+        _hasReceivedStartEvent.add(selectable);
+        ensureChildUpdated(selectable);
+      case SelectionEventType.endEdgeUpdate:
+        _hasReceivedEndEvent.add(selectable);
+        ensureChildUpdated(selectable);
+      case SelectionEventType.clear:
+        _clearChildState(selectable);
+      case SelectionEventType.selectAll:
+      case SelectionEventType.selectWord:
+      case SelectionEventType.selectParagraph:
+        break;
+      case SelectionEventType.granularlyExtendSelection:
+      case SelectionEventType.directionallyExtendSelection:
+        _hasReceivedStartEvent.add(selectable);
+        _hasReceivedEndEvent.add(selectable);
+        ensureChildUpdated(selectable);
+    }
+    return super.dispatchSelectionEventToChild(selectable, event);
+  }
+
+  @override
+  void didChangeSelectables() {
+    // 仅清理已卸载行的追踪记录，绝不按旧屏幕坐标重发选区事件，防止选区随滚动漂移。
+    final activeSet = selectables.toSet();
+    _hasReceivedStartEvent.removeWhere((s) => !activeSet.contains(s));
+    _hasReceivedEndEvent.removeWhere((s) => !activeSet.contains(s));
+    super.didChangeSelectables();
   }
 
   void addRow(Selectable selectable, (int, int) row) {
@@ -2621,8 +2911,15 @@ class _SessionSelectionDelegate extends StaticSelectionContainerDelegate {
 
   @override
   void remove(Selectable selectable) {
+    _clearChildState(selectable);
     super.remove(selectable);
     _rows.remove(selectable);
+  }
+
+  @override
+  void dispose() {
+    _clearAllState();
+    super.dispose();
   }
 
   @override
@@ -2636,18 +2933,6 @@ class _SessionSelectionDelegate extends StaticSelectionContainerDelegate {
     final sequence = a.$1.compareTo(b.$1);
     return sequence == 0 ? a.$2.compareTo(b.$2) : sequence;
   }
-}
-
-class _SessionRowRegistrar implements SelectionRegistrar {
-  _SessionRowRegistrar(this.selection, this.row);
-  final _SessionSelectionDelegate selection;
-  final (int, int) row;
-
-  @override
-  void add(Selectable selectable) => selection.addRow(selectable, row);
-
-  @override
-  void remove(Selectable selectable) => selection.remove(selectable);
 }
 
 class _MountedSessionRow extends StatefulWidget {
@@ -2668,9 +2953,14 @@ class _MountedSessionRow extends StatefulWidget {
   State<_MountedSessionRow> createState() => _MountedSessionRowState();
 }
 
-class _MountedSessionRowState extends State<_MountedSessionRow> {
-  late final _registrar = _SessionRowRegistrar(widget.selection, widget.id);
+class _MountedSessionRowState extends State<_MountedSessionRow>
+    implements SelectionRegistrar {
+  @override
+  void add(Selectable selectable) =>
+      widget.selection.addRow(selectable, widget.id);
 
+  @override
+  void remove(Selectable selectable) => widget.selection.remove(selectable);
   @override
   void initState() {
     super.initState();
@@ -2693,5 +2983,5 @@ class _MountedSessionRowState extends State<_MountedSessionRow> {
 
   @override
   Widget build(BuildContext context) =>
-      SelectionRegistrarScope(registrar: _registrar, child: widget.child);
+      SelectionRegistrarScope(registrar: this, child: widget.child);
 }

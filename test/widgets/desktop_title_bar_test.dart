@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:clovecom/app/application/app_update.dart';
 import 'package:clovecom/app/presentation/desktop_title_bar.dart';
+import 'package:clovecom/app/presentation/home_view.dart';
 import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -58,11 +59,13 @@ class _FakeUpdateHost implements AppUpdateHost {
 }
 
 void main() {
-  testWidgets('标题栏更新按键位于左侧，主题配置与窗口按钮之间显示分割线', (tester) async {
+  testWidgets('方案A壳层布局：侧栏整合左侧按键、折叠仅留折叠键、右上角为窗口三键、主题按键在右下角', (
+    tester,
+  ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
 
-    tester.view.physicalSize = const Size(1200, 600);
+    tester.view.physicalSize = const Size(1200, 680);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -79,16 +82,14 @@ void main() {
         controller: themeController,
         child: FluentApp(
           theme: themeController.buildThemeData(),
-          home: DesktopTitleBar(
-            navigationExpanded: true,
-            onMenu: () {},
-            updateController: updateController,
-          ),
+          home: HomeView(updateController: updateController),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
+    final navRect = tester.getRect(find.byKey(const ValueKey('home-navigation')));
+    final contentRect = tester.getRect(find.byKey(const ValueKey('home-content')));
     final menuRect = tester.getRect(findMaterialTooltip('收起导航'));
     final updateRect = tester.getRect(
       find.byKey(const ValueKey('app-update-check-button')),
@@ -96,20 +97,39 @@ void main() {
     final themeRect = tester.getRect(
       find.byKey(const ValueKey('app-theme-button')),
     );
-    final dividerRect = tester.getRect(
-      find.byKey(const ValueKey('title-bar-window-divider')),
-    );
     final minRect = tester.getRect(findMaterialTooltip('最小化'));
+    final closeRect = tester.getRect(findMaterialTooltip('关闭'));
 
-    // 更新按键在左侧（紧跟导航菜单右侧，远在标题栏左半区）
+    // 左右卡片顶边齐平（右侧内容区已向上扩展至标题栏高度）
+    expect(contentRect.top, closeTo(navRect.top, 0.5));
+
+    // 收起导航与更新按键整合在左侧边栏顶部
+    expect(menuRect.left, greaterThanOrEqualTo(navRect.left));
     expect(updateRect.left, greaterThanOrEqualTo(menuRect.right - 1));
-    expect(updateRect.right, lessThan(600));
+    expect(updateRect.right, lessThanOrEqualTo(navRect.right));
 
-    // 分割线位于主题配置与窗口行为按钮之间
-    expect(dividerRect.left, greaterThanOrEqualTo(themeRect.right));
-    expect(dividerRect.right, lessThanOrEqualTo(minRect.left));
+    // 窗口三键位于右侧主内容区右上角
+    expect(minRect.top, greaterThanOrEqualTo(contentRect.top));
+    expect(closeRect.right, lessThanOrEqualTo(contentRect.right));
 
-    // 打开主题菜单，包含「明暗模式」「浅色主题」「深色主题」与自定义主题操作
+    // 主题切换按键位于右下角状态栏
+    expect(themeRect.top, greaterThanOrEqualTo(contentRect.bottom - 1));
+    expect(themeRect.left, greaterThan(600));
+
+    // 折叠侧边栏后，只显示单个展开导航按键，更新按键随侧边栏收起
+    await tester.tap(find.byKey(const ValueKey('sidebar-collapse-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home-navigation')), findsNothing);
+    expect(find.byKey(const ValueKey('sidebar-expand-button')), findsOneWidget);
+    expect(find.byKey(const ValueKey('app-update-check-button')), findsNothing);
+
+    // 再次展开侧边栏
+    await tester.tap(find.byKey(const ValueKey('sidebar-expand-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home-navigation')), findsOneWidget);
+    expect(find.byKey(const ValueKey('app-update-check-button')), findsOneWidget);
+
+    // 打开右下角主题菜单，包含「明暗模式」「浅色主题」「深色主题」与自定义主题操作
     await tester.tap(find.byKey(const ValueKey('app-theme-button')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('theme-mode-submenu')), findsOneWidget);
@@ -187,9 +207,8 @@ void main() {
         controller: themeController,
         child: FluentApp(
           theme: themeController.buildThemeData(),
-          home: DesktopTitleBar(
-            navigationExpanded: true,
-            onMenu: () {},
+          home: DesktopSidebarHeader(
+            onCollapse: () {},
             updateController: updateController,
           ),
         ),

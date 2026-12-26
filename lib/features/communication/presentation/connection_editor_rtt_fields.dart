@@ -128,10 +128,32 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: _field(
-                'rttTargetDevice',
+              child: _labeledField(
                 '目标芯片型号',
-                hintText: '例如 STM32F407VG',
+                Row(
+                  children: [
+                    Expanded(
+                      child: FluentTextBox(
+                        key: const ValueKey('connection-rttTargetDevice'),
+                        controller: _fields['rttTargetDevice']!,
+                        placeholder: '例如 STM32F407VG',
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    SizedBox(
+                      width: _ConnectionEditorState._controlHeight,
+                      height: _ConnectionEditorState._controlHeight,
+                      child: FluentButton.icon(
+                        key: const ValueKey('connection-rtt-device-picker'),
+                        icon: FluentAppIcons.list,
+                        tooltip: '从芯片库选择目标芯片',
+                        variant: FluentButtonVariant.standard,
+                        size: FluentButtonSize.lg,
+                        onPressed: () => unawaited(_pickRttTargetDevice()),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             const SizedBox(width: 12),
@@ -326,5 +348,18 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
         _field('rttElfPath', '固件 .elf 路径', hintText: '例如 build/firmware.elf'),
       ],
     ];
+  }
+
+  Future<void> _pickRttTargetDevice() async {
+    final picked = await showRttDevicePickerDialog(
+      context: context,
+      backend: _rttBackend,
+      initialDevice: _value('rttTargetDevice'),
+      jlinkDllPath: _value('rttJlinkDllPath'),
+    );
+    if (!mounted || picked == null || picked.isEmpty) return;
+    _updateState(() {
+      _fields['rttTargetDevice']!.text = picked;
+    });
   }
 }

@@ -11,6 +11,7 @@ import '../../../shared/platform/core_listenable_bridge.dart';
 import '../../../shared/platform/file_dialogs.dart';
 import '../../../shared/workbench/page_module_id.dart';
 import '../../../shared/workbench/status_bar_service.dart';
+import '../../../shared/workbench/window_chrome_insets.dart';
 import '../lua.dart';
 import 'lua_api_panel.dart';
 import 'lua_code_editor_view.dart';
@@ -468,6 +469,7 @@ class _LuaPageState extends State<LuaPage> {
         ? 220.0
         : 260.0;
     final tokens = context.tokens;
+    final chrome = WindowChromeInsets.of(context);
 
     return Container(
       key: const ValueKey('lua-script-sidebar'),
@@ -479,9 +481,19 @@ class _LuaPageState extends State<LuaPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
+          SizedBox(
+            height: chrome.topBarHeight > 0 ? chrome.topBarHeight : null,
+            child: Stack(
+              children: [
+                const Positioned.fill(child: WindowDragArea()),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    12 + chrome.leadingInset,
+                    8,
+                    12,
+                    8,
+                  ),
+                  child: Row(
               children: [
                 Expanded(
                   child: Text(
@@ -533,6 +545,9 @@ class _LuaPageState extends State<LuaPage> {
                       ),
                     ),
                   ),
+                ),
+              ],
+            ),
                 ),
               ],
             ),
@@ -818,10 +833,22 @@ class _LuaPageState extends State<LuaPage> {
     final general = _selectedGeneral;
 
     if (interaction == null && general == null) {
-      return const FluentEmptyState(
-        icon: FluentAppIcons.code,
-        title: '请选择或新建 Lua 脚本',
-        description: '在左侧选择交互协议或通用脚本开始编辑',
+      final chrome = WindowChromeInsets.of(context);
+      return Column(
+        children: [
+          if (chrome.topBarHeight > 0)
+            SizedBox(
+              height: chrome.topBarHeight,
+              child: const WindowDragArea(),
+            ),
+          const Expanded(
+            child: FluentEmptyState(
+              icon: FluentAppIcons.code,
+              title: '请选择或新建 Lua 脚本',
+              description: '在左侧选择交互协议或通用脚本开始编辑',
+            ),
+          ),
+        ],
       );
     }
 
@@ -917,16 +944,22 @@ class _LuaPageState extends State<LuaPage> {
     required LuaGeneralDraft? general,
   }) {
     final tokens = context.tokens;
+    final chrome = WindowChromeInsets.of(context);
     final isRunning = widget.workspaceService.isRunning;
 
     return Container(
-      height: 44,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      height: chrome.topBarHeight > 0 ? chrome.topBarHeight : 44,
       decoration: BoxDecoration(
         color: tokens.bgPanel,
         border: Border(bottom: BorderSide(color: tokens.borderDefault)),
       ),
-      child: Row(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const Positioned.fill(child: WindowDragArea()),
+          Padding(
+            padding: EdgeInsets.only(left: 12, right: 12 + chrome.trailingInset),
+            child: Row(
         children: [
           FluentTag(
             label: isGeneral ? '通用' : '交互协议',
@@ -1012,6 +1045,9 @@ class _LuaPageState extends State<LuaPage> {
             size: FluentButtonSize.sm,
             active: _showApi,
             onPressed: () => setState(() => _showApi = !_showApi),
+          ),
+        ],
+      ),
           ),
         ],
       ),

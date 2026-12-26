@@ -2,7 +2,7 @@ name: CI 静态分析与回归测试
 
 on:
   push:
-    branches: ['main']
+    branches: ['master']
   pull_request:
 
 permissions:

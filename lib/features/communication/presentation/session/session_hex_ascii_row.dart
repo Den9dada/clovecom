@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderMetaData;
 import 'package:flutter/widgets.dart';
 
 import '../../application/communication_session_rows.dart';
@@ -93,28 +95,48 @@ class SessionHexAsciiRow extends StatelessWidget {
       focusNode.requestFocus();
       final abs = row.start + localByte;
       selectionListenable.value = (
-        sequence: seq,
+        record: row.record,
         anchorByte: abs,
         focusByte: abs,
         fromAscii: fromAscii,
       );
     }
 
-    void updateSelect(int localByte, {required bool fromAscii}) {
-      if (byteCount == 0) return;
+    void updateSelect(DragUpdateDetails details) {
       final cur = selectionListenable.value;
-      final abs = row.start + localByte;
-      if (cur != null && cur.sequence == seq) {
-        if (cur.focusByte != abs) {
-          selectionListenable.value = (
-            sequence: seq,
-            anchorByte: cur.anchorByte,
-            focusByte: abs,
-            fromAscii: cur.fromAscii,
-          );
+      if (cur == null || cur.record.sequence != seq) return;
+      // 手势始终归起拖行。重新命中当前布局，避免按固定行高推算续行。
+      final hit = HitTestResult();
+      GestureBinding.instance.hitTestInView(
+        hit,
+        details.globalPosition,
+        View.of(context).viewId,
+      );
+      for (final entry in hit.path) {
+        final target = entry.target;
+        if (target is! RenderMetaData) continue;
+        final cell = target.metaData;
+        if (cell is! SessionHexAsciiRow ||
+            cell.selectionListenable != selectionListenable ||
+            cell.row.record.sequence != seq) {
+          continue;
         }
-      } else {
-        startSelect(localByte, fromAscii: fromAscii);
+        final count = cell.row.hexAsciiParts(stride: cell.stride).byteCount;
+        if (count == 0) return;
+        final dx = details.localPosition.dx;
+        final abs =
+            cell.row.start +
+            (cur.fromAscii
+                ? cell._hitAsciiByte(dx, count)
+                : cell._hitHexByte(dx, count));
+        if (cur.focusByte == abs) return;
+        selectionListenable.value = (
+          record: cur.record,
+          anchorByte: cur.anchorByte,
+          focusByte: abs,
+          fromAscii: cur.fromAscii,
+        );
+        return;
       }
     }
 
@@ -123,7 +145,7 @@ class SessionHexAsciiRow extends StatelessWidget {
         valueListenable: selectionListenable,
         builder: (context, sel, _) {
           int? hexHlStart, hexHlEnd, asciiHlStart, asciiHlEnd;
-          if (sel != null && sel.sequence == seq && byteCount > 0) {
+          if (sel != null && sel.record.sequence == seq && byteCount > 0) {
             final selLo = math.min(sel.anchorByte, sel.focusByte);
             final selHi = math.max(sel.anchorByte, sel.focusByte);
             final rowLo = row.start;
@@ -153,10 +175,8 @@ class SessionHexAsciiRow extends StatelessWidget {
                   _hitHexByte(d.localPosition.dx, byteCount),
                   fromAscii: false,
                 ),
-                onPanUpdate: (d) => updateSelect(
-                  _hitHexByte(d.localPosition.dx, byteCount),
-                  fromAscii: false,
-                ),
+                dragStartBehavior: DragStartBehavior.down,
+                onPanUpdate: updateSelect,
                 child: MouseRegion(
                   cursor: SystemMouseCursors.text,
                   child: SizedBox(
@@ -180,10 +200,8 @@ class SessionHexAsciiRow extends StatelessWidget {
                   _hitAsciiByte(d.localPosition.dx, byteCount),
                   fromAscii: true,
                 ),
-                onPanUpdate: (d) => updateSelect(
-                  _hitAsciiByte(d.localPosition.dx, byteCount),
-                  fromAscii: true,
-                ),
+                dragStartBehavior: DragStartBehavior.down,
+                onPanUpdate: updateSelect,
                 child: MouseRegion(
                   cursor: SystemMouseCursors.text,
                   child: SizedBox(
@@ -208,8 +226,12 @@ class SessionHexAsciiRow extends StatelessWidget {
             ],
           );
 
-          return ClipRect(
-            child: Align(alignment: Alignment.centerLeft, child: rowWidget),
+          return MetaData(
+            metaData: this,
+            behavior: HitTestBehavior.opaque,
+            child: ClipRect(
+              child: Align(alignment: Alignment.centerLeft, child: rowWidget),
+            ),
           );
         },
       ),

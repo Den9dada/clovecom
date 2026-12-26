@@ -1,6 +1,6 @@
 # 全局通信管理设计
 
-状态：已确认，待实施。
+此文档保留早期通信管理方案，当前连接归属与交互以 [ADR-0008](../adr/0008-session-owned-communication.md) 为准。
 确认日期：2026-11-17；架构决定见 [ADR-0006](../adr/0006-global-communication-management.md)。
 
 接口通信页后续按连接拆分为独立会话。会话内收发、记录和任务的边界见 [ADR-0007](../adr/0007-communication-sessions.md)。本文保留应用级连接、订阅和批量接口的设计。

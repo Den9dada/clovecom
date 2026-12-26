@@ -96,23 +96,27 @@ void main() {
       await tester.pump();
     }
 
+    const windowInset = 3.0;
+    const paneGap = 4.0;
+    const expandedContentLeft = windowInset + AppWindowMetrics.navWidth + paneGap;
+
     expect(find.text('接口通信'), findsOneWidget);
     final rootTextStyle = DefaultTextStyle.of(contentElement).style;
     expect(rootTextStyle.decoration, TextDecoration.none);
     expect(rootTextStyle.fontSize, FluentFontSizes.bodyMd);
-    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth);
+    expect(tester.getTopLeft(content).dx, expandedContentLeft);
     await tester.tap(find.text('工具箱'));
     await tester.pump();
     expect(selectedIndex(), 2);
 
     tester.view.physicalSize = AppWindowMetrics.preferredSize;
     await tester.pump();
-    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth);
+    expect(tester.getTopLeft(content).dx, expandedContentLeft);
     for (final scale in [1.0, 1.25, 1.5]) {
       tester.view.devicePixelRatio = scale;
       tester.view.physicalSize = AppWindowMetrics.minimumSize * scale;
       await tester.pump();
-      expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth);
+      expect(tester.getTopLeft(content).dx, expandedContentLeft);
       expect(selectedIndex(), 2);
       expect(tester.takeException(), isNull);
     }
@@ -122,12 +126,15 @@ void main() {
     expect(find.textContaining('个连接已打开'), findsOneWidget);
     await tester.tap(findMaterialTooltip('收起导航'));
     await tester.pump();
-    expect(tester.getSize(content).width, AppWindowMetrics.minimumSize.width);
+    expect(
+      tester.getSize(content).width,
+      AppWindowMetrics.minimumSize.width - windowInset * 2,
+    );
     expect(find.byKey(const ValueKey('navigate-communication')), findsNothing);
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1680, 900);
     await tester.pump();
-    expect(tester.getTopLeft(content).dx, 0);
+    expect(tester.getTopLeft(content).dx, windowInset);
     expect(find.byKey(const ValueKey('navigate-communication')), findsNothing);
     await pressModule(LogicalKeyboardKey.digit4);
     expect(selectedIndex(), 3);
@@ -157,10 +164,10 @@ void main() {
 
     await tester.tap(findMaterialTooltip('展开导航'));
     await tester.pump();
-    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth);
+    expect(tester.getTopLeft(content).dx, expandedContentLeft);
     await tester.tap(findMaterialTooltip('收起导航'));
     await tester.pump();
-    expect(tester.getTopLeft(content).dx, 0);
+    expect(tester.getTopLeft(content).dx, windowInset);
     expect(tester.element(content), same(contentElement));
     expect(tester.takeException(), isNull);
   });
@@ -174,6 +181,9 @@ void main() {
     await tester.pumpWidget(const MyApp());
     await tester.pump(const Duration(seconds: 1));
 
+    const windowInset = 3.0;
+    const paneGap = 4.0;
+    const navOffset = windowInset + paneGap;
     final content = find.byKey(const ValueKey('home-content'));
     final handle = find.byKey(const ValueKey('navigation-resize'));
 
@@ -189,47 +199,62 @@ void main() {
     }
 
     expect(AppWindowMetrics.navWidth, AppWindowMetrics.navMinWidth);
-    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth);
+    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth + navOffset);
 
     // 1. 向右拉伸增大宽度
     await dragHandle(80);
-    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth + 80);
+    expect(
+      tester.getTopLeft(content).dx,
+      AppWindowMetrics.navWidth + 80 + navOffset,
+    );
 
     // 2. 继续向右拉超上限，钳制在最大宽度
     await dragHandle(300);
-    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navMaxWidth);
+    expect(
+      tester.getTopLeft(content).dx,
+      AppWindowMetrics.navMaxWidth + navOffset,
+    );
 
     // 3. 向左拉到最小宽度，此时仍保持展开
     await dragHandle(
       AppWindowMetrics.navMinWidth - AppWindowMetrics.navMaxWidth,
     );
-    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navMinWidth);
+    expect(
+      tester.getTopLeft(content).dx,
+      AppWindowMetrics.navMinWidth + navOffset,
+    );
     expect(find.byKey(const ValueKey('home-navigation')), findsOneWidget);
 
     // 4. 达到最小宽度后轻微向左拉动未超过折叠阈值，不触发折叠
     await dragHandle(-(AppWindowMetrics.navCollapseOvershoot - 20));
     expect(find.byKey(const ValueKey('home-navigation')), findsOneWidget);
-    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navMinWidth);
+    expect(
+      tester.getTopLeft(content).dx,
+      AppWindowMetrics.navMinWidth + navOffset,
+    );
 
     // 5. 继续向左拉动超过折叠阈值，触发自动折叠
     await dragHandle(-(AppWindowMetrics.navCollapseOvershoot + 8));
     expect(find.byKey(const ValueKey('home-navigation')), findsNothing);
-    expect(tester.getTopLeft(content).dx, 0);
+    expect(tester.getTopLeft(content).dx, windowInset);
 
     // 6. 重新展开并拉宽后，双击分隔条复位为默认宽度（最小宽度）
     await tester.tap(findMaterialTooltip('展开导航'));
     await tester.pump();
-    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth);
+    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth + navOffset);
 
     await dragHandle(60);
-    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth + 60);
+    expect(
+      tester.getTopLeft(content).dx,
+      AppWindowMetrics.navWidth + 60 + navOffset,
+    );
 
     final handleCenter = tester.getCenter(handle);
     await tester.tapAt(handleCenter);
     await tester.pump(const Duration(milliseconds: 50));
     await tester.tapAt(handleCenter);
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth);
+    expect(tester.getTopLeft(content).dx, AppWindowMetrics.navWidth + navOffset);
     expect(tester.takeException(), isNull);
   });
 

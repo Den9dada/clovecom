@@ -18,6 +18,12 @@ export '../../../shared/transport/connection_definition.dart'
         RttControlBlockMode,
         RttDebugInterface,
         RttInterfaceParams;
+export 'rtt/rtt_device_catalog.dart'
+    show
+        RttDeviceCatalog,
+        RttDeviceCatalogResult,
+        RttTargetDeviceInfo,
+        decodeJlinkCoreName;
 export 'rtt/rtt_runtime_contract.dart'
     show RttRuntimeAction, RttRuntimePatch, RttRuntimeSnapshot;
 export 'rtt/rtt_session_transport.dart'

@@ -7,6 +7,7 @@ import 'package:clovecom_core/features/communication/application/communication_t
 import 'package:clovecom_core/features/communication/domain/serial_port_model.dart'
     show DisplayConfig;
 import 'package:clovecom/features/communication/presentation/communication_session_data_view.dart';
+import 'package:clovecom/features/communication/presentation/session/session_hex_ascii_row.dart';
 import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -99,6 +100,317 @@ Future<({
 }
 
 void main() {
+  testWidgets('RTT 触底后继续接收，末行贴底且恢复跟随', (tester) async {
+    final transport = RecordingTransport()..finish();
+    final fixture = await _createSession(
+      tester,
+      id: 'rtt-tail',
+      transport: transport,
+    );
+    final session = fixture.openSession;
+    await tester.binding.setSurfaceSize(const Size(900, 494));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var seq = 0;
+    void receive(int count) {
+      for (var i = 0; i < count; i++) {
+        seq++;
+        transport.input.add(
+          TransportInput(
+            utf8.encode(
+              '[RTT-TX] seq=$seq tick=${seq * 1000} ms rx_bytes=0 rx_lines=0\r\n',
+            ),
+          ),
+        );
+      }
+    }
+
+    await tester.runAsync(() async {
+      receive(569);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpWidget(
+      FluentApp(
+        home: CommunicationSessionDataView(
+          session: session,
+          layoutMenu: const [],
+          saveDisplay: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final list = find.byKey(const PageStorageKey('data-rtt-tail'));
+    final bounds = tester.getRect(list);
+    Future<void> settle() async {
+      await tester.pump();
+      for (var n = 0; n < 4; n++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 8)),
+        );
+        await tester.pump(const Duration(milliseconds: 80));
+      }
+      await tester.pumpAndSettle();
+    }
+
+    await settle();
+    final last = find.byKey(const ValueKey((570, 0)));
+    await _sendWheel(tester, bounds.center, const Offset(0, -76));
+    await settle();
+    receive(1);
+    await settle();
+    await _sendWheel(tester, bounds.center, const Offset(0, 38));
+    await settle();
+    await tester.binding.setSurfaceSize(const Size(1300, 800));
+    await settle();
+    void expectAtBottom(Finder row) {
+      expect(
+        tester.getBottomLeft(row).dy,
+        closeTo(tester.getRect(list).bottom, 1),
+      );
+    }
+
+    // 重排应消除空白，但只有主动向下滚动才恢复跟底。
+    expectAtBottom(last);
+    expect(find.text('回到最新'), findsOneWidget);
+    await _sendWheel(tester, bounds.center, const Offset(0, 120));
+    await settle();
+    expect(find.text('回到最新'), findsNothing);
+    receive(1);
+    await settle();
+    expectAtBottom(find.byKey(const ValueKey((571, 0))));
+    expect(find.text('回到最新'), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('调试视窗从末行下方空白向上拖动能选到末行', (tester) async {
+    final transport = RecordingTransport()..finish();
+    final fixture = await _createSession(
+      tester,
+      id: 'below',
+      transport: transport,
+    );
+    for (final line in ['first', 'middle', 'last']) {
+      transport.input.add(TransportInput(utf8.encode(line)));
+    }
+    await tester.pumpWidget(
+      FluentApp(
+        home: CommunicationSessionDataView(
+          session: fixture.openSession,
+          layoutMenu: const [],
+          saveDisplay: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final list = find.byKey(const PageStorageKey('data-below'));
+    final selection = tester
+        .element(find.descendant(of: list, matching: find.byType(Viewport)))
+        .findAncestorWidgetOfExactType<SelectionContainer>()!
+        .delegate!;
+    final start = tester.getCenter(list);
+    expect(start.dy, greaterThan(tester.getBottomLeft(find.text('last')).dy));
+    final drag = await tester.startGesture(
+      start,
+      kind: PointerDeviceKind.mouse,
+    );
+    await drag.moveBy(const Offset(0, -48));
+    await tester.pump();
+    await drag.moveTo(
+      tester.getRect(find.text('middle')).centerLeft + const Offset(1, 0),
+    );
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(selection.getSelectedContent()?.plainText, 'middlelast');
+    expect(find.text('回到最新'), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('调试视窗从行尾空白或行号栏起拖可选中文字但不滚动，滚轮仍可浏览历史', (tester) async {
+    final transport = RecordingTransport()..finish();
+    final fixture = await _createSession(
+      tester,
+      id: 'blank',
+      transport: transport,
+    );
+    final session = fixture.openSession;
+    session.display.lineNumbers = true;
+    for (var i = 0; i < 100; i++) {
+      transport.input.add(TransportInput(utf8.encode('log-$i')));
+    }
+    await tester.pumpWidget(
+      FluentApp(
+        home: CommunicationSessionDataView(
+          session: session,
+          layoutMenu: const [],
+          saveDisplay: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final list = find.byKey(const PageStorageKey('data-blank'));
+    final bounds = tester.getRect(list);
+    final position = tester.widget<CustomScrollView>(list).controller!.position;
+    final blank = bounds.centerRight - const Offset(36, 0);
+    final gutter = bounds.centerLeft + const Offset(4, 0);
+    final selection = tester
+        .element(find.descendant(of: list, matching: find.byType(Viewport)))
+        .findAncestorWidgetOfExactType<SelectionContainer>()!
+        .delegate!;
+    final upper = tester.getRect(find.text('log-91'));
+    final lower = tester.getRect(find.text('log-93'));
+    for (final fromRight in [true, false]) {
+      final before = position.pixels;
+      final start = fromRight
+          ? Offset(blank.dx, lower.center.dy)
+          : Offset(gutter.dx, upper.center.dy);
+      final end = fromRight
+          ? upper.centerLeft + const Offset(2, 0)
+          : lower.centerLeft + const Offset(30, 0);
+      final drag = await tester.startGesture(
+        start,
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveTo(Offset.lerp(start, end, 0.5)!);
+      await tester.pump();
+      await drag.moveTo(end);
+      await drag.up();
+      await tester.pumpAndSettle();
+      final selected = selection.getSelectedContent()?.plainText;
+      expect(selected, contains('log-92'));
+      expect(selected, contains(fromRight ? 'log-93' : 'log-91'));
+      expect(selected, isNot(contains('log-94')));
+      expect(position.pixels, closeTo(before, 0.01));
+    }
+
+    Future<void> dragBlank(Offset start) async {
+      final before = position.pixels;
+      final drag = await tester.startGesture(
+        start,
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveBy(const Offset(0, 55));
+      await drag.moveBy(const Offset(0, 95));
+      await tester.pump();
+      expect(position.pixels, closeTo(before, 0.01));
+      await drag.moveTo(Offset(start.dx, bounds.top - 80));
+      for (var frame = 0; frame < 5; frame++) {
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(position.pixels, closeTo(before, 0.01));
+    }
+
+    await dragBlank(blank);
+    expect(find.text('回到最新'), findsNothing);
+    await _sendWheel(tester, blank, const Offset(0, -240));
+    await tester.pumpAndSettle();
+    expect(position.extentAfter, greaterThan(0));
+    await dragBlank(blank);
+    await dragBlank(gutter);
+    expect(find.text('回到最新'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('HEX 与 ASCII 跨续行正反拖选，末行不足整行时复制准确', (tester) async {
+    final transport = RecordingTransport()..finish();
+    final fixture = await _createSession(
+      tester,
+      id: 'hex',
+      transport: transport,
+    );
+    fixture.openSession.display.hexAscii = true;
+    final bytes = List.generate(35, (i) => 65 + i);
+    transport.input.add(TransportInput(bytes));
+    await tester.pumpWidget(
+      FluentApp(
+        home: CommunicationSessionDataView(
+          session: fixture.openSession,
+          layoutMenu: const [],
+          saveDisplay: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final rows = find.byType(SessionHexAsciiRow);
+    final first = tester.widget<SessionHexAsciiRow>(rows.first);
+    final last = tester.widget<SessionHexAsciiRow>(rows.last);
+    final lastIndex = rows.evaluate().length - 1;
+    expect(last.row.start, greaterThan(0));
+    String? copied;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = call.arguments['text'] as String;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    for (final ascii in [false, true]) {
+      Offset point(Finder row, int column) {
+        final cells = find.descendant(
+          of: row,
+          matching: find.byType(GestureDetector),
+        );
+        final box = tester.getRect(cells.at(ascii ? 1 : 0));
+        return box.centerLeft +
+            Offset(
+              first.charWidth * (ascii ? column + 1.5 : column * 3 + 1),
+              0,
+            );
+      }
+
+      final start = point(rows.first, 1);
+      final end = point(rows.at(lastIndex), 0);
+      final drag = await tester.startGesture(
+        ascii ? end : start,
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveTo(Offset.lerp(start, end, .5)!);
+      await tester.pump();
+      await drag.moveTo(ascii ? start : end);
+      await tester.pump();
+      if (!ascii) {
+        // 拖选期间收到下一条报文，经过它时不能修改原报文的范围。
+        transport.input.add(TransportInput([0x41, 0x42]));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        await tester.pumpAndSettle();
+        expect(rows, findsNWidgets(lastIndex + 2));
+        await drag.moveTo(point(rows.last, 1));
+      }
+      await drag.up();
+      await tester.pump();
+      final selected = first.selectionListenable.value!;
+      expect(selected.anchorByte, ascii ? last.row.start : 1);
+      expect(selected.focusByte, ascii ? 1 : last.row.start);
+      for (final row in [rows.first, rows.at(lastIndex)]) {
+        final texts = tester.widgetList<Text>(
+          find.descendant(of: row, matching: find.byType(Text)),
+        );
+        final highlighted = texts.where((text) {
+          final span = text.textSpan;
+          return span is TextSpan &&
+              span.children!.any(
+                (part) => part.style?.backgroundColor == first.selectionColor,
+              );
+        });
+        expect(highlighted, hasLength(2));
+      }
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      final expected = bytes.sublist(1, last.row.start + 1);
+      expect(
+        copied,
+        ascii
+            ? String.fromCharCodes(expected)
+            : expected.map((b) => b.toRadixString(16).toUpperCase()).join(' '),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      expect(first.selectionListenable.value, isNull);
+    }
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('场景A：非跟底态切换分帧合并行数后不应出现整屏空白且可继续滚轮滚动', (tester) async {
     tester.view.physicalSize = const Size(900, 500);
     tester.view.devicePixelRatio = 1;
@@ -279,6 +591,24 @@ void main() {
     final viewFinder = find.byType(CommunicationSessionDataView);
     final viewportRect = tester.getRect(viewFinder);
     final center = viewportRect.center;
+
+    // 同一帧冲过当前窗口再折返，不应在读页完成后被旧的滚轮余量拉回顶部。
+    for (final dy in [-50000.0, 160.0]) {
+      tester.binding.handlePointerEvent(
+        PointerScrollEvent(position: center, scrollDelta: Offset(0, dy)),
+      );
+    }
+    await tester.pumpAndSettle();
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
+    expect(position.extentBefore, greaterThan(100));
+    expect(
+      _countVisibleDataRowsInViewport(tester, viewportRect),
+      greaterThan(0),
+    );
+    await _sendWheel(tester, center, const Offset(0, 50000));
+    await tester.pumpAndSettle();
 
     // 连续大步向上滚动穿越窗口边界，触发 _loadPage(older: true) 和尾部裁剪
     for (var step = 0; step < 30; step++) {

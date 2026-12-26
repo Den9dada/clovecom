@@ -55,16 +55,17 @@ void main() {
         final content = tester.getRect(
           find.byKey(const ValueKey('home-content')),
         );
+        final innerContent = content.deflate(1);
         final workspace = tester.getRect(
           find.byType(CommunicationSessionWorkspace),
         );
         final sidebar = tester.getRect(
           find.byKey(const ValueKey('workspace-right-sidebar')),
         );
-        expect(workspace, content);
-        expect(sidebar.top, content.top);
-        expect(sidebar.right, content.right);
-        expect(sidebar.bottom, content.bottom);
+        expect(workspace, innerContent);
+        expect(sidebar.top, greaterThanOrEqualTo(innerContent.top));
+        expect(sidebar.right, innerContent.right);
+        expect(sidebar.bottom, innerContent.bottom);
       }
       if (const bool.fromEnvironment('GUI_SCREENSHOTS')) {
         final boundary =
@@ -74,7 +75,7 @@ void main() {
           () => image.toByteData(format: ui.ImageByteFormat.png),
         );
         await tester.runAsync(() async {
-          final dir = Directory('docs/design/clovecom-screenshots');
+          final dir = Directory('build/gui-screenshots');
           await dir.create(recursive: true);
           await File('${dir.path}/${page.key}.png')
               .writeAsBytes(bytes!.buffer.asUint8List());

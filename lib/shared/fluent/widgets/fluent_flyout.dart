@@ -85,6 +85,37 @@ class FluentMenuHeader<T> extends FluentMenuEntry<T> {
   final String label;
 }
 
+/// 菜单内就地可编辑项（编辑提交后保持菜单打开，不直接退出列表）。
+class FluentMenuEditableItem<T> extends FluentMenuEntry<T> {
+  const FluentMenuEditableItem({
+    this.key,
+    this.inputKey,
+    this.submitKey,
+    required this.label,
+    required this.value,
+    this.suffix,
+    this.enabled = true,
+    this.keyboardType = TextInputType.text,
+    this.inputFormatters,
+    this.inputWidth = 60,
+    required this.onSubmit,
+  });
+
+  final Key? key;
+  final Key? inputKey;
+  final Key? submitKey;
+  final String label;
+  final String value;
+  final String? suffix;
+  final bool enabled;
+  final TextInputType keyboardType;
+  final List<TextInputFormatter>? inputFormatters;
+  final double inputWidth;
+
+  /// 提交校验与生效回调：返回 `null` 表示成功，返回非空字符串时就地展示错误提示。
+  final String? Function(String raw) onSubmit;
+}
+
 /// 已打开上下文菜单的可控句柄（用于编程式关闭与状态查询）。
 class FluentContextMenuHandle {
   FluentContextMenuHandle._(this._close);
@@ -418,6 +449,11 @@ class _FluentMenuOverlayState<T> extends State<_FluentMenuOverlay<T>> {
   bool _handleHardwareKey(KeyEvent event) {
     if (event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape) {
+      final primary = FocusManager.instance.primaryFocus;
+      if (primary != null &&
+          primary.debugLabel == _kMenuEditableFocusLabel) {
+        return false;
+      }
       widget.onClose(null);
       return true;
     }
@@ -504,6 +540,9 @@ class _FluentMenuOverlayState<T> extends State<_FluentMenuOverlay<T>> {
                 onHoverPlainItem: _clearSubmenu,
                 onOpenSubmenu: _openSubmenu,
                 onSelectItem: _handleSelectItem,
+                onRefresh: () {
+                  if (mounted) setState(() {});
+                },
               ),
             ),
           ),
@@ -520,6 +559,9 @@ class _FluentMenuOverlayState<T> extends State<_FluentMenuOverlay<T>> {
                 child: _FluentMenuSurface<T>(
                   entries: activeSubmenu.children,
                   onSelectItem: _handleSelectItem,
+                  onRefresh: () {
+                    if (mounted) setState(() {});
+                  },
                 ),
               ),
             ),
@@ -543,6 +585,7 @@ class _FluentMenuSurface<T> extends StatelessWidget {
     this.onHoverPlainItem,
     this.onOpenSubmenu,
     required this.onSelectItem,
+    this.onRefresh,
   });
 
   final List<FluentMenuEntry<T>> entries;
@@ -550,6 +593,7 @@ class _FluentMenuSurface<T> extends StatelessWidget {
   final VoidCallback? onHoverPlainItem;
   final void Function(FluentMenuSubmenu<T>, Rect)? onOpenSubmenu;
   final ValueChanged<FluentMenuItem<T>> onSelectItem;
+  final VoidCallback? onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -607,7 +651,249 @@ class _FluentMenuSurface<T> extends StatelessWidget {
                       onHover: onHoverPlainItem,
                       onSelect: () => onSelectItem(entry),
                     ),
+                    FluentMenuEditableItem<T>() => _MenuEditableItemRow<T>(
+                      item: entry,
+                      onHover: onHoverPlainItem,
+                      onSubmitted: onRefresh,
+                    ),
                   },
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+const String _kMenuEditableFocusLabel = 'fluent-menu-editable-item';
+
+class _MenuEditableItemRow<T> extends StatefulWidget {
+  const _MenuEditableItemRow({
+    required this.item,
+    this.onHover,
+    this.onSubmitted,
+  });
+
+  final FluentMenuEditableItem<T> item;
+  final VoidCallback? onHover;
+  final VoidCallback? onSubmitted;
+
+  @override
+  State<_MenuEditableItemRow<T>> createState() =>
+      _MenuEditableItemRowState<T>();
+}
+
+class _MenuEditableItemRowState<T> extends State<_MenuEditableItemRow<T>> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.item.value,
+  );
+  late final FocusNode _focusNode = FocusNode(
+    debugLabel: _kMenuEditableFocusLabel,
+    onKeyEvent: _handleKeyEvent,
+  );
+  bool _hovered = false;
+  bool _focused = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(_handleFocusChange);
+  }
+
+  @override
+  void didUpdateWidget(covariant _MenuEditableItemRow<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_focused && widget.item.value != _controller.text) {
+      _controller.text = widget.item.value;
+    }
+  }
+
+  @override
+  void dispose() {
+    _focusNode.removeListener(_handleFocusChange);
+    _focusNode.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _handleFocusChange() {
+    if (!mounted) return;
+    final focused = _focusNode.hasFocus;
+    if (focused == _focused) return;
+    setState(() => _focused = focused);
+    if (focused) {
+      _controller.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: _controller.text.length,
+      );
+    }
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      setState(() {
+        _error = null;
+        _controller.text = widget.item.value;
+      });
+      _focusNode.unfocus();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  void _submit() {
+    if (!widget.item.enabled) return;
+    final failure = widget.item.onSubmit(_controller.text.trim());
+    if (!mounted) return;
+    if (failure != null) {
+      setState(() => _error = failure);
+      _focusNode.requestFocus();
+      return;
+    }
+    setState(() => _error = null);
+    _focusNode.unfocus();
+    widget.onSubmitted?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.fluentTokens;
+    final item = widget.item;
+    final enabled = item.enabled;
+
+    return MouseRegion(
+      onEnter: (_) {
+        widget.onHover?.call();
+        if (!_hovered) setState(() => _hovered = true);
+      },
+      onExit: (_) {
+        if (_hovered) setState(() => _hovered = false);
+      },
+      child: GestureDetector(
+        key: item.key,
+        behavior: HitTestBehavior.opaque,
+        onTap: enabled ? () => _focusNode.requestFocus() : null,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: _hovered && enabled ? tokens.bgHover : _kTransparent,
+            borderRadius: FluentRadius.controlBorder,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 4, 6, 4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        item.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: fluentText(
+                          size: FluentFontSizes.bodyMd,
+                          color: enabled
+                              ? tokens.textPrimary
+                              : tokens.textDisabled,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: tokens.bgInput,
+                        borderRadius: FluentRadius.controlBorder,
+                        border: Border.all(
+                          color: _error != null
+                              ? tokens.statusError
+                              : _focused
+                              ? tokens.accentPrimary
+                              : tokens.controlStrokeDefault,
+                        ),
+                      ),
+                      child: SizedBox(
+                        width: item.inputWidth,
+                        height: 24,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          child: Center(
+                            child: EditableText(
+                              key: item.inputKey,
+                              controller: _controller,
+                              focusNode: _focusNode,
+                              readOnly: !enabled,
+                              keyboardType: item.keyboardType,
+                              inputFormatters: item.inputFormatters,
+                              textAlign: TextAlign.right,
+                              style: fluentMono(
+                                size: FluentFontSizes.bodySm,
+                                color: enabled
+                                    ? tokens.textPrimary
+                                    : tokens.textDisabled,
+                              ),
+                              cursorColor: tokens.accentPrimary,
+                              backgroundCursorColor: tokens.bgActive,
+                              selectionColor: tokens.accentSubtle,
+                              onSubmitted: (_) => _submit(),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (item.suffix != null && item.suffix!.isNotEmpty) ...[
+                      const SizedBox(width: 4),
+                      Text(
+                        item.suffix!,
+                        style: fluentText(
+                          size: FluentFontSizes.bodySm,
+                          color: tokens.textMuted,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(width: 4),
+                    GestureDetector(
+                      key: item.submitKey,
+                      behavior: HitTestBehavior.opaque,
+                      onTap: enabled ? _submit : null,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: _focused
+                              ? tokens.accentSubtle
+                              : _kTransparent,
+                          borderRadius: FluentRadius.controlBorder,
+                        ),
+                        child: SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: Icon(
+                            FluentAppIcons.check,
+                            size: 13,
+                            color: enabled
+                                ? (_focused
+                                      ? tokens.accentPrimary
+                                      : tokens.textSecondary)
+                                : tokens.textDisabled,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      _error!,
+                      style: fluentText(
+                        size: FluentFontSizes.bodyXs,
+                        color: tokens.statusError,
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),

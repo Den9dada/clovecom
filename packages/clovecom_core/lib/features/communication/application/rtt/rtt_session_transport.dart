@@ -81,7 +81,6 @@ class RttSessionTransport
        _parser = RttVirtualTerminalParser(enabled: params.upChannel == 0),
        _state = CommunicationTransportState(
          writable: true,
-         peer: adapter.peer,
          detail: adapter.detail,
        ) {
     _rxSub = _adapter.rawIncoming.listen(
@@ -136,10 +135,7 @@ class RttSessionTransport
     final filtered = _parser.process(raw);
     if (filtered.isEmpty) return;
     _incoming.add(
-      TransportInput.takeOwned(
-        filtered.asUnmodifiableView(),
-        peer: _state.peer,
-      ),
+      TransportInput.takeOwned(filtered.asUnmodifiableView()),
     );
   }
 
@@ -148,7 +144,7 @@ class RttSessionTransport
     _state = CommunicationTransportState(
       writable: false,
       closed: true,
-      peer: _state.peer,
+      detail: _state.detail,
       error: reason,
     );
     _states.add(_state);
@@ -181,6 +177,7 @@ class RttSessionTransport
     upChannelCount: _upChannelCount,
     downChannelCount: _downChannelCount,
     virtualTerminal: _parser.filterTerminal,
+    virtualTerminals: _parser.filterTerminals,
     activeTerminal: _parser.activeTerminal,
     halted: _halted,
     supportsTargetControl: _adapter.supportsTargetControl,
@@ -193,7 +190,9 @@ class RttSessionTransport
   );
 
   Future<RttRuntimeSnapshot> applyPatch(RttRuntimePatch patch) async {
-    if (patch.setVirtualTerminal) {
+    if (patch.setVirtualTerminals) {
+      _parser.filterTerminals = patch.virtualTerminals;
+    } else if (patch.setVirtualTerminal) {
       _parser.filterTerminal = patch.virtualTerminal;
     }
     final nextUp = patch.upChannel;
@@ -273,7 +272,7 @@ class RttSessionTransport
     _state = CommunicationTransportState(
       writable: false,
       closed: true,
-      peer: _state.peer,
+      detail: _state.detail,
     );
     await _incoming.close();
     await _states.close();

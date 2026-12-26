@@ -153,13 +153,20 @@ class RttInterfaceParams {
   }
 
   /// 用于列表与自动命名的紧凑摘要。
-  String get summaryLabel => switch (backend) {
-    RttBackendKind.jlinkDll =>
-      'RTT · J-Link (${targetDevice.trim().isEmpty ? debugInterface.label : targetDevice.trim()})',
-    RttBackendKind.probeRs =>
-      'RTT · probe-rs (${targetDevice.trim().isEmpty ? debugInterface.label : targetDevice.trim()})',
-    RttBackendKind.tcpServer => 'RTT · TCP ${tcpHost.trim()}:$tcpPort',
-  };
+  String get summaryLabel {
+    final target = targetDevice.trim();
+    return switch (backend) {
+      RttBackendKind.jlinkDll => target.isEmpty ? 'J-Link RTT' : 'RTT $target',
+      RttBackendKind.probeRs => target.isEmpty ? 'probe-rs RTT' : 'RTT $target',
+      RttBackendKind.tcpServer => () {
+        final host = tcpHost.trim();
+        if (host.isEmpty || host == '127.0.0.1' || host == 'localhost') {
+          return 'RTT :$tcpPort';
+        }
+        return tcpPort == 19021 ? 'RTT $host' : 'RTT $host:$tcpPort';
+      }(),
+    };
+  }
 
   RttInterfaceParams copyWith({
     RttBackendKind? backend,

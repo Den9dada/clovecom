@@ -2,6 +2,7 @@ import 'package:clovecom_core/features/protocol_editor/application/drafts.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/workbench/window_chrome_insets.dart';
 import '../protocol_editor.dart';
 
 class ProtocolFieldLibrary extends StatefulWidget {
@@ -57,6 +58,7 @@ class _ProtocolFieldLibraryState extends State<ProtocolFieldLibrary> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final chrome = WindowChromeInsets.of(context);
     return Container(
       key: const ValueKey('protocol-field-library'),
       decoration: BoxDecoration(
@@ -66,33 +68,54 @@ class _ProtocolFieldLibraryState extends State<ProtocolFieldLibrary> {
       child: Stack(
         children: [
           if (widget.collapsed)
-            const SizedBox(height: 16, width: double.infinity)
+            SizedBox(
+              height: chrome.topBarHeight > 0 ? chrome.topBarHeight : 16,
+              width: double.infinity,
+              child: const WindowDragArea(),
+            )
           else
             Padding(
               padding: const EdgeInsets.only(bottom: 16),
               child: Column(
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
-                    child: Row(
+                  Container(
+                    constraints: BoxConstraints(
+                      minHeight: chrome.topBarHeight > 0
+                          ? chrome.topBarHeight
+                          : 0,
+                    ),
+                    child: Stack(
                       children: [
-                        Text(
-                          '字段库',
-                          style: fluentText(
-                            size: FluentFontSizes.bodyMd,
-                            weight: FontWeight.w600,
+                        const Positioned.fill(child: WindowDragArea()),
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            12 + chrome.leadingInset,
+                            6,
+                            12 + chrome.trailingInset,
+                            4,
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            '点击字段添加到当前消息',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: fluentText(
-                              size: FluentFontSizes.bodySm,
-                              color: tokens.textSecondary,
-                            ),
+                          child: Row(
+                            children: [
+                              Text(
+                                '字段库',
+                                style: fluentText(
+                                  size: FluentFontSizes.bodyMd,
+                                  weight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  '点击字段添加到当前消息',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: fluentText(
+                                    size: FluentFontSizes.bodySm,
+                                    color: tokens.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],

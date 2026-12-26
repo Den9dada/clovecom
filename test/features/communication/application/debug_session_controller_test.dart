@@ -62,7 +62,7 @@ void main() {
 
     env.transport.input.add(TransportInput(Uint8List.fromList([0x01, 0x02])));
     await eventually(() => env.session.latestSequence != null);
-    expect(ctrl.refreshLiveWindow(hexAsciiStride: 16, hasSelection: false), isTrue);
+    expect(ctrl.refreshLiveWindow(hexAsciiStride: 16), isTrue);
     expect(ctrl.windowRecords.length, 1);
 
     ctrl.pause();
@@ -70,7 +70,7 @@ void main() {
     env.transport.input.add(TransportInput(Uint8List.fromList([0x05, 0x06])));
     await eventually(() => env.session.latestSequence! >= 3);
     expect(ctrl.pausedBacklog, 2);
-    expect(ctrl.refreshLiveWindow(hexAsciiStride: 16, hasSelection: false), isFalse);
+    expect(ctrl.refreshLiveWindow(hexAsciiStride: 16), isFalse);
 
     ctrl.enterLiveFollow();
     expect(ctrl.paused, isFalse);
@@ -78,28 +78,25 @@ void main() {
     expect(ctrl.windowRecords.last.sequence, env.session.latestSequence);
   });
 
-  test('跟底需要无选区、向下滚动或全历史松手，并在帧后复核窗口版本', () async {
+  test('跟底需要向下滚动或全历史松手，并在帧后复核窗口版本', () async {
     final env = await openSession();
     final ctrl = env.controller;
     env.transport.input.add(TransportInput(Uint8List.fromList([1])));
     await eventually(() => env.session.latestSequence != null);
     ctrl.enterLiveFollow();
     ctrl.enterBrowseMode();
-    DebugTailAction action({bool drag = false, bool selected = false}) =>
+    DebugTailAction action({bool drag = false}) =>
         ctrl.tailAction(
           extentAfter: 0,
-          hasSelection: selected,
           towardsLatest: false,
           dragEnded: drag,
         );
     expect(action(), DebugTailAction.none);
     expect(action(drag: true), DebugTailAction.follow);
-    expect(action(drag: true, selected: true), DebugTailAction.none);
     final revision = ctrl.windowRevision;
-    expect(ctrl.canCommitFollow(revision, hasSelection: false), isTrue);
-    expect(ctrl.canCommitFollow(revision, hasSelection: true), isFalse);
+    expect(ctrl.canCommitFollow(revision), isTrue);
     ctrl.resetWindow(follow: false);
-    expect(ctrl.canCommitFollow(revision, hasSelection: false), isFalse);
+    expect(ctrl.canCommitFollow(revision), isFalse);
   });
 
   test('跨磁盘历史翻页、检索与代际重置守卫在控制器接口上工作正常', () async {
@@ -124,7 +121,6 @@ void main() {
       expect(
         ctrl.tailAction(
           extentAfter: 0,
-          hasSelection: false,
           towardsLatest: true,
           dragEnded: drag,
         ),
@@ -145,6 +141,18 @@ void main() {
     expect(landed!.fromDisk, isTrue);
     expect(landed!.sequence, 400);
     expect(ctrl.containsSequence(400), isTrue);
+
+    // 发起读页后立即反向。旧请求不能重排窗口或消耗新方向的锚点。
+    final originalFirst = ctrl.windowRecords.first.sequence;
+    var older = true;
+    final pending = ctrl.loadAdjacentPage(
+      older: true,
+      visibleAnchorSequence: () => fail('已反向，不应再采集旧方向的锚点'),
+      stillBrowsing: () => older,
+    );
+    older = false;
+    expect(await pending, isNull);
+    expect(ctrl.windowRecords.first.sequence, originalFirst);
 
     // 向更旧方向补页并最终触达历史起点
     final olderOutcome = await ctrl.loadAdjacentPage(
@@ -223,7 +231,7 @@ void main() {
     // 暂停态下发起按序号跳转自动恢复并进入 seeking 状态
     ctrl.pause();
     expect(
-      ctrl.onSessionEvent(isLoading: false, hasSelection: false),
+      ctrl.onSessionEvent(isLoading: false),
       DebugSessionEventAction.none,
     );
     expect(ctrl.beginSeekToSequence(5), isTrue);

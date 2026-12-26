@@ -31,6 +31,23 @@ struct ListProbesResp {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct ChipDto {
+    manufacturer: String,
+    name: String,
+    core: String,
+    flash_bytes: u64,
+    ram_bytes: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ListChipsResp {
+    ok: bool,
+    chips: Vec<ChipDto>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct ChannelDto {
     index: usize,
     name: String,
@@ -563,13 +580,57 @@ fn cmd_attach(raw_args: &[String]) {
     }
 }
 
+fn cmd_list_chips() {
+    let registry = probe_rs::config::Registry::from_builtin_families();
+    let mut chips = Vec::new();
+    for family in registry.families() {
+        let manufacturer = family
+            .manufacturer
+            .as_ref()
+            .and_then(|m| m.get())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| family.name.clone());
+        for variant in &family.variants {
+            let core = variant
+                .cores
+                .first()
+                .map(|c| format!("{:?}", c.core_type))
+                .unwrap_or_else(|| "Other".to_string());
+            let mut flash_bytes: u64 = 0;
+            let mut ram_bytes: u64 = 0;
+            for region in &variant.memory_map {
+                match region {
+                    probe_rs::config::MemoryRegion::Nvm(nvm) => {
+                        flash_bytes = flash_bytes.saturating_add(nvm.range.end.saturating_sub(nvm.range.start));
+                    }
+                    probe_rs::config::MemoryRegion::Ram(ram) => {
+                        ram_bytes = ram_bytes.saturating_add(ram.range.end.saturating_sub(ram.range.start));
+                    }
+                    _ => {}
+                }
+            }
+            chips.push(ChipDto {
+                manufacturer: manufacturer.clone(),
+                name: variant.name.clone(),
+                core,
+                flash_bytes,
+                ram_bytes,
+            });
+        }
+    }
+    let resp = ListChipsResp { ok: true, chips };
+    let _ = serde_json::to_writer(io::stdout().lock(), &resp);
+    let _ = writeln!(io::stdout().lock());
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(|s| s.as_str()) {
         Some("list-probes") => cmd_list_probes(),
+        Some("list-chips") => cmd_list_chips(),
         Some("attach") => cmd_attach(&args[1..]),
         _ => {
-            emit_error("用法: clovecom_rtt_probe list-probes | attach --target <chip> ...");
+            emit_error("用法: clovecom_rtt_probe list-probes | list-chips | attach --target <chip> ...");
             std::process::exit(2);
         }
     }

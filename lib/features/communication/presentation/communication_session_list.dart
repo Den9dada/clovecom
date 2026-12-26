@@ -62,7 +62,11 @@ Future<void> showSessionContextMenu({
   );
   if (!context.mounted || action == null) return;
   if (action == _SessionAction.create) {
-    await showSessionConfigureDialog(context: context, sessions: sessions);
+    await showSessionConfigureDialog(
+      context: context,
+      sessions: sessions,
+      targetGroup: targetGroup,
+    );
     return;
   }
   final current = findById(connection!.id);
@@ -108,7 +112,9 @@ Future<void> showSessionConfigureDialog({
   required BuildContext context,
   required CommunicationSessions sessions,
   ConnectionSnapshot? connection,
+  SessionGroup? targetGroup,
 }) {
+  final hostContext = context;
   final runtime = sessions.runtime;
   ConnectionSnapshot? findById(String id) =>
       runtime.snapshot.connections.where((item) => item.id == id).firstOrNull;
@@ -168,6 +174,19 @@ Future<void> showSessionConfigureDialog({
               sessions.setTagIcon(value.id, iconDraft);
             }
             Navigator.pop(context);
+            if (definition == null) {
+              final group = targetGroup ?? sessions.layout.groups.first;
+              unawaited(
+                sessions.connect(value.id, group).catchError((Object failure) {
+                  if (hostContext.mounted) {
+                    showFluentToast(
+                      failure.toString(),
+                      kind: FluentToastKind.error,
+                    );
+                  }
+                }),
+              );
+            }
           },
           builder: (save, fields) => Center(
             child: Padding(
@@ -306,7 +325,7 @@ Future<void> showSessionConfigureDialog({
                             if (editable) ...[
                               const SizedBox(width: 8),
                               FluentButton(
-                                label: '保存',
+                                label: definition == null ? '连接' : '保存',
                                 variant: FluentButtonVariant.accent,
                                 onPressed: () {
                                   if (error != null) {
@@ -659,78 +678,85 @@ class _SessionListRowState extends State<_SessionListRow> {
           },
         ),
       },
-      child: ColoredBox(
-        key: ValueKey('session-list-${connection.id}'),
-        color: _showFocus || _selected
-            ? Color.alphaBlend(tokens.accentSubtle, tokens.bgSidebar)
-            : _hovered
-            ? Color.alphaBlend(tokens.bgHover, tokens.bgSidebar)
-            : tokens.bgSidebar,
-        child: Semantics(
-          container: true,
-          excludeSemantics: true,
-          label: connection.name,
-          selected: _selected,
-          button: true,
-          onTap: widget.onOpen,
-          child: MouseRegion(
-            cursor: SystemMouseCursors.click,
-            onEnter: (_) {
-              if (!_hovered) setState(() => _hovered = true);
-            },
-            onExit: (_) {
-              if (_hovered) setState(() => _hovered = false);
-            },
-            child: Listener(
-              behavior: HitTestBehavior.opaque,
-              onPointerDown: (event) =>
-                  widget.onPointerDown(event, connection.id),
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onSecondaryTapUp: (event) =>
-                    widget.onSecondaryTapUp(event.globalPosition, connection),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: SizedBox(
-                    height: 30,
-                    child: Row(
-                      children: [
-                        SizedBox.square(
-                          dimension: 14,
-                          child: Center(
-                            child:
-                                tagIcon == CommunicationSessions.defaultTagIcon
-                                ? SizedBox.square(
-                                    dimension: 7,
-                                    child: ColoredBox(
-                                      key: ValueKey(
-                                        'session-list-label-${connection.id}',
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        child: ClipRRect(
+          borderRadius: FluentRadius.mdBorder,
+          child: ColoredBox(
+            key: ValueKey('session-list-${connection.id}'),
+            color: _showFocus || _selected
+                ? Color.alphaBlend(tokens.accentSubtle, tokens.bgSidebar)
+                : _hovered
+                ? Color.alphaBlend(tokens.bgHover, tokens.bgSidebar)
+                : tokens.bgSidebar,
+            child: Semantics(
+              container: true,
+              excludeSemantics: true,
+              label: connection.name,
+              selected: _selected,
+              button: true,
+              onTap: widget.onOpen,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                onEnter: (_) {
+                  if (!_hovered) setState(() => _hovered = true);
+                },
+                onExit: (_) {
+                  if (_hovered) setState(() => _hovered = false);
+                },
+                child: Listener(
+                  behavior: HitTestBehavior.opaque,
+                  onPointerDown: (event) =>
+                      widget.onPointerDown(event, connection.id),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onSecondaryTapUp: (event) =>
+                        widget.onSecondaryTapUp(event.globalPosition, connection),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: SizedBox(
+                        height: 28,
+                        child: Row(
+                          children: [
+                            SizedBox.square(
+                              dimension: 14,
+                              child: Center(
+                                child:
+                                    tagIcon ==
+                                        CommunicationSessions.defaultTagIcon
+                                    ? SizedBox.square(
+                                        dimension: 7,
+                                        child: ColoredBox(
+                                          key: ValueKey(
+                                            'session-list-label-${connection.id}',
+                                          ),
+                                          color: tagColor,
+                                        ),
+                                      )
+                                    : Icon(
+                                        sessionTagIconData(tagIcon),
+                                        key: ValueKey(
+                                          'session-list-label-${connection.id}',
+                                        ),
+                                        size: 13,
+                                        color: tagColor,
                                       ),
-                                      color: tagColor,
-                                    ),
-                                  )
-                                : Icon(
-                                    sessionTagIconData(tagIcon),
-                                    key: ValueKey(
-                                      'session-list-label-${connection.id}',
-                                    ),
-                                    size: 13,
-                                    color: tagColor,
-                                  ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            connection.name,
-                            overflow: TextOverflow.ellipsis,
-                            style: fluentText(
-                              size: FluentFontSizes.bodySm,
-                              color: tokens.textPrimary,
+                              ),
                             ),
-                          ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                connection.name,
+                                overflow: TextOverflow.ellipsis,
+                                style: fluentText(
+                                  size: FluentFontSizes.bodySm,
+                                  color: tokens.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),

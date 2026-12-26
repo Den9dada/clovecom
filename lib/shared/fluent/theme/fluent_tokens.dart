@@ -30,6 +30,9 @@ abstract final class FluentRadius {
   /// 浮层、弹窗、卡片、独立分组容器。
   static const double overlay = 8;
 
+  /// 主壳层浮岛区域容器（侧边栏卡片、主工作区卡片）。
+  static const double shell = 10;
+
   /// 全圆角胶囊/圆点。
   static const double full = 999;
 
@@ -40,6 +43,9 @@ abstract final class FluentRadius {
   static const BorderRadius mdBorder = BorderRadius.all(Radius.circular(md));
   static const BorderRadius overlayBorder = BorderRadius.all(
     Radius.circular(overlay),
+  );
+  static const BorderRadius shellBorder = BorderRadius.all(
+    Radius.circular(shell),
   );
   static const BorderRadius fullBorder = BorderRadius.all(
     Radius.circular(full),

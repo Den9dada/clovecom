@@ -64,7 +64,6 @@ void main() {
         model.evaluateTailTransition(
           tailLayout: false,
           following: true,
-          hasSelection: false,
           minScrollExtent: 0,
           maxScrollExtent: 120,
         ),
@@ -74,7 +73,6 @@ void main() {
         model.evaluateTailTransition(
           tailLayout: true,
           following: true,
-          hasSelection: false,
           minScrollExtent: 0,
           maxScrollExtent: 0,
         ),
@@ -83,8 +81,7 @@ void main() {
       expect(
         model.evaluateTailTransition(
           tailLayout: false,
-          following: true,
-          hasSelection: true,
+          following: false,
           minScrollExtent: 0,
           maxScrollExtent: 120,
         ),

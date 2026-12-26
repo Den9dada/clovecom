@@ -13,6 +13,7 @@ import 'package:flutter/widgets.dart';
 import '../theme/fluent_icons.dart';
 import '../theme/fluent_theme.dart';
 import '../theme/fluent_tokens.dart';
+import '../../workbench/window_chrome_insets.dart';
 import 'fluent_interaction.dart';
 import 'fluent_tooltip.dart';
 
@@ -1472,19 +1473,43 @@ class FluentSubTabBar extends StatelessWidget {
     required this.selectedId,
     required this.onSelected,
     this.trailing,
+    this.adaptWindowChrome = false,
   });
 
   final List<FluentSubTabItem> items;
   final String selectedId;
   final ValueChanged<String> onSelected;
   final Widget? trailing;
+  final bool adaptWindowChrome;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.fluentTokens;
+    final chrome = adaptWindowChrome
+        ? WindowChromeInsets.of(context)
+        : WindowChromeInsetsData.zero;
+    final barHeight = adaptWindowChrome && chrome.topBarHeight > 0
+        ? chrome.topBarHeight
+        : FluentControlHeight.bar;
+    final tabScroll = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final item in items)
+            _FluentSubTabButton(
+              item: item,
+              selected: item.id == selectedId,
+              onTap: () => onSelected(item.id),
+            ),
+        ],
+      ),
+    );
     return Container(
-      height: FluentControlHeight.bar,
-      padding: const EdgeInsets.symmetric(horizontal: FluentSpacing.s12),
+      height: barHeight,
+      padding: EdgeInsets.only(
+        left: FluentSpacing.s12 + chrome.leadingInset,
+        right: FluentSpacing.s12 + chrome.trailingInset,
+      ),
       decoration: BoxDecoration(
         color: tokens.bgPanel,
         border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
@@ -1492,19 +1517,15 @@ class FluentSubTabBar extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final item in items)
-                    _FluentSubTabButton(
-                      item: item,
-                      selected: item.id == selectedId,
-                      onTap: () => onSelected(item.id),
-                    ),
-                ],
-              ),
-            ),
+            child: adaptWindowChrome
+                ? Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      const Positioned.fill(child: WindowDragArea()),
+                      Align(alignment: Alignment.centerLeft, child: tabScroll),
+                    ],
+                  )
+                : tabScroll,
           ),
           if (trailing != null) ...[
             const SizedBox(width: FluentSpacing.s8),

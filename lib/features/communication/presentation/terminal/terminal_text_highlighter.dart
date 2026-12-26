@@ -20,6 +20,9 @@ List<TextSpan>? buildTerminalTextSpans(
 
 final _ansiSgrPattern = RegExp(r'\x1B\[([0-9;]*)m');
 
+/// 与终端着色使用同一规则，确保选区字符偏移不计算不可见的颜色指令。
+String terminalPlainText(String data) => data.replaceAll(_ansiSgrPattern, '');
+
 List<TextSpan>? _parseAnsiSgr(
   String data, {
   required TerminalColorScheme scheme,

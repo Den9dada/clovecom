@@ -306,45 +306,13 @@ class SessionSendBarState extends State<SessionSendBar> {
     showFluentToast(outcome.errorMessage!, kind: FluentToastKind.error);
   }
 
-  Future<void> _editLoopInterval() async {
-    final controller = TextEditingController(text: '${display.loopMs}');
-    try {
-      final value = await showFluentDialog<int>(
-        context: context,
-        builder: (context) => FluentDialog(
-          maxWidth: 340,
-          title: const Text('循环发送间隔'),
-          content: FluentTextBox(
-            controller: controller,
-            autofocus: true,
-            label: '毫秒',
-            keyboardType: TextInputType.number,
-            onSubmitted: (text) => Navigator.pop(context, int.tryParse(text)),
-          ),
-          actions: [
-            FluentButton(
-              label: '取消',
-              onPressed: () => Navigator.pop(context),
-            ),
-            FluentButton(
-              label: '确定',
-              variant: FluentButtonVariant.accent,
-              onPressed: () =>
-                  Navigator.pop(context, int.tryParse(controller.text)),
-            ),
-          ],
-        ),
-      );
-      if (!mounted || value == null) return;
-      final error = _controller.setLoopMs(value);
-      if (error != null) {
-        showFluentToast(error, kind: FluentToastKind.error);
-        return;
-      }
-      widget.saveDisplay();
-    } finally {
-      controller.dispose();
-    }
+  String? _updateLoopIntervalInline(String raw) {
+    final parsed = int.tryParse(raw.trim());
+    if (parsed == null) return '请输入有效的整数毫秒';
+    final error = _controller.setLoopMs(parsed);
+    if (error != null) return error;
+    widget.saveDisplay();
+    return null;
   }
 
   Future<void> _openComposer() => showFluentDialog<void>(
@@ -558,9 +526,16 @@ class SessionSendBarState extends State<SessionSendBar> {
           _loop ? '停止循环发送' : '开始循环发送',
           (_canSend || _loop) ? _toggleLoop : null,
         ),
-        sessionMenuCommand(
-          '循环间隔 · ${display.loopMs} ms',
-          () => unawaited(_editLoopInterval()),
+        FluentMenuEditableItem<void>(
+          key: const ValueKey('session-loop-interval-item'),
+          inputKey: const ValueKey('session-loop-interval-input'),
+          submitKey: const ValueKey('session-loop-interval-save'),
+          label: '循环间隔',
+          value: '${display.loopMs}',
+          suffix: 'ms',
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          onSubmit: _updateLoopIntervalInline,
         ),
       ]),
       sessionSubmenu(history.isEmpty ? '发送历史' : '发送历史 (${history.length})', [

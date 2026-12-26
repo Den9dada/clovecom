@@ -1,54 +1,113 @@
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../shared/fluent/fluent.dart';
+import '../../shared/workbench/window_chrome_insets.dart';
 import '../application/app_update.dart';
 import 'app_update_menu_button.dart';
 
 const Color _kTransparent = Color(0x00000000);
 
-/// 无 logo 标题栏（纯 Fluent 2，支持 Win11 22H2+ 真系统 Mica 透出）。
-class DesktopTitleBar extends StatefulWidget {
-  const DesktopTitleBar({
+/// 方案 A 顶栏高度（供左侧边栏头部、右侧主卡片顶栏与窗口控制区对齐）。
+const double kDesktopChromeTopBarHeight = 40;
+
+/// 左侧边栏折叠后，右侧主卡片左上角单个折叠按键预留宽度。
+const double kCollapsedSidebarToggleInset = 40;
+
+/// 方案 A 右上角内嵌胶囊窗口三键总宽（3×34 + 2×2 + 右边距 6 + 左侧呼吸间距 4）。
+const double kDesktopCaptionButtonsInset = 116;
+
+/// 左侧边栏顶部融合区：承载原窗口标题栏左侧的「收起导航」与「更新」按键及窗口拖拽区。
+class DesktopSidebarHeader extends StatelessWidget {
+  const DesktopSidebarHeader({
     super.key,
-    required this.navigationExpanded,
-    required this.onMenu,
+    required this.onCollapse,
     this.updateController,
     this.onExitForUpdate,
   });
 
-  final bool navigationExpanded;
-  final VoidCallback onMenu;
+  final VoidCallback onCollapse;
   final AppUpdateController? updateController;
   final Future<void> Function()? onExitForUpdate;
 
   @override
-  State<DesktopTitleBar> createState() => _DesktopTitleBarState();
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return SizedBox(
+      height: kDesktopChromeTopBarHeight,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 1),
+          child: Row(
+            children: [
+              const SizedBox(width: 6),
+              FluentButton.icon(
+                key: const ValueKey('sidebar-collapse-button'),
+                icon: FluentAppIcons.menu,
+                tooltip: '收起导航',
+                onPressed: onCollapse,
+              ),
+              if (updateController case final controller?) ...[
+                const SizedBox(width: 4),
+                AppUpdateMenuButton(
+                  controller: controller,
+                  onExit: onExitForUpdate ?? () async {},
+                ),
+              ],
+              const Expanded(child: WindowDragArea()),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _DesktopTitleBarState extends State<DesktopTitleBar> with WindowListener {
+/// 方案 A 右上角内嵌胶囊窗口控制三键（仅保留最小化 / 最大化 / 关闭）。
+class DesktopWindowCaptionButtons extends StatefulWidget {
+  const DesktopWindowCaptionButtons({super.key});
+
+  @override
+  State<DesktopWindowCaptionButtons> createState() =>
+      _DesktopWindowCaptionButtonsState();
+}
+
+class _DesktopWindowCaptionButtonsState
+    extends State<DesktopWindowCaptionButtons>
+    with WindowListener {
   bool _maximized = false;
-  bool get _desktop =>
-      !kIsWeb &&
-      {
-        TargetPlatform.windows,
-        TargetPlatform.linux,
-        TargetPlatform.macOS,
-      }.contains(defaultTargetPlatform);
 
   @override
   void initState() {
     super.initState();
-    if (_desktop) windowManager.addListener(this);
+    if (WindowDragArea.isDesktop) {
+      windowManager.addListener(this);
+      _syncMaximizedState();
+    }
+  }
+
+  Future<void> _syncMaximizedState() async {
+    try {
+      final maximized = await windowManager.isMaximized();
+      if (mounted && maximized != _maximized) {
+        setState(() => _maximized = maximized);
+      }
+    } catch (_) {
+      // Widget 测试环境无原生 window_manager 通道时忽略。
+    }
   }
 
   @override
   void dispose() {
-    if (_desktop) windowManager.removeListener(this);
+    if (WindowDragArea.isDesktop) {
+      windowManager.removeListener(this);
+    }
     super.dispose();
   }
 
@@ -66,6 +125,53 @@ class _DesktopTitleBarState extends State<DesktopTitleBar> with WindowListener {
     }
   }
 
+  @override
+  Widget build(BuildContext context) {
+    if (!WindowDragArea.isDesktop) return const SizedBox.shrink();
+    return SizedBox(
+      height: kDesktopChromeTopBarHeight,
+      child: Padding(
+        padding: const EdgeInsets.only(left: 4, right: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            _WindowCaptionPillButton(
+              tooltip: '最小化',
+              icon: FluentAppIcons.windowMinimize,
+              onPressed: () => windowManager.minimize(),
+            ),
+            const SizedBox(width: 2),
+            _WindowCaptionPillButton(
+              tooltip: _maximized ? '还原' : '最大化',
+              icon: _maximized
+                  ? FluentAppIcons.windowRestore
+                  : FluentAppIcons.windowMaximize,
+              onPressed: _toggleMaximize,
+            ),
+            const SizedBox(width: 2),
+            _WindowCaptionPillButton(
+              tooltip: '关闭',
+              icon: FluentAppIcons.close,
+              isClose: true,
+              onPressed: () => windowManager.close(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 右下角状态栏外观主题菜单按钮（完整保留 Winc 主题与自定义 JSON 主题功能）。
+class AppThemeMenuButton extends StatefulWidget {
+  const AppThemeMenuButton({super.key});
+
+  @override
+  State<AppThemeMenuButton> createState() => _AppThemeMenuButtonState();
+}
+
+class _AppThemeMenuButtonState extends State<AppThemeMenuButton> {
   static const _themeJsonTypeGroup = XTypeGroup(
     label: 'Winc 主题配置 (JSON)',
     extensions: ['json'],
@@ -147,108 +253,58 @@ class _DesktopTitleBarState extends State<DesktopTitleBar> with WindowListener {
 
   @override
   Widget build(BuildContext context) {
-    final fluent = context.fluent;
-    final tokens = fluent.tokens;
     final appTheme = FluentThemeScope.maybeOf(context);
-    return SizedBox(
-      height: 40,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: fluent.micaActive ? _kTransparent : tokens.bgSidebar,
-          border: fluent.micaActive
-              ? null
-              : Border(bottom: BorderSide(color: tokens.borderSubtle)),
-        ),
+    if (appTheme == null) return const SizedBox.shrink();
+    final tokens = context.tokens;
+    return FluentMenuButton<String>(
+      key: const ValueKey('app-theme-button'),
+      alignEnd: true,
+      minWidth: 188,
+      tooltip: '外观：${appTheme.activeTheme.name}（${appTheme.modeLabel}）',
+      entriesBuilder: () => buildFluentThemeMenuEntries(
+        mode: appTheme.mode,
+        lightThemeId: appTheme.lightTheme.id,
+        darkThemeId: appTheme.darkTheme.id,
+        lightThemes: appTheme.themesForBrightness(dark: false),
+        darkThemes: appTheme.themesForBrightness(dark: true),
+        onModeChanged: appTheme.setMode,
+        onLightThemeChanged: appTheme.setLightTheme,
+        onDarkThemeChanged: appTheme.setDarkTheme,
+        onImportTheme: () => _importCustomTheme(appTheme),
+        onExportTemplate: () => _exportThemeTemplate(appTheme),
+        onOpenThemesDir: () => _openThemesDirectory(appTheme),
+        onReloadThemes: () => _reloadCustomThemes(appTheme),
+      ),
+      child: SizedBox(
+        height: 22,
         child: Padding(
-          padding: fluent.micaActive
-              ? EdgeInsets.zero
-              : const EdgeInsets.only(bottom: 1),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
           child: Row(
-        children: [
-          const SizedBox(width: 8),
-          FluentButton.icon(
-            icon: FluentAppIcons.menu,
-            tooltip: widget.navigationExpanded ? '收起导航' : '展开导航',
-            onPressed: widget.onMenu,
-          ),
-          if (widget.updateController case final updateController?) ...[
-            const SizedBox(width: 4),
-            AppUpdateMenuButton(
-              controller: updateController,
-              onExit: widget.onExitForUpdate ?? () async {},
-            ),
-          ],
-          Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onPanStart: _desktop
-                  ? (_) => windowManager.startDragging()
-                  : null,
-              onDoubleTap: _desktop ? _toggleMaximize : null,
-              child: const SizedBox.expand(),
-            ),
-          ),
-          if (appTheme != null)
-            FluentMenuButton<String>(
-              key: const ValueKey('app-theme-button'),
-              alignEnd: true,
-              minWidth: 188,
-              tooltip:
-                  '外观：${appTheme.activeTheme.name}（${appTheme.modeLabel}）',
-              icon: FluentAppIcons.theme,
-              entriesBuilder: () => buildFluentThemeMenuEntries(
-                mode: appTheme.mode,
-                lightThemeId: appTheme.lightTheme.id,
-                darkThemeId: appTheme.darkTheme.id,
-                lightThemes: appTheme.themesForBrightness(dark: false),
-                darkThemes: appTheme.themesForBrightness(dark: true),
-                onModeChanged: appTheme.setMode,
-                onLightThemeChanged: appTheme.setLightTheme,
-                onDarkThemeChanged: appTheme.setDarkTheme,
-                onImportTheme: () => _importCustomTheme(appTheme),
-                onExportTemplate: () => _exportThemeTemplate(appTheme),
-                onOpenThemesDir: () => _openThemesDirectory(appTheme),
-                onReloadThemes: () => _reloadCustomThemes(appTheme),
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                FluentAppIcons.theme,
+                size: 13,
+                color: tokens.textSecondary,
               ),
-            ),
-          if (_desktop && appTheme != null)
-            Container(
-              key: const ValueKey('title-bar-window-divider'),
-              width: 1,
-              height: 18,
-              margin: const EdgeInsets.symmetric(horizontal: 6),
-              color: tokens.borderSubtle,
-            ),
-          if (_desktop) ...[
-            _WindowCaptionButton(
-              tooltip: '最小化',
-              icon: FluentAppIcons.windowMinimize,
-              onPressed: () => windowManager.minimize(),
-            ),
-            _WindowCaptionButton(
-              tooltip: _maximized ? '还原' : '最大化',
-              icon: _maximized
-                  ? FluentAppIcons.windowRestore
-                  : FluentAppIcons.windowMaximize,
-              onPressed: _toggleMaximize,
-            ),
-            _WindowCaptionButton(
-              tooltip: '关闭',
-              icon: FluentAppIcons.close,
-              isClose: true,
-              onPressed: () => windowManager.close(),
-            ),
-          ],
-          ],
-        ),
+              const SizedBox(width: 5),
+              Text(
+                appTheme.activeTheme.name,
+                style: fluentText(
+                  size: FluentFontSizes.bodySm,
+                  color: tokens.textSecondary,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _WindowCaptionButton extends StatefulWidget {
-  const _WindowCaptionButton({
+class _WindowCaptionPillButton extends StatefulWidget {
+  const _WindowCaptionPillButton({
     required this.tooltip,
     required this.icon,
     required this.onPressed,
@@ -261,10 +317,11 @@ class _WindowCaptionButton extends StatefulWidget {
   final bool isClose;
 
   @override
-  State<_WindowCaptionButton> createState() => _WindowCaptionButtonState();
+  State<_WindowCaptionPillButton> createState() =>
+      _WindowCaptionPillButtonState();
 }
 
-class _WindowCaptionButtonState extends State<_WindowCaptionButton> {
+class _WindowCaptionPillButtonState extends State<_WindowCaptionPillButton> {
   bool _hovered = false;
   bool _pressed = false;
 
@@ -303,12 +360,15 @@ class _WindowCaptionButtonState extends State<_WindowCaptionButton> {
             onTapUp: (_) => setState(() => _pressed = false),
             onTapCancel: () => setState(() => _pressed = false),
             onTap: widget.onPressed,
-            child: ColoredBox(
-              color: bg,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: FluentRadius.mdBorder,
+              ),
               child: SizedBox(
-                width: 44,
-                height: 40,
-                child: Icon(widget.icon, size: 14, color: fg),
+                width: 34,
+                height: 28,
+                child: Icon(widget.icon, size: 13, color: fg),
               ),
             ),
           ),

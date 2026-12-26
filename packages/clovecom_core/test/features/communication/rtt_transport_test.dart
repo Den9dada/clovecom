@@ -26,6 +26,12 @@ void main() {
       final out = parser.process(input);
       expect(ascii.decode(out), 'net-ok!');
       expect(parser.activeTerminal, 1);
+
+      // 多选过滤：同时接收 T0 和 T10，忽略 T1
+      parser.reset();
+      parser.filterTerminals = {0, 10};
+      final multiOut = parser.process(input);
+      expect(ascii.decode(multiOut), 'bootten');
     });
 
     test('handles 0xFF split across consecutive chunks', () {
@@ -266,8 +272,10 @@ void main() {
         const RttRuntimePatch(setVirtualTerminal: true, virtualTerminal: 1),
       );
       final received = <String>[];
+      final receivedPeers = <String?>[];
       final sub = transport.incoming.listen((input) {
         received.add(utf8.decode(input.bytes));
+        receivedPeers.add(input.peer);
       });
       fake.pushRx(Uint8List.fromList([
         ...ascii.encode('drop-t0'),
@@ -276,6 +284,8 @@ void main() {
       ]));
       await Future<void>.delayed(Duration.zero);
       expect(received.join(), 'keep-t1');
+      expect(transport.state.peer, isNull);
+      expect(receivedPeers, everyElement(isNull));
 
       // 2. 目标控制与通道切换
       final haltedSnap = await transport.applyPatch(

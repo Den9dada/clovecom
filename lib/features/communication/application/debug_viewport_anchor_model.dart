@@ -60,15 +60,14 @@ class DebugViewportAnchorModel {
     return false;
   }
 
-  /// 根据当前尾锁状态、滚动度量与选区状态裁决是否需要升降级 `anchor`。
+  /// 根据当前尾锁状态、滚动度量裁决是否需要升降级 `anchor`。
   TailLayoutAction evaluateTailTransition({
     required bool tailLayout,
     required bool following,
-    required bool hasSelection,
     required double minScrollExtent,
     required double maxScrollExtent,
   }) {
-    if (!following || hasSelection) return TailLayoutAction.none;
+    if (!following) return TailLayoutAction.none;
     if (!tailLayout && maxScrollExtent > 0.5) {
       return TailLayoutAction.promote;
     }

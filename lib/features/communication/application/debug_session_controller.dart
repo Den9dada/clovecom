@@ -327,11 +327,10 @@ class DebugSessionController extends ChangeNotifier {
   /// 只有松手恢复需要覆盖全部历史。普通滚动抵达页末时可以继续补页。
   DebugTailAction tailAction({
     required double extentAfter,
-    required bool hasSelection,
     required bool towardsLatest,
     bool dragEnded = false,
   }) {
-    if (!_canResumeFollow(hasSelection) || extentAfter >= 1) {
+    if (!_canResumeFollow || extentAfter >= 1) {
       return DebugTailAction.none;
     }
     if (dragEnded) {
@@ -345,12 +344,12 @@ class DebugSessionController extends ChangeNotifier {
 
   bool get _atLatest => windowRecords.lastOrNull?.sequence == session.latestSequence;
 
-  bool _canResumeFollow(bool hasSelection) =>
-      !_disposed && !_following && session.display.follow && !hasSelection;
+  bool get _canResumeFollow =>
+      !_disposed && !_following && session.display.follow;
 
   /// 帧后重新核对易变状态，防止旧窗口的回调覆盖新的跳转。
-  bool canCommitFollow(int revision, {required bool hasSelection}) =>
-      isCurrentWindow(revision) && _canResumeFollow(hasSelection) && _atLatest;
+  bool canCommitFollow(int revision) =>
+      isCurrentWindow(revision) && _canResumeFollow && _atLatest;
 
   bool containsSequence(int sequence) => _window.containsSequence(sequence);
 
@@ -506,7 +505,6 @@ class DebugSessionController extends ChangeNotifier {
   /// 统一裁决会话数据/发布事件对应的视口动作，收敛状态迁移不变量。
   DebugSessionEventAction onSessionEvent({
     required bool isLoading,
-    required bool hasSelection,
   }) {
     if (_disposed) return DebugSessionEventAction.none;
     if (historyChanged) {
@@ -522,7 +520,7 @@ class DebugSessionController extends ChangeNotifier {
           ? DebugSessionEventAction.seededLatest
           : DebugSessionEventAction.none;
     }
-    if (_following && !hasSelection && shown != latest) {
+    if (_following && shown != latest) {
       return DebugSessionEventAction.refreshLive;
     }
     if (consumePublicationAdvance()) {
@@ -559,12 +557,10 @@ class DebugSessionController extends ChangeNotifier {
   /// 实时跟随态刷新窗口；返回 `true` 表示视口需要重建。
   bool refreshLiveWindow({
     required int hexAsciiStride,
-    required bool hasSelection,
   }) {
     if (_disposed ||
         _paused ||
         !_following ||
-        hasSelection ||
         historyChanged ||
         _window.records.lastOrNull?.sequence == session.latestSequence) {
       return false;

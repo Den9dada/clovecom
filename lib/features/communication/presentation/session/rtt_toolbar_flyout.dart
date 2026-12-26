@@ -159,11 +159,38 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
   String get _capsuleLabel {
     final s = _effective;
     final ch = s.upChannel;
-    final vt = ch == 0
-        ? (s.virtualTerminal == null ? 'All' : 'T${s.virtualTerminal}')
-        : 'Raw';
+    String vt;
+    if (ch != 0) {
+      vt = 'Raw';
+    } else {
+      final selected = s.effectiveVirtualTerminals.toList()..sort();
+      if (selected.isEmpty) {
+        vt = '全部';
+      } else if (selected.length == 1) {
+        vt = 'T${selected.first}';
+      } else if (selected.length == 2) {
+        vt = 'T${selected[0]},T${selected[1]}';
+      } else {
+        vt = '${selected.length} 终端';
+      }
+    }
     final halt = s.halted ? ' · Halt' : '';
     return 'Ch$ch · $vt$halt';
+  }
+
+  void _toggleVirtualTerminal(int terminalId) {
+    final next = Set<int>.from(_effective.effectiveVirtualTerminals);
+    if (!next.add(terminalId)) {
+      next.remove(terminalId);
+    }
+    unawaited(
+      _patchRuntime(
+        RttRuntimePatch(
+          setVirtualTerminals: true,
+          virtualTerminals: next,
+        ),
+      ),
+    );
   }
 
   Widget _buildFlyoutCard(BuildContext context) {
@@ -217,8 +244,9 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
                       ),
                       Text(
                         _connected ? '已连接' : '未连接',
-                        style: fluentMono(
+                        style: fluentText(
                           size: FluentFontSizes.bodyXs,
+                          weight: FontWeight.w500,
                           color: _connected
                               ? tokens.statusSuccess
                               : tokens.textMuted,
@@ -284,66 +312,84 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
                   : null,
             ),
 
-            // 3. Channel 0 虚拟终端 4×4 过滤网格
+            // 3. Channel 0 虚拟终端 4×4 过滤网格（支持单选/多选，再次点击取消）
             if (s.upChannel == 0) ...[
               const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '虚拟终端过滤 (Ch0)',
-                      style: fluentText(
-                        size: FluentFontSizes.bodyXs,
-                        weight: FontWeight.w600,
-                        color: tokens.textMuted,
-                      ),
-                    ),
-                  ),
-                  _vtChip(
-                    context,
-                    label: '全部',
-                    selected: s.virtualTerminal == null,
-                    onTap: _connected
-                        ? () => unawaited(
-                            _patchRuntime(
-                              const RttRuntimePatch(
-                                setVirtualTerminal: true,
-                                virtualTerminal: null,
+              Builder(
+                builder: (context) {
+                  final selectedTerminals = s.effectiveVirtualTerminals;
+                  final isAll = selectedTerminals.isEmpty;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              isAll
+                                  ? '虚拟终端过滤 (Ch0)'
+                                  : '虚拟终端过滤 (已选 ${selectedTerminals.length} 项)',
+                              overflow: TextOverflow.ellipsis,
+                              style: fluentText(
+                                size: FluentFontSizes.bodyXs,
+                                weight: FontWeight.w600,
+                                color: tokens.textMuted,
                               ),
                             ),
-                          )
-                        : null,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              for (var row = 0; row < 4; row++) ...[
-                if (row > 0) const SizedBox(height: 4),
-                Row(
-                  children: [
-                    for (var col = 0; col < 4; col++) ...[
-                      if (col > 0) const SizedBox(width: 4),
-                      Expanded(
-                        child: _vtChip(
-                          context,
-                          label: 'T${row * 4 + col}',
-                          selected: s.virtualTerminal == row * 4 + col,
-                          onTap: _connected
-                              ? () => unawaited(
-                                  _patchRuntime(
-                                    RttRuntimePatch(
-                                      setVirtualTerminal: true,
-                                      virtualTerminal: row * 4 + col,
+                          ),
+                          const SizedBox(width: 8),
+                          _vtChip(
+                            context,
+                            key: ValueKey('rtt-vt-all-${widget.session.id}'),
+                            label: '全部',
+                            mono: false,
+                            horizontalPadding: 10,
+                            selected: isAll,
+                            onTap: _connected && !isAll
+                                ? () => unawaited(
+                                    _patchRuntime(
+                                      const RttRuntimePatch(
+                                        setVirtualTerminals: true,
+                                        virtualTerminals: {},
+                                      ),
                                     ),
-                                  ),
-                                )
-                              : null,
-                        ),
+                                  )
+                                : null,
+                          ),
+                        ],
                       ),
+                      const SizedBox(height: 6),
+                      for (var row = 0; row < 4; row++) ...[
+                        if (row > 0) const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            for (var col = 0; col < 4; col++) ...[
+                              if (col > 0) const SizedBox(width: 4),
+                              Expanded(
+                                child: _vtChip(
+                                  context,
+                                  key: ValueKey(
+                                    'rtt-vt-${row * 4 + col}-${widget.session.id}',
+                                  ),
+                                  label: 'T${row * 4 + col}',
+                                  selected: selectedTerminals.contains(
+                                    row * 4 + col,
+                                  ),
+                                  onTap: _connected
+                                      ? () => _toggleVirtualTerminal(
+                                          row * 4 + col,
+                                        )
+                                      : null,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ],
                     ],
-                  ],
-                ),
-              ],
+                  );
+                },
+              ),
             ],
 
             // 4. 目标芯片控制（Reset / Halt / 重扫 CB）
@@ -444,33 +490,50 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
 
   Widget _vtChip(
     BuildContext context, {
+    Key? key,
     required String label,
     required bool selected,
     required VoidCallback? onTap,
+    bool mono = true,
+    double horizontalPadding = 6,
   }) {
     final tokens = context.fluentTokens;
     return SizedBox(
-      height: 22,
+      height: 24,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: selected ? tokens.accentFill : tokens.bgSidebar,
+          color: selected ? tokens.accentSubtle : tokens.bgSidebar,
           borderRadius: FluentRadius.smBorder,
           border: Border.all(
-            color: selected ? tokens.accentFill : tokens.borderSubtle,
+            color: selected ? tokens.accentPrimary : tokens.borderSubtle,
           ),
         ),
         child: FluentInteraction(
+          key: key,
           semanticsButton: true,
           semanticsLabel: '虚拟终端 $label',
           borderRadius: FluentRadius.smBorder,
           onTap: onTap,
-          child: Center(
-            child: Text(
-              label,
-              style: fluentMono(
-                size: FluentFontSizes.bodyXs,
-                weight: selected ? FontWeight.w600 : FontWeight.w400,
-                color: selected ? tokens.accentFillFg : tokens.textPrimary,
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+            child: Center(
+              child: Text(
+                label,
+                style: mono
+                    ? fluentMono(
+                        size: FluentFontSizes.bodyXs,
+                        weight: selected ? FontWeight.w600 : FontWeight.w400,
+                        color: selected
+                            ? tokens.accentPrimary
+                            : tokens.textPrimary,
+                      )
+                    : fluentText(
+                        size: FluentFontSizes.bodySm,
+                        weight: selected ? FontWeight.w600 : FontWeight.w400,
+                        color: selected
+                            ? tokens.accentPrimary
+                            : tokens.textPrimary,
+                      ),
               ),
             ),
           ),

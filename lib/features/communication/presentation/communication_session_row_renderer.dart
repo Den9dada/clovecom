@@ -159,13 +159,23 @@ class _SessionRowRenderer {
         : Text(data, softWrap: style.wrap, style: baseStyle);
     // 同一配置可以挂载到多个选择节点，行内状态由各自的元素持有。
     if (reusable) _lastSentText = text;
+    final marked = _MarkedText(
+      id: row.id,
+      marks: textSelection.marks,
+      color:
+          style.scheme.selection ??
+          (style.scheme.isDark
+              ? FluentDesignTokens.fallbackDark.accentSubtle
+              : FluentDesignTokens.fallbackLight.accentSubtle),
+      child: text,
+    );
     final Widget horizontalContent = useFastHorizontalPaint
         ? _HorizontalTextPaint(
             selection: textSelection,
             layouts: textLayouts,
-            child: text,
+            child: marked,
           )
-        : text;
+        : marked;
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: _lineHorizontalPadding,
@@ -178,8 +188,104 @@ class _SessionRowRenderer {
               onCtrlWheelZoom: onCtrlWheelZoom,
               child: horizontalContent,
             )
-          : text,
+          : marked,
     );
+  }
+}
+
+/// 只用当前段落的排版定位字符，不保存屏幕坐标，也不依赖段落自身的选区。
+class _MarkedText extends SingleChildRenderObjectWidget {
+  const _MarkedText({
+    required this.id,
+    required this.marks,
+    required this.color,
+    required super.child,
+  });
+
+  final SessionRowId id;
+  final DebugTextMarks marks;
+  final Color color;
+
+  @override
+  _RenderMarkedText createRenderObject(BuildContext context) =>
+      _RenderMarkedText(id, marks, color);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderMarkedText renderObject,
+  ) {
+    renderObject.update(id, marks, color);
+  }
+}
+
+class _RenderMarkedText extends RenderProxyBox {
+  _RenderMarkedText(this._id, this._marks, this._color);
+
+  SessionRowId _id;
+  DebugTextMarks _marks;
+  Color _color;
+  TextMark? _mark;
+  bool get marked => _mark != null;
+
+  void update(SessionRowId id, DebugTextMarks marks, Color color) {
+    if (_marks != marks) {
+      if (attached) _marks.removeListener(_sync);
+      _marks = marks;
+      if (attached) _marks.addListener(_sync);
+    }
+    _id = id;
+    if (_color != color) {
+      _color = color;
+      markNeedsPaint();
+    }
+    _sync();
+  }
+
+  void _sync() {
+    final next = _marks[_id];
+    if (_mark == next) return;
+    _mark = next;
+    markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _marks.addListener(_sync);
+    _sync();
+  }
+
+  @override
+  void detach() {
+    _marks.removeListener(_sync);
+    super.detach();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final mark = _mark;
+    if (mark != null) {
+      var node = child;
+      while (node is RenderProxyBox) {
+        node = node.child;
+      }
+      final text = node is RenderParagraph ? node.text.toPlainText() : null;
+      if (node is RenderParagraph &&
+          text != null &&
+          mark.end <= text.length &&
+          text.startsWith(mark.text, mark.start)) {
+        final range = TextSelection(
+          baseOffset: mark.start,
+          extentOffset: mark.end,
+        );
+        final paint = Paint()..color = _color;
+        for (final box in node.getBoxesForSelection(range)) {
+          context.canvas.drawRect(box.toRect().shift(offset), paint);
+        }
+      }
+    }
+    super.paint(context, offset);
   }
 }
 

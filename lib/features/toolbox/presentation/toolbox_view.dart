@@ -122,6 +122,7 @@ class _ToolboxViewState extends State<ToolboxView> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               FluentSubTabBar(
+                adaptWindowChrome: true,
                 selectedId: active.id,
                 onSelected: (id) {
                   final idx = ToolboxToolRegistry.slotOf(id);

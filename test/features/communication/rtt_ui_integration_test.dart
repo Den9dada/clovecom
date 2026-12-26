@@ -1,10 +1,12 @@
 import 'package:clovecom/features/communication/application/communication_sessions.dart';
 import 'package:clovecom/features/communication/presentation/communication_session_workspace.dart';
 import 'package:clovecom/features/communication/presentation/connection_editor.dart';
+import 'package:clovecom/features/communication/presentation/rtt_device_picker_dialog.dart';
 import 'package:clovecom/features/communication/presentation/session/session_send_bar.dart';
 import 'package:clovecom/features/communication/presentation/session/session_toolbar.dart';
 import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
+import 'package:clovecom_core/features/communication/application/communication_transport.dart';
 import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
 import 'package:clovecom_core/shared/transport/connection_definition.dart';
 import 'package:flutter/gestures.dart';
@@ -201,8 +203,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(runtime.snapshot.connections.length, 2);
 
-        // 验证标签页高度与 27px 标签栏一致
-        expect(tester.getSize(tab).height, 27.0);
+        // 验证标签页高度与 34px 标签栏一致
+        expect(tester.getSize(tab).height, 34.0);
       },
     );
 
@@ -277,6 +279,102 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await tester.pumpAndSettle();
         expect(transport.written, isNotEmpty);
+      },
+    );
+
+    testWidgets(
+      'RttDevicePickerDialog supports manufacturer/core/query filtering and selection',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        String? picked;
+        const fakeDevices = [
+          RttTargetDeviceInfo(
+            manufacturer: 'Geehy',
+            name: 'APM32F107VC',
+            core: 'Cortex-M3',
+            flashBytes: 256 * 1024,
+            ramBytes: 64 * 1024,
+          ),
+          RttTargetDeviceInfo(
+            manufacturer: 'ST',
+            name: 'STM32F407VG',
+            core: 'Cortex-M4',
+            flashBytes: 1024 * 1024,
+            ramBytes: 128 * 1024,
+          ),
+          RttTargetDeviceInfo(
+            manufacturer: 'ST',
+            name: 'STM32H743VI',
+            core: 'Cortex-M7',
+            flashBytes: 2 * 1024 * 1024,
+            ramBytes: 1024 * 1024,
+          ),
+        ];
+
+        await tester.pumpWidget(
+          FluentApp(
+            home: Builder(
+              builder: (context) => Center(
+                child: FluentButton(
+                  label: '打开芯片列表',
+                  onPressed: () async {
+                    picked = await showRttDevicePickerDialog(
+                      context: context,
+                      backend: RttBackendKind.jlinkDll,
+                      loader: ({bool forceRefresh = false}) async =>
+                          const RttDeviceCatalogResult(
+                            devices: fakeDevices,
+                            sourceLabel: 'J-Link DLL V1016',
+                          ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('打开芯片列表'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('rtt-device-picker-dialog')),
+          findsOneWidget,
+        );
+        expect(find.text('APM32F107VC'), findsOneWidget);
+        expect(find.text('STM32F407VG'), findsOneWidget);
+
+        // 按厂商筛选 ST
+        await tester.tap(
+          find.byKey(const ValueKey('rtt-device-filter-manufacturer')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('ST').last);
+        await tester.pumpAndSettle();
+        expect(find.text('APM32F107VC'), findsNothing);
+        expect(find.text('STM32F407VG'), findsOneWidget);
+        expect(find.text('STM32H743VI'), findsOneWidget);
+
+        // 按关键词筛选 407 并选中确定
+        await tester.enterText(
+          find.byKey(const ValueKey('rtt-device-filter-query')),
+          '407',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('STM32F407VG'), findsOneWidget);
+        expect(find.text('STM32H743VI'), findsNothing);
+
+        await tester.tap(find.text('STM32F407VG'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('rtt-device-picker-confirm')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(picked, 'STM32F407VG');
       },
     );
   });

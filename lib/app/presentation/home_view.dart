@@ -11,9 +11,13 @@ import '../../shared/fluent/fluent.dart';
 import '../../shared/workbench/page_module_host.dart';
 import '../../shared/workbench/page_module_id.dart';
 import '../../shared/workbench/status_bar_service.dart';
+import '../../shared/workbench/window_chrome_insets.dart';
 import '../application/app_update.dart';
 import 'app_module_registry.dart';
 import 'desktop_title_bar.dart';
+
+const double _kWindowInset = 3;
+const double _kPaneGap = 4;
 
 class HomeView extends StatefulWidget {
   const HomeView({
@@ -127,6 +131,10 @@ class _HomeViewState extends State<HomeView> with WindowListener {
     if (_activeModule != id) setState(() => _activeModule = id);
   }
 
+  void _toggleNavigation() {
+    setState(() => _navigationExpanded = !_navigationExpanded);
+  }
+
   void _resizeNavigation(double delta) {
     final nextRaw =
         ((_navigationDragWidth ?? _navigationWidth.value) + delta).clamp(
@@ -165,77 +173,121 @@ class _HomeViewState extends State<HomeView> with WindowListener {
     final fluent = context.fluent;
     final tokens = fluent.tokens;
     final micaActive = fluent.micaActive;
+    final isDesktop = WindowDragArea.isDesktop;
+
+    final chromeInsets = WindowChromeInsetsData(
+      topBarHeight: kDesktopChromeTopBarHeight,
+      leadingInset: _navigationExpanded ? 0 : kCollapsedSidebarToggleInset,
+      trailingInset: isDesktop ? kDesktopCaptionButtonsInset : 0,
+    );
 
     final workspacePane = DecoratedBox(
       key: const ValueKey('home-content'),
-      decoration: micaActive
-          ? BoxDecoration(
-              color: tokens.bgPanel,
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(8),
-              ),
-              border: Border(
-                top: BorderSide(color: tokens.borderSubtle),
-                left: BorderSide(color: tokens.borderSubtle),
-              ),
-            )
-          : BoxDecoration(color: tokens.bgPanel),
+      decoration: BoxDecoration(
+        color: tokens.bgPanel,
+        borderRadius: FluentRadius.shellBorder,
+        border: Border.all(color: tokens.borderSubtle),
+      ),
       child: Padding(
-        padding: micaActive
-            ? const EdgeInsets.only(top: 1, left: 1)
-            : EdgeInsets.zero,
+        padding: const EdgeInsets.all(1),
         child: ClipRRect(
-          borderRadius: micaActive
-              ? const BorderRadius.only(topLeft: Radius.circular(7))
-              : BorderRadius.zero,
-          clipBehavior: micaActive ? Clip.antiAlias : Clip.none,
-          child: RepaintBoundary(
-            child: PageModuleHost(
-              activeIndex: _modules.indexWhere(
-                (module) => module.id == _activeModule,
-              ),
-              itemCount: _modules.length,
-              itemKeyBuilder: (index) => ValueKey(_modules[index].id),
-              retentionPolicyBuilder: (index) =>
-                  _modules[index].id == PageModuleId.communication
-                  ? PageRetentionPolicy.alwaysMounted
-                  : PageRetentionPolicy.keepAliveAfterFirstVisit,
-              itemBuilder: (context, index) => _modules[index].builder(context),
+          borderRadius: const BorderRadius.all(
+            Radius.circular(FluentRadius.shell - 1),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: WindowChromeInsets(
+            data: chromeInsets,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                RepaintBoundary(
+                  child: PageModuleHost(
+                    activeIndex: _modules.indexWhere(
+                      (module) => module.id == _activeModule,
+                    ),
+                    itemCount: _modules.length,
+                    itemKeyBuilder: (index) => ValueKey(_modules[index].id),
+                    retentionPolicyBuilder: (index) =>
+                        _modules[index].id == PageModuleId.communication
+                        ? PageRetentionPolicy.alwaysMounted
+                        : PageRetentionPolicy.keepAliveAfterFirstVisit,
+                    itemBuilder: (context, index) =>
+                        _modules[index].builder(context),
+                  ),
+                ),
+                // 左侧边栏折叠后，仅在右侧内容区左上角显示单个折叠/展开按键
+                if (!_navigationExpanded)
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    height: kDesktopChromeTopBarHeight,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: Center(
+                        child: FluentButton.icon(
+                          key: const ValueKey('sidebar-expand-button'),
+                          icon: FluentAppIcons.menu,
+                          tooltip: '展开导航',
+                          onPressed: _toggleNavigation,
+                        ),
+                      ),
+                    ),
+                  ),
+                // 方案 A：右上角内嵌胶囊窗口控制三键
+                if (isDesktop)
+                  const Positioned(
+                    top: 0,
+                    right: 0,
+                    height: kDesktopChromeTopBarHeight,
+                    child: DesktopWindowCaptionButtons(),
+                  ),
+              ],
             ),
           ),
         ),
       ),
     );
 
+    final frameColor = micaActive
+        ? tokens.micaChromeSurface(true)
+        : tokens.bgCanvas;
+
     final content = ColoredBox(
-      color: tokens.micaChromeSurface(micaActive),
+      color: frameColor,
       child: Column(
         children: [
-          DesktopTitleBar(
-            navigationExpanded: _navigationExpanded,
-            onMenu: () =>
-                setState(() => _navigationExpanded = !_navigationExpanded),
-            updateController: widget.updateController,
-            onExitForUpdate: widget.onExitForUpdate,
-          ),
           Expanded(
-            child: Row(
-              children: [
-                if (_navigationExpanded)
-                  ValueListenableBuilder<double>(
-                    valueListenable: _navigationWidth,
-                    builder: (context, width, _) => _ModuleNavigation(
-                      key: const ValueKey('home-navigation'),
-                      width: width,
-                      activeModule: _activeModule,
-                      onSelected: _selectModule,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                _kWindowInset,
+                _kWindowInset,
+                _kWindowInset,
+                0,
+              ),
+              child: Row(
+                children: [
+                  if (_navigationExpanded) ...[
+                    ValueListenableBuilder<double>(
+                      valueListenable: _navigationWidth,
+                      builder: (context, width, _) => _ModuleNavigation(
+                        key: const ValueKey('home-navigation'),
+                        width: width,
+                        activeModule: _activeModule,
+                        onSelected: _selectModule,
+                        onCollapse: _toggleNavigation,
+                        updateController: widget.updateController,
+                        onExitForUpdate: widget.onExitForUpdate,
+                      ),
+                    ),
+                    _NavigationResizeGap(
                       onResize: _resizeNavigation,
                       onResizeEnd: _endNavigationResize,
                       onResetWidth: _resetNavigationWidth,
                     ),
-                  ),
-                Expanded(child: workspacePane),
-              ],
+                  ],
+                  Expanded(child: workspacePane),
+                ],
+              ),
             ),
           ),
           _StatusBarWidget(moduleId: _activeModule),
@@ -272,22 +324,21 @@ class _ModuleNavigation extends StatelessWidget {
     required this.width,
     required this.activeModule,
     required this.onSelected,
-    required this.onResize,
-    required this.onResizeEnd,
-    required this.onResetWidth,
+    required this.onCollapse,
+    this.updateController,
+    this.onExitForUpdate,
   });
 
   final double width;
   final PageModuleId activeModule;
   final ValueChanged<PageModuleId> onSelected;
-  final ValueChanged<double> onResize;
-  final VoidCallback onResizeEnd;
-  final VoidCallback onResetWidth;
+  final VoidCallback onCollapse;
+  final AppUpdateController? updateController;
+  final Future<void> Function()? onExitForUpdate;
 
   @override
   Widget build(BuildContext context) {
-    final fluent = context.fluent;
-    final tokens = fluent.tokens;
+    final tokens = context.tokens;
     final children = <Widget>[];
     String? previousGroup;
     for (final module in AppModuleRegistry.modules) {
@@ -295,8 +346,8 @@ class _ModuleNavigation extends StatelessWidget {
         children.add(
           Padding(
             padding: EdgeInsets.fromLTRB(
-              18,
-              previousGroup == null ? 14 : 18,
+              14,
+              previousGroup == null ? 10 : 16,
               12,
               6,
             ),
@@ -319,8 +370,8 @@ class _ModuleNavigation extends StatelessWidget {
           key: ValueKey('navigate-${module.id.name}'),
           selected: selected,
           height: 34,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           onTap: () => onSelected(module.id),
           child: Row(
             children: [
@@ -338,7 +389,7 @@ class _ModuleNavigation extends StatelessWidget {
                   style: fluentText(
                     size: FluentFontSizes.bodyMd,
                     weight: selected ? FontWeight.w600 : FontWeight.w400,
-                    color: selected ? tokens.textPrimary : tokens.textPrimary,
+                    color: tokens.textPrimary,
                   ),
                 ),
               ),
@@ -350,54 +401,78 @@ class _ModuleNavigation extends StatelessWidget {
 
     return SizedBox(
       width: width,
-      child: Stack(
-        children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: fluent.micaActive
-                  ? const Color(0x00000000)
-                  : tokens.bgSidebar,
-              border: fluent.micaActive
-                  ? null
-                  : Border(right: BorderSide(color: tokens.borderSubtle)),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: tokens.bgPanel,
+          borderRadius: FluentRadius.shellBorder,
+          border: Border.all(color: tokens.borderSubtle),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(1),
+          child: ClipRRect(
+            borderRadius: const BorderRadius.all(
+              Radius.circular(FluentRadius.shell - 1),
             ),
-            child: Padding(
-              padding: fluent.micaActive
-                  ? EdgeInsets.zero
-                  : const EdgeInsets.only(right: 1),
-              child: ListView(padding: EdgeInsets.zero, children: children),
-            ),
-          ),
-          Positioned(
-            top: 0,
-            bottom: 0,
-            right: 0,
-            width: 6,
-            child: MouseRegion(
-              cursor: SystemMouseCursors.resizeLeftRight,
-              child: Semantics(
-                container: true,
-                label: '调整导航栏宽度，双击复位',
-                onTap: onResetWidth,
-                child: GestureDetector(
-                  key: const ValueKey('navigation-resize'),
-                  behavior: HitTestBehavior.opaque,
-                  excludeFromSemantics: true,
-                  onDoubleTap: onResetWidth,
-                  onHorizontalDragUpdate: (event) => onResize(event.delta.dx),
-                  onHorizontalDragEnd: (_) => onResizeEnd(),
-                  onHorizontalDragCancel: onResizeEnd,
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                DesktopSidebarHeader(
+                  onCollapse: onCollapse,
+                  updateController: updateController,
+                  onExitForUpdate: onExitForUpdate,
                 ),
-              ),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    children: children,
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
-/// 状态栏 — 自行管理对 [StatusBarService.version] 的监听。
+class _NavigationResizeGap extends StatelessWidget {
+  const _NavigationResizeGap({
+    required this.onResize,
+    required this.onResizeEnd,
+    required this.onResetWidth,
+  });
+
+  final ValueChanged<double> onResize;
+  final VoidCallback onResizeEnd;
+  final VoidCallback onResetWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: _kPaneGap,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.resizeLeftRight,
+        child: Semantics(
+          container: true,
+          label: '调整导航栏宽度，双击复位',
+          onTap: onResetWidth,
+          child: GestureDetector(
+            key: const ValueKey('navigation-resize'),
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onDoubleTap: onResetWidth,
+            onHorizontalDragUpdate: (event) => onResize(event.delta.dx),
+            onHorizontalDragEnd: (_) => onResizeEnd(),
+            onHorizontalDragCancel: onResizeEnd,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 状态栏 — 落在壳层底色上，右侧承载外观主题切换入口。
 class _StatusBarWidget extends StatefulWidget {
   const _StatusBarWidget({required this.moduleId});
 
@@ -443,37 +518,36 @@ class _StatusBarWidgetState extends State<_StatusBarWidget> {
 
   @override
   Widget build(BuildContext context) {
-    final fluent = context.fluent;
-    final tokens = fluent.tokens;
+    final tokens = context.tokens;
     final info = _statusBar?.statusFor(widget.moduleId) ?? StatusBarInfo.empty;
 
-    return Container(
-      height: 28,
-      padding: const EdgeInsets.symmetric(horizontal: FluentSpacing.s12),
-      decoration: BoxDecoration(
-        color: fluent.micaActive ? const Color(0x00000000) : tokens.bgSidebar,
-        border: Border(top: BorderSide(color: tokens.borderSubtle, width: 1)),
-      ),
-      child: Row(
-        children: [
-          if (info.icon != null) ...[
-            Icon(
-              info.icon,
-              size: 14,
-              color: info.color ?? tokens.textSecondary,
-            ),
-            const SizedBox(width: 6),
-          ],
-          Expanded(
-            child: Text(
-              info.text,
-              style: context.typography.caption.copyWith(
+    return SizedBox(
+      height: 24,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: FluentSpacing.s8),
+        child: Row(
+          children: [
+            if (info.icon != null) ...[
+              Icon(
+                info.icon,
+                size: 14,
                 color: info.color ?? tokens.textSecondary,
               ),
-              overflow: TextOverflow.ellipsis,
+              const SizedBox(width: 6),
+            ],
+            Expanded(
+              child: Text(
+                info.text,
+                style: context.typography.caption.copyWith(
+                  color: info.color ?? tokens.textSecondary,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-          ),
-        ],
+            const SizedBox(width: FluentSpacing.s8),
+            const AppThemeMenuButton(),
+          ],
+        ),
       ),
     );
   }

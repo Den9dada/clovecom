@@ -148,7 +148,7 @@ class _RenderHorizontalTextPaint extends RenderProxyBox {
   }
 
   ({Size size, String text})? _approximateSize() {
-    if (_hasSelection || _layouts.selecting) return null;
+    if (_hasSelection || _layouts.selecting || _marked) return null;
     final node = _eligibleParagraph();
     if (node == null) return null;
     final span = node.text as TextSpan;
@@ -211,6 +211,10 @@ class _RenderHorizontalTextPaint extends RenderProxyBox {
   }
 
   @override
+  bool hitTestSelf(Offset position) =>
+      _deferredChildLayout && position.dx < (_measuredSize?.width ?? 0);
+
+  @override
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
     if (_deferredChildLayout) return false;
     return super.hitTestChildren(result, position: position);
@@ -235,8 +239,17 @@ class _RenderHorizontalTextPaint extends RenderProxyBox {
     }
   }
 
+  bool get _marked => switch (child) {
+    _RenderMarkedText(:final marked) => marked,
+    _ => false,
+  };
+
   @override
   void paint(PaintingContext context, Offset offset) {
+    if (_marked && !_deferredChildLayout) {
+      super.paint(context, offset);
+      return;
+    }
     if (!position.hasViewportDimension || !position.hasPixels) {
       if (_deferredChildLayout) {
         _requestFullChildLayoutNextFrame();

@@ -608,4 +608,62 @@ void main() {
     );
     expect(narrowItemRect.width, greaterThan(narrowBox.width + 40));
   });
+
+  testWidgets('FluentMenuEditableItem 支持就地编辑、校验错误提示且提交后不退出菜单', (
+    tester,
+  ) async {
+    var gapMs = 20;
+    await tester.pumpWidget(
+      wrap(
+        FluentMenuButton<void>(
+          key: const ValueKey('editable-menu-trigger'),
+          entriesBuilder: () => [
+            FluentMenuItem<void>(
+              label: '超时断帧 (${gapMs}ms)',
+              closeOnActivate: false,
+              onTap: () {},
+            ),
+            FluentMenuEditableItem<void>(
+              key: const ValueKey('editable-row'),
+              inputKey: const ValueKey('editable-input'),
+              submitKey: const ValueKey('editable-submit'),
+              label: '超时时间',
+              value: '$gapMs',
+              suffix: 'ms',
+              onSubmit: (raw) {
+                final parsed = int.tryParse(raw);
+                if (parsed == null || parsed < 1 || parsed > 5000) {
+                  return '请输入 1 ~ 5000 之间的整数';
+                }
+                gapMs = parsed;
+                return null;
+              },
+            ),
+          ],
+          child: const Text('打开菜单'),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('editable-menu-trigger')));
+    await tester.pumpAndSettle();
+    expect(find.text('超时断帧 (20ms)'), findsOneWidget);
+
+    // 1. 输入非法值，就地报错且不关闭菜单
+    await tester.enterText(find.byKey(const ValueKey('editable-input')), '0');
+    await tester.tap(find.byKey(const ValueKey('editable-submit')));
+    await tester.pump();
+    expect(find.text('请输入 1 ~ 5000 之间的整数'), findsOneWidget);
+    expect(find.byKey(const ValueKey('editable-row')), findsOneWidget);
+    expect(gapMs, 20);
+
+    // 2. 输入合法值并提交，原地更新菜单项文本且菜单保持打开
+    await tester.enterText(find.byKey(const ValueKey('editable-input')), '150');
+    await tester.tap(find.byKey(const ValueKey('editable-submit')));
+    await tester.pump();
+    expect(gapMs, 150);
+    expect(find.text('请输入 1 ~ 5000 之间的整数'), findsNothing);
+    expect(find.text('超时断帧 (150ms)'), findsOneWidget);
+    expect(find.byKey(const ValueKey('editable-row')), findsOneWidget);
+  });
 }

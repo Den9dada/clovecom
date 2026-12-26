@@ -5,7 +5,8 @@
 ## 核心功能
 
 - **接口通信**
-  - 支持串口与网卡（TCP 客户端、TCP 服务端、UDP 单播/广播）多会话并发调试。
+  - 支持串口、RTT、TCP 客户端、TCP 服务端和 UDP 单播与广播的多会话并发调试。
+  - 调试模式支持历史回看、实时跟底和选区复制，终端模式用于交互式操作。
   - 支持 ASCII / HEX 收发、定时循环发送、交互式指令发送、会话历史回看与日志录制。
   - 内置文件传输与固件升级能力（支持 YMODEM 与自定义 Lua 协议脚本）。
 - **工具箱**
@@ -24,6 +25,14 @@
 ## 下载与安装
 
 前往 [GitHub Releases](https://github.com/Den9dada/clovecom/releases) 下载最新 Windows x64 安装包（`*-setup.exe`）、免安装 ZIP 或 MSIX 包。
+
+## 开发与验收
+
+界面实现与会话设计见[设计文档](docs/design/README.md)，架构决策见 [ADR](docs/adr/)。Windows 构建使用 Impeller。运行全工作区验收前，请按 [CI 工作流](.github/workflows/ci.yml) 准备 Flutter 依赖、Rust RTT 探针和 Lua 工作进程。
+
+```powershell
+./scripts/verify.ps1
+```
 
 ## 开源协议
 

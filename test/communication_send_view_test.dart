@@ -25,7 +25,6 @@ import 'package:flutter/rendering.dart'
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:provider/provider.dart';
 
 import 'src/application/communication_runtime_test.dart' show eventually;
 import 'support/communication_transports.dart' show add, RecordingTransport;
@@ -304,7 +303,7 @@ void main() {
     expect(button.left - toolbar.left, closeTo(8, 1));
     expect(toolbar.right - counters.right, closeTo(8, 1));
     expect(button.center.dy, counters.center.dy);
-    expect(tester.getRect(_tabLabel('a')).left - toolbar.left, closeTo(8, 1));
+    expect(tester.getRect(_tabLabel('a')).left - toolbar.left, closeTo(14, 1));
     transport.input.add(TransportInput([0x41, 0x42]));
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 100));
@@ -573,13 +572,25 @@ void main() {
     await tester.pumpAndSettle();
 
     // 向视口上方持续拖选时，外层滚动器仍可自动向历史移动。
+    final dragSelection = tester
+        .element(find.descendant(of: list, matching: find.byType(Viewport)))
+        .findAncestorWidgetOfExactType<SelectionContainer>()!
+        .delegate!;
     final visibleRow = find.text('记录 744');
-    final start = tester.getTopLeft(visibleRow) + const Offset(4, 6);
+    final paragraph = tester.renderObject<RenderParagraph>(
+      find.descendant(of: visibleRow, matching: find.byType(RichText)),
+    );
+    final glyph = paragraph
+        .getBoxesForSelection(
+          const TextSelection(baseOffset: 5, extentOffset: 6),
+        )
+        .single;
+    final start = paragraph.localToGlobal(glyph.toRect().center);
     final selectionDrag = await tester.startGesture(
       start,
       kind: PointerDeviceKind.mouse,
     );
-    await selectionDrag.moveBy(const Offset(50, 0));
+    await selectionDrag.moveBy(const Offset(-50, 0));
     await tester.pump();
     final viewBounds = tester.getRect(list);
     final firstVisible = Iterable.generate(750, (index) => index + 1)
@@ -593,11 +604,21 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
     expect(session.historyAnchor?.sequence, lessThan(firstVisible));
+    // 继续越过两屏，起拖行已被回收，随后在可见区调整终点。
+    controller.jumpTo(controller.position.pixels - viewBounds.height * 2);
+    await tester.pump();
+    expect(find.text('记录 744', skipOffstage: false), findsNothing);
+    await selectionDrag.moveTo(viewBounds.center);
+    await tester.pump();
     await selectionDrag.up();
     await tester.pumpAndSettle();
+    final dragged = dragSelection.getSelectedContent()?.plainText;
+    expect(dragged, contains('记录 743'));
+    expect(dragged, contains('记录 ${firstVisible + 1}'));
     await tester.tap(find.text('回到最新'));
     await tester.pumpAndSettle();
     await untilVisible('记录 744');
+    expect(dragSelection.getSelectedContent()?.plainText, dragged);
 
     // 转入回看时，仍在视口中的行保留原来的文本组件。
     final liveRow = find.text('记录 744');
@@ -1745,10 +1766,13 @@ void main() {
             mountToastHost: false,
             home: CoreChangeNotifierProvider<CommunicationRuntime>.value(
               value: runtime,
-              child: Column(
+              child: const Column(
                 children: [
-                  DesktopTitleBar(navigationExpanded: true, onMenu: () {}),
-                  const Expanded(child: SerialPortView()),
+                  Expanded(child: SerialPortView()),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: AppThemeMenuButton(),
+                  ),
                 ],
               ),
             ),
@@ -2100,5 +2124,162 @@ void main() {
     expect(matchedSeq, isNotNull);
     final matched = session.latest.firstWhere((r) => r.sequence == matchedSeq);
     expect(utf8.decode(matched.packet!.bytes), 'second');
+  });
+
+  testWidgets('跨多行拖选会话数据后继续接收新数据或滚动：支持多行选中、视图正常滚动且选区不漂移也不取消', (
+    tester,
+  ) async {
+    final transport = RecordingTransport()..finish();
+    final runtime = CommunicationRuntime(
+      transportFactory: (_) async => transport,
+    );
+    add(runtime, 'a');
+    tester.view.physicalSize = const Size(1120, 620);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(() => tester.runAsync(runtime.dispose));
+
+    await tester.pumpWidget(
+      FluentApp(
+        home: CoreChangeNotifierProvider<CommunicationRuntime>.value(
+          value: runtime,
+          child: const SerialPortView(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await openSessionFromList(tester, 'a');
+
+    for (var i = 1; i <= 25; i++) {
+      transport.input.add(
+        TransportInput(utf8.encode('line-${i.toString().padLeft(2, '0')}')),
+      );
+    }
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.pumpAndSettle();
+
+    final startLine = find.text('line-18');
+    final endLine = find.text('line-20');
+    expect(startLine, findsOneWidget);
+    expect(endLine, findsOneWidget);
+
+    final selection = tester
+        .element(find.byType(Scrollable).first)
+        .findAncestorWidgetOfExactType<SelectionContainer>()!
+        .delegate!;
+
+    // 跨 3 行鼠标拖拽选中 line-18 ~ line-20
+    final drag = await tester.startGesture(
+      tester.getTopLeft(startLine) + const Offset(2, 6),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    await drag.moveBy(const Offset(24, 0));
+    await tester.pump();
+    await drag.moveTo(tester.getBottomRight(endLine) - const Offset(2, 4));
+    await tester.pump();
+    await drag.up();
+    await tester.pumpAndSettle();
+
+    final selectedBefore = selection.getSelectedContent()?.plainText ?? '';
+    expect(selectedBefore, contains('line-18'));
+    expect(selectedBefore, contains('line-19'));
+    expect(selectedBefore, contains('line-20'));
+
+    // 继续推入新数据：视图不冻结、照常滚动显示新数据，且 3 行选区不漂移也不取消
+    for (var i = 26; i <= 30; i++) {
+      transport.input.add(TransportInput(utf8.encode('line-$i')));
+    }
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.pumpAndSettle();
+
+    expect(find.text('line-30'), findsOneWidget);
+    expect(selection.getSelectedContent()?.plainText, selectedBefore);
+
+    // 手动鼠标滚轮向上轻滚：选区依然牢牢绑定在原 3 行，不取消也不漂移
+    tester.binding.handlePointerEvent(
+      PointerScrollEvent(
+        position: tester.getCenter(find.byType(Scrollable).first),
+        scrollDelta: const Offset(0, -40),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(selection.getSelectedContent()?.plainText, selectedBefore);
+
+    // 滚轮触底恢复实时显示，原选区仍可复制。
+    expect(find.text('回到最新'), findsOneWidget);
+    tester.binding.handlePointerEvent(
+      PointerScrollEvent(
+        position: tester.getCenter(find.byType(Scrollable).first),
+        scrollDelta: const Offset(0, 120),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('回到最新'), findsNothing);
+    expect(selection.getSelectedContent()?.plainText, selectedBefore);
+    transport.input.add(TransportInput(utf8.encode('line-31')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.pumpAndSettle();
+    expect(find.text('line-31'), findsOneWidget);
+    expect(selection.getSelectedContent()?.plainText, selectedBefore);
+
+    // 持续收包把选区推到视窗之外，仍可复制原来的三行。
+    for (var i = 32; i <= 95; i++) {
+      transport.input.add(TransportInput(utf8.encode('line-$i')));
+    }
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.pumpAndSettle();
+    expect(find.text('line-95').hitTestable(), findsOneWidget);
+    expect(selection.getSelectedContent()?.plainText, selectedBefore);
+    // 旧行必须实际卸载，复制和再次显示高亮都不能依赖原来的文字节点。
+    expect(find.text('line-18', skipOffstage: false), findsNothing);
+    String? clipboard;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        clipboard = call.arguments['text'] as String;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    expect(clipboard, selectedBefore);
+    final list = find.byType(Scrollable).first;
+    final position = tester.state<ScrollableState>(list).position;
+    final lineHeight = tester
+        .getSize(find.byKey(const ValueKey((95, 0))))
+        .height;
+    position.jumpTo(position.maxScrollExtent - lineHeight * 70);
+    await tester.pumpAndSettle();
+    expect(find.text('line-18'), findsOneWidget);
+    expect(selection.getSelectedContent()?.plainText, selectedBefore);
+    final color = tester
+        .element(find.text('line-18'))
+        .terminalScheme
+        .selection!;
+    for (final index in [17, 18, 19, 20, 21]) {
+      final row = find.byKey(ValueKey((index, 0)));
+      final highlight = paints..rect(color: color);
+      expect(
+        tester.renderObject(row),
+        index >= 18 && index <= 20 ? highlight : isNot(highlight),
+      );
+    }
+    selection.dispatchSelectionEvent(const ClearSelectionEvent());
+    await tester.pumpAndSettle();
+    expect(selection.getSelectedContent(), isNull);
+    expect(
+      tester.renderObject(find.byKey(const ValueKey((18, 0)))),
+      isNot(paints..rect(color: color)),
+    );
   });
 }

@@ -8,27 +8,59 @@ import 'dart:typed_data';
 /// - 非法后续字节时，保留原字节不吞数据。
 /// - 支持 `0xFF` 位于分片末尾、终端号字节位于下一分片开头的跨包边界衔接。
 class RttVirtualTerminalParser {
-  RttVirtualTerminalParser({this.enabled = true, int? filterTerminal})
-    : _filterTerminal = filterTerminal;
+  RttVirtualTerminalParser({
+    this.enabled = true,
+    int? filterTerminal,
+    Iterable<int>? filterTerminals,
+  }) {
+    if (filterTerminals != null) {
+      this.filterTerminals = filterTerminals;
+    } else if (filterTerminal != null) {
+      this.filterTerminal = filterTerminal;
+    }
+  }
 
   /// 是否启用虚拟终端解析（仅 Channel 0 启用；二进制通道 1..N 应置为 `false` 透传）。
   bool enabled;
 
   int _activeTerminal = 0;
-  int? _filterTerminal;
+  final Set<int> _filterTerminals = <int>{};
   bool _pendingEscape = false;
 
   /// 当前字节流所处的虚拟终端编号（0..15）。
   int get activeTerminal => _activeTerminal;
 
-  /// 当前过滤目标：`null` 表示接收全部虚拟终端（All），`0..15` 表示仅输出对应终端字节。
-  int? get filterTerminal => _filterTerminal;
+  /// 当前过滤集合：空集合表示接收全部虚拟终端（All）；非空表示仅输出集合内的虚拟终端。
+  Set<int> get filterTerminals => Set<int>.unmodifiable(_filterTerminals);
+
+  set filterTerminals(Iterable<int> values) {
+    final next = <int>{};
+    for (final value in values) {
+      if (value < 0 || value > 15) {
+        throw RangeError.range(value, 0, 15, 'filterTerminals');
+      }
+      next.add(value);
+    }
+    _filterTerminals
+      ..clear()
+      ..addAll(next);
+  }
+
+  /// 单选兼容接口：`null` 表示接收全部（或非单选状态），`0..15` 表示仅输出对应终端字节。
+  int? get filterTerminal =>
+      _filterTerminals.length == 1 ? _filterTerminals.first : null;
 
   set filterTerminal(int? value) {
-    if (value != null && (value < 0 || value > 15)) {
+    if (value == null) {
+      _filterTerminals.clear();
+      return;
+    }
+    if (value < 0 || value > 15) {
       throw RangeError.range(value, 0, 15, 'filterTerminal');
     }
-    _filterTerminal = value;
+    _filterTerminals
+      ..clear()
+      ..add(value);
   }
 
   /// 重置流解析状态（如重连或切换通道后调用）。
@@ -89,7 +121,7 @@ class RttVirtualTerminalParser {
   }
 
   bool get _matchesFilter =>
-      _filterTerminal == null || _filterTerminal == _activeTerminal;
+      _filterTerminals.isEmpty || _filterTerminals.contains(_activeTerminal);
 
   static int? _decodeTerminalId(int byte) {
     if (byte >= 0x30 && byte <= 0x39) return byte - 0x30; // '0'..'9'

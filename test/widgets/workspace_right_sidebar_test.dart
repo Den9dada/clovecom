@@ -88,7 +88,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('串口 · COM3 - 测试串口'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('保存'));
+    await tester.tap(find.text('连接'));
     await tester.pumpAndSettle();
 
     final connId = runtime.snapshot.connections.single.id;
@@ -350,7 +350,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('串口 · COM5 - 批量测试串口'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('保存'));
+    await tester.tap(find.text('连接'));
     await tester.pumpAndSettle();
 
     final connId = runtime.snapshot.connections.single.id;
