@@ -561,7 +561,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
 
   void _togglePause() {
     final nowPaused = _debug.togglePause();
-    if (!nowPaused) {
+    if (!nowPaused && (display.follow || _following)) {
       _returnToLatest();
     }
   }
@@ -575,9 +575,9 @@ class _DataViewState extends State<CommunicationSessionDataView>
     }
   }
 
-  void _returnToLatest({bool preserveSelection = true}) {
+  void _returnToLatest({bool preserveSelection = true, bool follow = true}) {
     if (!preserveSelection) _selectableRegionKey.currentState?.clearSelection();
-    _debug.returnToLatest();
+    _debug.returnToLatest(follow: follow);
     setState(() => _resetViewportShell(preserveSelection: preserveSelection));
     _scrollToTail(force: true);
   }
@@ -910,7 +910,6 @@ class _DataViewState extends State<CommunicationSessionDataView>
         final generation = _generation;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted ||
-              !_debug.isCurrentWindow(generation) ||
               _draggingScrollbar ||
               _scrollbarPreview.value != null ||
               _towardsOlder != false ||
@@ -919,11 +918,14 @@ class _DataViewState extends State<CommunicationSessionDataView>
               _scroll.position.extentAfter >= 1) {
             return;
           }
-          if (_debug.canCommitFollow(generation)) {
-            _returnToLatest();
-          } else if (!_following) {
-            // 到帧末又收到数据时，先补齐新记录，避免停在旧页末尾。
-            _checkEdges();
+          switch (_debug.recheckTail(generation)) {
+            case DebugTailAction.none:
+              return;
+            case DebugTailAction.follow:
+              _returnToLatest();
+            case DebugTailAction.checkEdges:
+              // 帧间收到新数据时先补齐记录。
+              _checkEdges();
           }
         });
         WidgetsBinding.instance.ensureVisualUpdate();
@@ -1215,7 +1217,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
     _draggingScrollbar = false;
     _historyThumbModel.endDrag();
     _chromeChanges.value++;
-    if (endedAtTail && !_following) {
+    if (endedAtTail && _debug.canResumeFollow) {
       _scrollbarPreview.value = null;
       _returnToLatest();
       return;
@@ -1741,7 +1743,9 @@ class _DataViewState extends State<CommunicationSessionDataView>
     try {
       final owner = session;
       await owner.clear();
-      if (mounted && session == owner) _returnToLatest(preserveSelection: false);
+      if (mounted && session == owner) {
+        _returnToLatest(preserveSelection: false, follow: display.follow);
+      }
     } catch (error) {
       if (mounted) showFluentToast('清空历史失败：$error', kind: FluentToastKind.error);
     }

@@ -330,7 +330,7 @@ class DebugSessionController extends ChangeNotifier {
     required bool towardsLatest,
     bool dragEnded = false,
   }) {
-    if (!_canResumeFollow || extentAfter >= 1) {
+    if (!canResumeFollow || extentAfter >= 1) {
       return DebugTailAction.none;
     }
     if (dragEnded) {
@@ -344,12 +344,18 @@ class DebugSessionController extends ChangeNotifier {
 
   bool get _atLatest => windowRecords.lastOrNull?.sequence == session.latestSequence;
 
-  bool get _canResumeFollow =>
-      !_disposed && !_following && session.display.follow;
+  /// 滚动条明确到达末端时无需检查历史覆盖，但仍须尊重自动跟随开关。
+  bool get _autoFollowEnabled => !_disposed && session.display.follow;
+
+  bool get canResumeFollow => _autoFollowEnabled && !_following;
 
   /// 帧后重新核对易变状态，防止旧窗口的回调覆盖新的跳转。
-  bool canCommitFollow(int revision) =>
-      isCurrentWindow(revision) && _canResumeFollow && _atLatest;
+  DebugTailAction recheckTail(int revision) {
+    if (!isCurrentWindow(revision) || !canResumeFollow) {
+      return DebugTailAction.none;
+    }
+    return _atLatest ? DebugTailAction.follow : DebugTailAction.checkEdges;
+  }
 
   bool containsSequence(int sequence) => _window.containsSequence(sequence);
 
@@ -472,10 +478,10 @@ class DebugSessionController extends ChangeNotifier {
     required int last,
   }) {
     if (_disposed) return (returnToLatest: false, started: false);
-    if (fraction >= 1) {
+    if (fraction >= 1 && _autoFollowEnabled) {
       return (returnToLatest: true, started: false);
     }
-    final target = first + ((last - first) * fraction).round();
+    final target = first + ((last - first) * fraction.clamp(0.0, 1.0)).round();
     if (isActiveSeekTarget(target)) {
       return (returnToLatest: false, started: false);
     }
@@ -496,10 +502,10 @@ class DebugSessionController extends ChangeNotifier {
     return (shouldRestore: false, anchor: null);
   }
 
-  /// 清除历史锚点并回到实时最新窗口（显式恢复实时跟底）。
-  void returnToLatest() {
+  /// 清除历史锚点。主动回到最新时恢复跟底，清空历史时保留自动跟随设置。
+  void returnToLatest({bool follow = true}) {
     session.historyAnchor = null;
-    resetWindow(follow: true);
+    resetWindow(follow: follow);
   }
 
   /// 统一裁决会话数据/发布事件对应的视口动作，收敛状态迁移不变量。

@@ -418,56 +418,6 @@ class _SessionSplitPaneState extends State<_SessionSplitPane> {
   }
 }
 
-SessionGroup? _findSessionGroup(
-  CommunicationSessions sessions,
-  String draggedId,
-) {
-  for (final group in sessions.layout.groups) {
-    if (group.tabs.contains(draggedId)) return group;
-  }
-  return null;
-}
-
-/// 判断被拖拽的会话是否允许在目标会话组上产生任意有效落点。
-bool canAcceptSessionDropOnGroup({
-  required CommunicationSessions sessions,
-  required String draggedId,
-  required SessionGroup target,
-}) {
-  if (sessions[draggedId] == null || !sessions.layout.groups.contains(target)) {
-    return false;
-  }
-  final source = _findSessionGroup(sessions, draggedId);
-  if (source == null) return false;
-  if (identical(source, target) && source.tabs.length <= 1) return false;
-  return true;
-}
-
-/// 判断被拖拽的会话是否允许在目标会话组执行指定的拆分或合并操作。
-bool canAcceptSessionDrop({
-  required CommunicationSessions sessions,
-  required String draggedId,
-  required SessionGroup target,
-  required SessionDrop drop,
-}) {
-  if (!canAcceptSessionDropOnGroup(
-    sessions: sessions,
-    draggedId: draggedId,
-    target: target,
-  )) {
-    return false;
-  }
-  final source = _findSessionGroup(sessions, draggedId)!;
-  if (drop == SessionDrop.tabs && identical(source, target)) {
-    return false;
-  }
-  if (source.tabs.length == 1 &&
-      sessions.layout.isAdjacentInDirection(source, target, drop)) {
-    return false;
-  }
-  return true;
-}
-
 /// 根据指针在目标内容区的相对位置计算落点方向（四边各占 25%，中心为合并区）。
 ///
 /// 若最近的边缘被 [isAllowed] 拒绝，将依次尝试 25% 阈值内的其他有效边缘；
@@ -578,12 +528,7 @@ class _GroupViewState extends State<_GroupView> {
     return resolveSessionDropZone(
       local,
       renderObject.size,
-      isAllowed: (drop) => canAcceptSessionDrop(
-        sessions: sessions,
-        draggedId: details.data,
-        target: group,
-        drop: drop,
-      ),
+      isAllowed: (drop) => sessions.canDrop(details.data, group, drop),
     );
   }
 
@@ -724,11 +669,10 @@ class _GroupViewState extends State<_GroupView> {
                     child: RepaintBoundary(
                       child: DragTarget<String>(
                         onWillAcceptWithDetails: (details) {
-                          final accept = canAcceptSessionDrop(
-                            sessions: sessions,
-                            draggedId: details.data,
-                            target: group,
-                            drop: SessionDrop.tabs,
+                          final accept = sessions.canDrop(
+                            details.data,
+                            group,
+                            SessionDrop.tabs,
                           );
                           if (accept) _tabBarHover.value = true;
                           return accept;
@@ -736,11 +680,10 @@ class _GroupViewState extends State<_GroupView> {
                         onLeave: (_) => _tabBarHover.value = false,
                         onAcceptWithDetails: (details) {
                           _tabBarHover.value = false;
-                          if (canAcceptSessionDrop(
-                            sessions: sessions,
-                            draggedId: details.data,
-                            target: group,
-                            drop: SessionDrop.tabs,
+                          if (sessions.canDrop(
+                            details.data,
+                            group,
+                            SessionDrop.tabs,
                           )) {
                             sessions.move(
                               details.data,
@@ -781,11 +724,7 @@ class _GroupViewState extends State<_GroupView> {
                   child: Builder(
                     builder: (dropContext) => DragTarget<String>(
                       onWillAcceptWithDetails: (details) {
-                        final accept = canAcceptSessionDropOnGroup(
-                          sessions: sessions,
-                          draggedId: details.data,
-                          target: group,
-                        );
+                        final accept = sessions.canDrop(details.data, group);
                         if (!accept) return false;
                         _bodyHoverDrop.value = _resolveBodyDrop(
                           dropContext,

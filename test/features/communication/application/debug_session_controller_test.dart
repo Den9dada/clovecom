@@ -94,9 +94,16 @@ void main() {
     expect(action(), DebugTailAction.none);
     expect(action(drag: true), DebugTailAction.follow);
     final revision = ctrl.windowRevision;
-    expect(ctrl.canCommitFollow(revision), isTrue);
+    expect(ctrl.recheckTail(revision), DebugTailAction.follow);
+    env.session.display.follow = false;
+    expect(ctrl.recheckTail(revision), DebugTailAction.none);
+    env.session.display.follow = true;
+    final latest = env.session.latestSequence;
+    env.transport.input.add(TransportInput(Uint8List.fromList([2])));
+    await eventually(() => env.session.latestSequence != latest);
+    expect(ctrl.recheckTail(revision), DebugTailAction.checkEdges);
     ctrl.resetWindow(follow: false);
-    expect(ctrl.canCommitFollow(revision), isFalse);
+    expect(ctrl.recheckTail(revision), DebugTailAction.none);
   });
 
   test('跨磁盘历史翻页、检索与代际重置守卫在控制器接口上工作正常', () async {
@@ -243,6 +250,12 @@ void main() {
     expect(dup.started, isFalse);
     final tail = ctrl.beginSeekToFraction(1.0, first: 0, last: 10);
     expect(tail.returnToLatest, isTrue);
+
+    env.session.display.follow = false;
+    final browse = ctrl.beginSeekToFraction(1, first: 0, last: 10);
+    expect(browse.returnToLatest, isFalse);
+    expect(ctrl.seekTarget, 10);
+    expect(ctrl.following, isFalse);
 
     ctrl.returnToLatest();
     expect(ctrl.viewportMode, DebugViewportMode.liveTail);

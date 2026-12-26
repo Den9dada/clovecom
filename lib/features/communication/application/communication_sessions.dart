@@ -1167,19 +1167,42 @@ class CommunicationSessions extends ChangeNotifier {
     }
   }
 
+  /// 未指定方向时仅判断目标组是否存在可用落点。
+  bool canDrop(String id, SessionGroup target, [SessionDrop? drop]) =>
+      _resolveMove(id, target, drop)?.activateOnly == false;
+
+  ({SessionGroup source, bool activateOnly})? _resolveMove(
+    String id,
+    SessionGroup target,
+    SessionDrop? drop,
+  ) {
+    if (!_opened.containsKey(id) || !layout.groups.contains(target)) {
+      return null;
+    }
+    final source = layout.groups.where((g) => g.tabs.contains(id)).firstOrNull;
+    if (source == null) return null;
+    if (identical(source, target)) {
+      // 同组激活不改变布局，不显示拖放预测框。
+      if (drop == SessionDrop.tabs) return (source: source, activateOnly: true);
+      if (source.tabs.length <= 1) return null;
+    }
+    if (drop != null &&
+        source.tabs.length == 1 &&
+        layout.isAdjacentInDirection(source, target, drop)) {
+      return null;
+    }
+    return (source: source, activateOnly: false);
+  }
+
   void move(String id, SessionGroup target, SessionDrop drop) {
-    if (!_opened.containsKey(id) || !layout.groups.contains(target)) return;
-    final source = layout.groups.firstWhere((group) => group.tabs.contains(id));
-    if (drop == SessionDrop.tabs && identical(source, target)) {
+    // 拖放期间布局可能变化，提交时以当前布局重新判断。
+    final move = _resolveMove(id, target, drop);
+    if (move == null) return;
+    if (move.activateOnly) {
       activate(target, id);
       return;
     }
-    if (identical(source, target) && source.tabs.length == 1) return;
-    if (source.tabs.length == 1 &&
-        layout.isAdjacentInDirection(source, target, drop)) {
-      return;
-    }
-    source.remove(id);
+    move.source.remove(id);
     if (drop == SessionDrop.tabs) {
       target.add(id);
     } else {

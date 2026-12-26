@@ -96,9 +96,13 @@ fn find_rtt_symbol_in_elf(elf_path: &str) -> Result<u64, String> {
     let bytes = fs::read(elf_path).map_err(|e| format!("读取 ELF 文件失败（{elf_path}）：{e}"))?;
     let file = object::File::parse(&*bytes)
         .map_err(|e| format!("解析 ELF 文件失败（{elf_path}）：{e}"))?;
+    if file.format() != object::BinaryFormat::Elf || file.kind() == object::ObjectKind::Relocatable {
+        return Err("请选择已链接的 ELF 固件文件".into());
+    }
     for sym in file.symbols() {
         if let Ok(name) = sym.name()
             && name == "_SEGGER_RTT"
+            && !sym.is_undefined()
         {
             return Ok(sym.address());
         }
@@ -628,9 +632,24 @@ fn main() {
     match args.first().map(|s| s.as_str()) {
         Some("list-probes") => cmd_list_probes(),
         Some("list-chips") => cmd_list_chips(),
+        // 仅解析本地固件，不枚举或打开探针。
+        Some("resolve-elf") => {
+            let result = args.get(1)
+                .ok_or_else(|| "缺少 ELF 文件路径".to_string())
+                .and_then(|path| find_rtt_symbol_in_elf(path));
+            match result {
+                Ok(addr) => emit_json(&serde_json::json!({
+                    "address": format!("0x{addr:X}"),
+                })),
+                Err(message) => {
+                    emit_error(message);
+                    std::process::exit(1);
+                }
+            }
+        }
         Some("attach") => cmd_attach(&args[1..]),
         _ => {
-            emit_error("用法: clovecom_rtt_probe list-probes | list-chips | attach --target <chip> ...");
+            emit_error("用法: clovecom_rtt_probe list-probes | list-chips | resolve-elf <path> | attach --target <chip> ...");
             std::process::exit(2);
         }
     }

@@ -28,6 +28,55 @@ Widget _wrapFluent(Widget child) => FluentApp(
 
 void main() {
   group('RTT UI integration', () {
+    testWidgets('从 probe-rs 切换到 J-Link 和 TCP 均保留 ELF 定位与路径', (tester) async {
+      final runtime = CommunicationRuntime();
+      addTearDown(runtime.dispose);
+      ConnectionDefinition? saved;
+      Object? error;
+      await tester.pumpWidget(
+        _wrapFluent(
+          ConnectionEditor(
+            runtime: runtime,
+            definition: ConnectionDefinition.forRtt(
+              id: 'elf',
+              name: 'ELF',
+              params: const RttInterfaceParams(
+                backend: RttBackendKind.probeRs,
+                targetDevice: 'STM32F407VG',
+                controlBlockMode: RttControlBlockMode.elf,
+                elfPath: 'app.elf',
+              ),
+            ),
+            onSubmit: (def) => saved = def,
+            onError: (e) => error = e,
+            builder: (submit, fields) => Column(
+              children: [
+                Expanded(child: fields),
+                FluentButton(label: '提交', onPressed: submit),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final backend in [RttBackendKind.jlinkDll, RttBackendKind.tcpServer]) {
+        saved = null;
+        await tester.tap(find.byKey(const ValueKey('connection-rtt-backend')));
+        await tester.pumpAndSettle();
+        final label = backend == RttBackendKind.jlinkDll
+            ? 'J-Link DLL 直连'
+            : '本地 RTT Server';
+        await tester.tap(find.textContaining(label).last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('提交'));
+        await tester.pumpAndSettle();
+        expect(error, isNull);
+        expect(saved!.rtt!.backend, backend);
+        expect(saved!.rtt!.controlBlockMode, RttControlBlockMode.elf);
+        expect(saved!.rtt!.elfPath, 'app.elf');
+      }
+    });
+
     testWidgets('ConnectionEditor supports RTT tab and submits TCP RTT config', (
       tester,
     ) async {

@@ -7,6 +7,24 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 void main() {
+  test('三种 RTT 目标均保留 ELF 路径并拒绝空路径', () {
+    for (final target in [
+      'jlink/STM32F407VG',
+      'tcp/localhost:19021',
+      'probe-rs/STM32F407VG',
+    ]) {
+      final resolved = resolveCommunicationTarget(
+        'rtt://$target?elf=build/app%201.elf',
+      );
+      expect(resolved.definition.rtt!.controlBlockMode, RttControlBlockMode.elf);
+      expect(resolved.definition.rtt!.elfPath, 'build/app 1.elf');
+      expect(
+        () => resolveCommunicationTarget('rtt://$target?elf='),
+        throwsA(isA<CliException>()),
+      );
+    }
+  });
+
   Future<({int code, String stdout, String stderr})> invoke(
     List<String> args,
   ) async {

@@ -176,31 +176,46 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Clicking 回到最新 when display.follow is false pins to tail and resumes follow',
-    (tester) async {
-      final fx = await _setupRttView(tester, follow: false);
-      for (var i = 0; i < 120; i++) {
-        fx.transport.input.add(TransportInput(utf8.encode('[$i] log line\n')));
-      }
-      await tester.pumpAndSettle();
+  testWidgets('关闭自动跟随后拖到底保持浏览，点击回到最新才恢复跟底', (tester) async {
+    final fx = await _setupRttView(tester, follow: false);
+    for (var i = 0; i < 120; i++) {
+      fx.transport.input.add(TransportInput(utf8.encode('[$i] log line\n')));
+    }
+    await tester.pumpAndSettle();
 
-      final scrollable = find.byType(Scrollable).first;
-      expect(find.text('回到最新'), findsOneWidget);
+    final scrollable = find.byType(Scrollable).first;
+    final bar = find.byKey(
+      ValueKey('session-history-scrollbar-${fx.openSession.id}'),
+    );
+    final rect = tester.getRect(bar);
+    final drag = await tester.startGesture(
+      rect.center,
+      kind: PointerDeviceKind.mouse,
+    );
+    await drag.moveBy(const Offset(0, 30));
+    await tester.pump();
+    await drag.moveTo(rect.bottomCenter + const Offset(0, 10));
+    await tester.pumpAndSettle();
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(find.text('回到最新'), findsOneWidget, reason: '关闭自动跟随后拖到底仍应处于历史浏览');
+    expect(fx.openSession.display.follow, isFalse);
+    fx.transport.input.add(TransportInput(utf8.encode('still browsing\n')));
+    await tester.pumpAndSettle();
+    expect(find.text('回到最新'), findsOneWidget);
 
-      await tester.tap(find.text('回到最新'));
-      await tester.pumpAndSettle();
+    await tester.tap(find.text('回到最新'));
+    await tester.pumpAndSettle();
 
-      // 继续涌入新日志，应保持紧贴底部不回弹
-      for (var i = 120; i < 140; i++) {
-        fx.transport.input.add(TransportInput(utf8.encode('[$i] live line\n')));
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      await tester.pumpAndSettle();
+    // 继续涌入新日志，应保持紧贴底部不回弹
+    for (var i = 120; i < 140; i++) {
+      fx.transport.input.add(TransportInput(utf8.encode('[$i] live line\n')));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.pumpAndSettle();
 
-      final p = tester.state<ScrollableState>(scrollable).position;
-      expect(find.text('回到最新'), findsNothing);
-      expect(p.extentAfter, lessThanOrEqualTo(1.0));
-    },
-  );
+    final p = tester.state<ScrollableState>(scrollable).position;
+    expect(find.text('回到最新'), findsNothing);
+    expect(p.extentAfter, lessThanOrEqualTo(1.0));
+  });
 }

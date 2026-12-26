@@ -10,6 +10,25 @@ import 'package:clovecom_core/features/communication/application/rtt/win32_job_o
 import 'package:test/test.dart';
 
 void main() {
+  test('RTT 控制块定位模式与驱动后端相容，恢复时保留原始选项', () {
+    for (final backend in RttBackendKind.values) {
+      for (final mode in RttControlBlockMode.values) {
+        final params = RttInterfaceParams(
+          backend: backend,
+          targetDevice: 'STM32F407VG',
+          controlBlockMode: mode,
+          controlBlockAddress: '0x20000000',
+          controlBlockRangeSize: '0x20000',
+          elfPath: 'app.elf',
+        );
+        final restored = RttInterfaceParams.fromJson(params.toJson());
+        expect(restored.controlBlockMode, mode);
+        expect(restored.elfPath, 'app.elf');
+        expect(restored.validate(), isNull, reason: '$backend / $mode');
+      }
+    }
+  });
+
   group('RttVirtualTerminalParser', () {
     test('strips 0xFF terminal switches and filters by terminal id', () {
       final parser = RttVirtualTerminalParser(enabled: true, filterTerminal: 1);

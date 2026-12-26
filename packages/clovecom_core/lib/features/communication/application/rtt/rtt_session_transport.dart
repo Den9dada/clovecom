@@ -8,6 +8,7 @@ import '../serial/serial_write_result.dart';
 import '../transport_contract.dart';
 import 'jlink_rtt_transport.dart';
 import 'probe_rs_rtt_transport.dart';
+import 'rtt_elf.dart';
 import 'rtt_runtime_contract.dart';
 import 'rtt_tcp_bridge_server.dart';
 import 'rtt_tcp_transport.dart';
@@ -102,13 +103,14 @@ class RttSessionTransport
     if (invalid != null) {
       throw ArgumentError(invalid);
     }
-    final adapter = switch (params.backend) {
+    final resolved = await resolveRttControlBlock(params);
+    final adapter = switch (resolved.backend) {
       RttBackendKind.tcpServer => await RttTcpBackendAdapter.connect(
-        params,
+        resolved,
         cancellation: cancellation,
       ),
-      RttBackendKind.jlinkDll => await JlinkRttBackendAdapter.open(params),
-      RttBackendKind.probeRs => await ProbeRsRttBackendAdapter.open(params),
+      RttBackendKind.jlinkDll => await JlinkRttBackendAdapter.open(resolved),
+      RttBackendKind.probeRs => await ProbeRsRttBackendAdapter.open(resolved),
     };
     return RttSessionTransport(adapter: adapter, params: params);
   }

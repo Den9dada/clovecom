@@ -381,11 +381,15 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
     return;
   }
 
-  void execCmd(String cmd) {
+  void execCmd(String cmd, {bool checkResult = false}) {
     final cmdPtr = cmd.toNativeUtf8();
-    final errBuf = calloc<Uint8>(256).cast<Utf8>();
+    final errBuf = calloc<Uint8>(257).cast<Utf8>();
     try {
-      jlinkExecCmd(cmdPtr, errBuf, 256);
+      final result = jlinkExecCmd(cmdPtr, errBuf, 256);
+      if (checkResult && result < 0) {
+        final reason = errBuf.toDartString();
+        throw StateError('J-Link 设置 RTT 控制块地址失败（$result）：$reason');
+      }
     } finally {
       calloc.free(cmdPtr);
       calloc.free(errBuf);
@@ -437,7 +441,10 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
     if (params.controlBlockMode == RttControlBlockMode.exact) {
       final addr = RttInterfaceParams.parseAddress(params.controlBlockAddress);
       if (addr != null) {
-        execCmd('SetRTTAddr 0x${addr.toRadixString(16)}');
+        execCmd(
+          'SetRTTAddr 0x${addr.toRadixString(16)}',
+          checkResult: true,
+        );
       }
     } else if (params.controlBlockMode == RttControlBlockMode.range) {
       final addr = RttInterfaceParams.parseAddress(params.controlBlockAddress);

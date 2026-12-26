@@ -393,7 +393,10 @@ ResolvedTarget _resolveRttTarget(
       .toLowerCase();
   final rest = slash < 0 ? '' : authority.substring(slash + 1).trim();
   final cbAddr = _queryString(split.query, const ['addr', 'cb_addr']) ?? '';
-  final cbMode = cbAddr.isNotEmpty
+  final elf = split.query['elf'];
+  final cbMode = elf != null
+      ? RttControlBlockMode.elf
+      : cbAddr.isNotEmpty
       ? RttControlBlockMode.exact
       : RttControlBlockMode.auto;
 
@@ -418,6 +421,7 @@ ResolvedTarget _resolveRttTarget(
       tcpHost: hostPort.host,
       tcpPort: hostPort.port,
       autoReconnect: effReconnect,
+      elfPath: elf ?? '',
       controlBlockMode: cbMode,
       controlBlockAddress: cbAddr,
     );
@@ -449,8 +453,6 @@ ResolvedTarget _resolveRttTarget(
     final dll = isJlink
         ? (_queryString(split.query, const ['dll', 'jlink_dll']) ?? '')
         : '';
-    final elf = isJlink ? '' : (_queryString(split.query, const ['elf']) ?? '');
-    final effectiveCbMode = elf.isNotEmpty ? RttControlBlockMode.elf : cbMode;
     label = isJlink ? 'rtt://jlink/$rest' : 'rtt://probe-rs/$rest';
     params = RttInterfaceParams(
       backend: isJlink ? RttBackendKind.jlinkDll : RttBackendKind.probeRs,
@@ -460,9 +462,9 @@ ResolvedTarget _resolveRttTarget(
       speedKhz: speed,
       jlinkDllPath: dll,
       hotAttach: hotAttach,
-      controlBlockMode: effectiveCbMode,
+      controlBlockMode: cbMode,
       controlBlockAddress: cbAddr,
-      elfPath: elf,
+      elfPath: elf ?? '',
     );
   } else {
     throw CliException(

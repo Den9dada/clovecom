@@ -631,6 +631,20 @@ void main() {
       expect(sessions.layout.groups.length, 2);
     });
 
+    testWidgets('同组标签移动只激活，过期目标不改变布局', (tester) async {
+      await mountWorkspace(tester);
+      final group = sessions.layout.groups.single;
+      final tabs = group.tabs.toList();
+      expect(sessions.canDrop('com9', group, SessionDrop.tabs), isFalse);
+      expect(sessions.canDrop('com9', group, SessionDrop.right), isTrue);
+      sessions.move('com9', group, SessionDrop.tabs);
+      expect(group.active, 'com9');
+      expect(group.tabs, tabs);
+      sessions.move('com9', SessionGroup(['other']), SessionDrop.right);
+      expect(sessions.layout.groups.single, same(group));
+      expect(group.tabs, tabs);
+    });
+
     testWidgets('多标签组拖到自身中心和标签栏无预测框，拖到右边缘可拆分', (tester) async {
       await mountWorkspace(tester);
       final onlyGroup = sessions.layout.groups.single;

@@ -346,6 +346,11 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
       ] else if (_rttCbMode == RttControlBlockMode.elf) ...[
         const SizedBox(height: 10),
         _field('rttElfPath', '固件 .elf 路径', hintText: '例如 build/firmware.elf'),
+        if (_rttBackend == RttBackendKind.tcpServer)
+          Text(
+            '本地解析 _SEGGER_RTT，服务器须支持 SetRTTAddr 指令。',
+            style: TextStyle(color: tokens.statusWarning),
+          ),
       ],
     ];
   }
