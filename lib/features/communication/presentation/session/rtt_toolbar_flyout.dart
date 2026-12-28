@@ -34,7 +34,7 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
   bool _busy = false;
 
   RttInterfaceParams get _params => widget.connection.definition.rtt!;
-  bool get _connected => !widget.connection.completelyClosed;
+  bool get _connected => widget.connection.connected;
 
   RttRuntimeSnapshot get _effective =>
       _snapshot ??
@@ -49,8 +49,7 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
   @override
   void didUpdateWidget(covariant RttToolbarFlyoutButton oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.connection.completelyClosed !=
-            widget.connection.completelyClosed ||
+    if (oldWidget.connection.connected != widget.connection.connected ||
         oldWidget.session.id != widget.session.id) {
       if (_connected) {
         unawaited(_refreshRuntime());

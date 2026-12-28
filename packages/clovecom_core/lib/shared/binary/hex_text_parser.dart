@@ -42,6 +42,35 @@ class HexTextParser {
     return outIndex == out.length ? out : Uint8List.sublistView(out, 0, outIndex);
   }
 
+  /// 宽松解析 HEX 文本为字节列表（对齐通信会话 HEX 发送规则）：
+  /// - 支持 `0x`/`0X` 前缀及空格、逗号、分号、冒号、连字符、换行等分隔符；
+  /// - 单个十六进制位（如 `12 9`）或连续串末尾奇数位自动前补 `0`（如 `1` -> `01`）；
+  /// - 仅当包含非法非十六进制字符时抛出 [FormatException]。
+  static List<int> parseBytesFlexible(String input) {
+    final cleaned = input
+        .replaceAll(RegExp(r'0[xX]'), ' ')
+        .replaceAll(RegExp(r'[,;:\-\r\n\t]+'), ' ')
+        .trim();
+    if (cleaned.isEmpty) return <int>[];
+    final tokens = cleaned.split(RegExp(r'\s+'));
+    final bytes = <int>[];
+    for (final token in tokens) {
+      if (token.isEmpty) continue;
+      for (var i = 0; i < token.length; i++) {
+        if (HexLookupTables.hexNibble(token.codeUnitAt(i)) < 0) {
+          throw const FormatException('HEX 数据包含非法字符');
+        }
+      }
+      for (var i = 0; i < token.length; i += 2) {
+        final pair = i + 2 <= token.length
+            ? token.substring(i, i + 2)
+            : '0${token[i]}';
+        bytes.add(int.parse(pair, radix: 16));
+      }
+    }
+    return Uint8List.fromList(bytes);
+  }
+
   static int parseNumber(String input) {
     final value = input.trim();
     if (value.isEmpty) {

@@ -23,6 +23,38 @@ import '../../domain/hex_ascii_line_formatter.dart';
 /// 闭区间字节选区 `[start, end]`（`start <= end`）。
 typedef HexByteRange = ({int start, int end});
 
+/// 带颜色的闭区间字节高亮 `[start, end]`（如 BIN 拼接覆盖写入的字节区域）。
+typedef HexColoredByteRange = ({int start, int end, Color color});
+
+/// HEX 数据预览区内的文件/片段分界标记（偏移量相对于 `bytes[0]`）。
+class HexSegmentBoundary {
+  const HexSegmentBoundary({
+    required this.byteOffset,
+    required this.color,
+    this.label,
+  });
+
+  /// 分界字节偏移（相对 `bytes[0]`）。
+  final int byteOffset;
+
+  /// 分界线与标签使用的主题色。
+  final Color color;
+
+  /// 可选分界标识文案（展示在 ASCII 列右侧空白区）。
+  final String? label;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HexSegmentBoundary &&
+          other.byteOffset == byteOffset &&
+          other.color == color &&
+          other.label == label;
+
+  @override
+  int get hashCode => Object.hash(byteOffset, color, label);
+}
+
 /// HEX 查看器支持的快捷编辑与选区语义动作。
 enum HexViewerAction {
   undo,
@@ -132,7 +164,13 @@ class HexAsciiViewer extends StatefulWidget {
     super.key,
     required this.bytes,
     this.baseAddress = 0,
+    this.boundaries = const [],
+    this.highlightedTextRanges = const [],
+    this.highlightTextColor,
+    this.overlayHighlightRanges = const [],
     this.controller,
+    this.scrollController,
+    this.showVerticalScrollbar = true,
     this.onByteChanged,
     this.onScrollChanged,
     this.onContextMenu,
@@ -141,7 +179,19 @@ class HexAsciiViewer extends StatefulWidget {
 
   final List<int> bytes;
   final int baseAddress;
+  final List<HexSegmentBoundary> boundaries;
+
+  /// 需要仅高亮文本色（不绘制背景）的字节闭区间列表（如 BIN 拼接自动填充字节）。
+  final List<HexByteRange> highlightedTextRanges;
+
+  /// [highlightedTextRanges] 使用的文本高亮色；为 null 时默认取 `tokens.statusWarning`。
+  final Color? highlightTextColor;
+
+  /// 需要柔和底色与底边强调线高亮的字节区间（如覆盖模式写入的补丁字节）。
+  final List<HexColoredByteRange> overlayHighlightRanges;
   final HexAsciiViewerController? controller;
+  final ScrollController? scrollController;
+  final bool showVerticalScrollbar;
   final void Function(int index, int value)? onByteChanged;
   final ValueChanged<ScrollMetrics>? onScrollChanged;
   final void Function(Offset globalPosition)? onContextMenu;
@@ -160,7 +210,8 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
   static const _gap = FluentSpacing.s6;
   static const _hPad = FluentSpacing.s12;
 
-  final _scrollCtrl = ScrollController();
+  ScrollController? _ownScrollCtrl;
+  ScrollController get _scrollCtrl => widget.scrollController ?? _ownScrollCtrl!;
   final _horizontalCtrl = ScrollController();
   final _focusNode = FocusNode();
   final _editBuffer = <int, int>{};
@@ -190,6 +241,9 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
   @override
   void initState() {
     super.initState();
+    if (widget.scrollController == null) {
+      _ownScrollCtrl = ScrollController();
+    }
     _ownsController = widget.controller == null;
     _controller = widget.controller ?? HexAsciiViewerController();
     _lastScrollVersion = _controller.scrollVersion;
@@ -207,7 +261,7 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
     if (_ownsController) _controller.dispose();
     _focusNode.removeListener(_onFocusChange);
     _scrollCtrl.removeListener(_onScroll);
-    _scrollCtrl.dispose();
+    _ownScrollCtrl?.dispose();
     _horizontalCtrl.dispose();
     _focusNode.dispose();
     _cache?.dispose();
@@ -283,6 +337,16 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
   @override
   void didUpdateWidget(HexAsciiViewer old) {
     super.didUpdateWidget(old);
+    if (!identical(old.scrollController, widget.scrollController)) {
+      (old.scrollController ?? _ownScrollCtrl)?.removeListener(_onScroll);
+      if (widget.scrollController == null) {
+        _ownScrollCtrl ??= ScrollController();
+      } else {
+        _ownScrollCtrl?.dispose();
+        _ownScrollCtrl = null;
+      }
+      _scrollCtrl.addListener(_onScroll);
+    }
     if (!identical(old.controller, widget.controller)) {
       _controller.removeListener(_onControllerChanged);
       if (_ownsController) _controller.dispose();
@@ -310,16 +374,19 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
   Widget build(BuildContext context) {
     final tokens = context.fluentTokens;
     final addrColor = tokens.accentPrimary;
+    final highlightColor = widget.highlightTextColor ?? tokens.statusWarning;
     final style = _mono(context);
     if (_cache?.monoStyle != style ||
         _cache?.hexColor != tokens.textPrimary ||
-        _cache?.addressColor != addrColor) {
+        _cache?.addressColor != addrColor ||
+        _cache?.highlightColor != highlightColor) {
       _cache?.dispose();
       _cachedCharW = null;
       _cache = HexPainterCache(
         hexColor: tokens.textPrimary,
         asciiColor: tokens.textPrimary,
         addressColor: addrColor,
+        highlightColor: highlightColor,
         monoStyle: style,
       );
     }
@@ -392,40 +459,43 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
               final nonMouseDragDevices = baseScrollBehavior.dragDevices
                   .where((device) => device != PointerDeviceKind.mouse)
                   .toSet();
+              final innerScrollView = ScrollConfiguration(
+                behavior: baseScrollBehavior.copyWith(
+                  scrollbars: false,
+                  dragDevices: nonMouseDragDevices,
+                ),
+                child: FluentScrollbar(
+                  controller: _horizontalCtrl,
+                  thumbVisibility: hasHorizontalScroll,
+                  notificationPredicate: (notification) =>
+                      notification.metrics.axis == Axis.horizontal,
+                  child: SingleChildScrollView(
+                    controller: _horizontalCtrl,
+                    scrollDirection: Axis.horizontal,
+                    child: SizedBox(
+                      width: width,
+                      child: _buildRows(
+                        width,
+                        asciiWidth,
+                        charW,
+                        tokens,
+                      ),
+                    ),
+                  ),
+                ),
+              );
               final body = widget.bytes.isEmpty
                   ? _empty(context, tokens)
-                  : FluentScrollbar(
+                  : widget.showVerticalScrollbar
+                  ? FluentScrollbar(
                       controller: _scrollCtrl,
                       thumbVisibility: true,
                       notificationPredicate: (notification) =>
                           notification.metrics.axis == Axis.vertical &&
                           notification.depth == 1,
-                      child: ScrollConfiguration(
-                        behavior: baseScrollBehavior.copyWith(
-                          scrollbars: false,
-                          dragDevices: nonMouseDragDevices,
-                        ),
-                        child: FluentScrollbar(
-                          controller: _horizontalCtrl,
-                          thumbVisibility: hasHorizontalScroll,
-                          notificationPredicate: (notification) =>
-                              notification.metrics.axis == Axis.horizontal,
-                          child: SingleChildScrollView(
-                            controller: _horizontalCtrl,
-                            scrollDirection: Axis.horizontal,
-                            child: SizedBox(
-                              width: width,
-                              child: _buildRows(
-                                width,
-                                asciiWidth,
-                                charW,
-                                tokens,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
+                      child: innerScrollView,
+                    )
+                  : innerScrollView;
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -542,10 +612,44 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
                             _cursorOffset < firstByte + _bytesPerLine
                         ? _cursorOffset
                         : -1;
+                    final rowBoundaries = widget.boundaries.isEmpty
+                        ? const <HexSegmentBoundary>[]
+                        : [
+                            for (final b in widget.boundaries)
+                              if (b.byteOffset >= firstByte &&
+                                  b.byteOffset < firstByte + _bytesPerLine)
+                                b,
+                          ];
+                    final rowEnd = firstByte + _bytesPerLine - 1;
+                    final rowHighlights = widget.highlightedTextRanges.isEmpty
+                        ? const <HexByteRange>[]
+                        : [
+                            for (final r in widget.highlightedTextRanges)
+                              if (r.end >= firstByte && r.start <= rowEnd)
+                                (
+                                  start: math.max(r.start, firstByte),
+                                  end: math.min(r.end, rowEnd),
+                                ),
+                          ];
+                    final rowOverlayHighlights =
+                        widget.overlayHighlightRanges.isEmpty
+                        ? const <HexColoredByteRange>[]
+                        : [
+                            for (final r in widget.overlayHighlightRanges)
+                              if (r.end >= firstByte && r.start <= rowEnd)
+                                (
+                                  start: math.max(r.start, firstByte),
+                                  end: math.min(r.end, rowEnd),
+                                  color: r.color,
+                                ),
+                          ];
                     return CustomPaint(
                       painter: HexEditorPainter(
                         bytes: widget.bytes,
                         baseAddress: widget.baseAddress,
+                        boundaries: rowBoundaries,
+                        highlightedTextRanges: rowHighlights,
+                        overlayHighlightRanges: rowOverlayHighlights,
                         draftByte: _editBuffer[cursor],
                         cursorOffset: cursor,
                         selectionStart: selection?.start ?? -1,
@@ -567,6 +671,35 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
                 ),
               ),
             ),
+            if (widget.boundaries.isNotEmpty)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: ClipRect(
+                    child: AnimatedBuilder(
+                      animation: _scrollCtrl,
+                      builder: (context, _) => CustomPaint(
+                        painter: _HexBoundaryLabelsPainter(
+                          boundaries: widget.boundaries,
+                          scrollOffset: _scrollCtrl.hasClients
+                              ? _scrollCtrl.offset
+                              : 0.0,
+                          lineHeight: _lineHeight,
+                          bytesPerLine: _bytesPerLine,
+                          labelX:
+                              _hPad +
+                              _addressColWidth +
+                              _gap +
+                              (_bytesPerLine * 3 - 1) * charW +
+                              charW * 3 +
+                              _bytesPerLine * charW +
+                              12,
+                          totalBytes: widget.bytes.length,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             if (width > _dataAreaEnd(asciiWidth, charW))
               Positioned(
                 key: const ValueKey('hex-viewer-blank-scroll-area'),
@@ -1042,16 +1175,17 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
 class HexPainterCache {
   static const int _maxAddressCache = 256;
 
-  final Color hexColor, asciiColor, addressColor;
+  final Color hexColor, asciiColor, addressColor, highlightColor;
   final TextStyle monoStyle;
   final TextStyle _addressStyle;
-  final List<TextPainter> hexTP, ascTP;
+  final List<TextPainter> hexTP, ascTP, hexHighlightTP, ascHighlightTP;
   final LinkedHashMap<String, TextPainter> _addrCache = LinkedHashMap();
 
   HexPainterCache({
     required this.hexColor,
     required this.asciiColor,
     required this.addressColor,
+    required this.highlightColor,
     required this.monoStyle,
   }) : _addressStyle = monoStyle.copyWith(color: addressColor),
        hexTP = List<TextPainter>.generate(256, (i) {
@@ -1069,6 +1203,32 @@ class HexPainterCache {
            text: TextSpan(
              text: HexLookupTables.asciiTable[i],
              style: monoStyle.copyWith(color: asciiColor),
+           ),
+           textDirection: TextDirection.ltr,
+         )..layout();
+         return tp;
+       }, growable: false),
+       hexHighlightTP = List<TextPainter>.generate(256, (i) {
+         final tp = TextPainter(
+           text: TextSpan(
+             text: HexLookupTables.hexTable[i],
+             style: monoStyle.copyWith(
+               color: highlightColor,
+               fontWeight: FontWeight.w600,
+             ),
+           ),
+           textDirection: TextDirection.ltr,
+         )..layout();
+         return tp;
+       }, growable: false),
+       ascHighlightTP = List<TextPainter>.generate(256, (i) {
+         final tp = TextPainter(
+           text: TextSpan(
+             text: HexLookupTables.asciiTable[i],
+             style: monoStyle.copyWith(
+               color: highlightColor,
+               fontWeight: FontWeight.w600,
+             ),
            ),
            textDirection: TextDirection.ltr,
          )..layout();
@@ -1100,6 +1260,12 @@ class HexPainterCache {
     for (final painter in ascTP) {
       painter.dispose();
     }
+    for (final painter in hexHighlightTP) {
+      painter.dispose();
+    }
+    for (final painter in ascHighlightTP) {
+      painter.dispose();
+    }
     for (final painter in _addrCache.values) {
       painter.dispose();
     }
@@ -1111,6 +1277,9 @@ class HexEditorPainter extends CustomPainter {
   static const _bpl = 16;
   final List<int> bytes;
   final int baseAddress;
+  final List<HexSegmentBoundary> boundaries;
+  final List<HexByteRange> highlightedTextRanges;
+  final List<HexColoredByteRange> overlayHighlightRanges;
   final int? draftByte;
   final int cursorOffset;
   final int selectionStart;
@@ -1127,6 +1296,9 @@ class HexEditorPainter extends CustomPainter {
   HexEditorPainter({
     required this.bytes,
     required this.baseAddress,
+    this.boundaries = const [],
+    this.highlightedTextRanges = const [],
+    this.overlayHighlightRanges = const [],
     required this.draftByte,
     required this.cursorOffset,
     this.selectionStart = -1,
@@ -1147,6 +1319,13 @@ class HexEditorPainter extends CustomPainter {
   double get _cw => charWidth;
   double get _cellW => _cw * 2;
 
+  bool _isHighlighted(int index) {
+    for (final r in highlightedTextRanges) {
+      if (index >= r.start && index <= r.end) return true;
+    }
+    return false;
+  }
+
   int _byte(int index) =>
       (index == cursorOffset ? draftByte ?? bytes[index] : bytes[index]) & 0xFF;
 
@@ -1165,6 +1344,52 @@ class HexEditorPainter extends CustomPainter {
     final addr = baseAddress + bo;
     final atp = cache.addressPainter(_fmtAddr(addr));
     atp.paint(cv, Offset(addrX, y + (lineHeight - atp.height) / 2));
+
+    // 覆盖写入字节高亮：在 HEX 与 ASCII 两列绘制柔和主题底色与底部强调线。
+    if (overlayHighlightRanges.isNotEmpty) {
+      final step = _cellW + _cw;
+      for (final r in overlayHighlightRanges) {
+        final lo = math.max(r.start, bo);
+        final hi = math.min(r.end, end - 1);
+        if (hi < lo) continue;
+        final leftCol = lo - bo;
+        final cols = hi - lo + 1;
+        final bgPaint = Paint()..color = r.color.withValues(alpha: 0.16);
+        final linePaint = Paint()
+          ..color = r.color.withValues(alpha: 0.85)
+          ..strokeWidth = 1.5;
+
+        final hexLeft = hStart + leftCol * step - 1;
+        final hexW = cols * step - _cw + 2;
+        cv.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(hexLeft, y + 2, hexW, lineHeight - 4),
+            const Radius.circular(FluentRadius.sm),
+          ),
+          bgPaint,
+        );
+        cv.drawLine(
+          Offset(hexLeft + 1, y + lineHeight - 2),
+          Offset(hexLeft + hexW - 1, y + lineHeight - 2),
+          linePaint,
+        );
+
+        final ascLeft = aStart + leftCol * _cw;
+        final ascW = cols * _cw;
+        cv.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(ascLeft, y + 2, ascW, lineHeight - 4),
+            const Radius.circular(FluentRadius.sm),
+          ),
+          bgPaint,
+        );
+        cv.drawLine(
+          Offset(ascLeft, y + lineHeight - 2),
+          Offset(ascLeft + ascW, y + lineHeight - 2),
+          linePaint,
+        );
+      }
+    }
 
     // 将本行内连续选区合并为至多 1 个 HEX 矩形 + 1 个 ASCII 矩形，减少 Impeller 碎片绘制命令。
     final rowSelStart = selectionStart >= 0 && selectionEnd >= selectionStart
@@ -1225,7 +1450,7 @@ class HexEditorPainter extends CustomPainter {
           );
         }
       }
-      final tp = cache.hexTP[b];
+      final tp = _isHighlighted(i) ? cache.hexHighlightTP[b] : cache.hexTP[b];
       tp.paint(
         cv,
         Offset(x + (_cellW - tp.width) / 2, y + (lineHeight - tp.height) / 2),
@@ -1245,9 +1470,69 @@ class HexEditorPainter extends CustomPainter {
           cursorFillPaint,
         );
       }
-      final tp = cache.ascTP[_byte(i)];
+      final b = _byte(i);
+      final tp = _isHighlighted(i) ? cache.ascHighlightTP[b] : cache.ascTP[b];
       tp.paint(cv, Offset(x, y + (lineHeight - tp.height) / 2));
       x += _cw;
+    }
+
+    if (boundaries.isNotEmpty) {
+      _paintBoundaries(cv, sz, hStart, aStart, lineHeight, bo);
+    }
+  }
+
+  void _paintBoundaries(
+    Canvas cv,
+    Size sz,
+    double hStart,
+    double aStart,
+    double lineHeight,
+    int bo,
+  ) {
+    final step = _cellW + _cw;
+    final hexEnd = hStart + (_bpl * 3 - 1) * _cw;
+    final asciiEnd = aStart + _bpl * _cw;
+
+    for (final boundary in boundaries) {
+      final col = boundary.byteOffset - bo;
+      if (col < 0 || col >= _bpl) continue;
+      final linePaint = Paint()
+        ..color = boundary.color.withValues(alpha: 0.85)
+        ..strokeWidth = 1.5
+        ..style = PaintingStyle.stroke;
+
+      if (col == 0) {
+        // 16 字节对齐边界：沿本行顶边绘制贯穿地址、HEX、ASCII 的清晰分界线，并在左侧加色标。
+        cv.drawLine(
+          Offset(hPad, 0.75),
+          Offset(asciiEnd, 0.75),
+          linePaint,
+        );
+        cv.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(2, 2, 3, lineHeight - 4),
+            const Radius.circular(1.5),
+          ),
+          Paint()..color = boundary.color,
+        );
+      } else {
+        // 非 16 字节对齐边界：在 HEX 与 ASCII 两列同步绘制像素级阶梯分界线。
+        final hexSplitX = hStart + col * step - _cw / 2;
+        final hexPath = Path()
+          ..moveTo(hStart, lineHeight - 0.75)
+          ..lineTo(hexSplitX, lineHeight - 0.75)
+          ..lineTo(hexSplitX, 0.75)
+          ..lineTo(hexEnd, 0.75);
+        cv.drawPath(hexPath, linePaint);
+
+        final asciiSplitX = aStart + col * _cw;
+        final asciiPath = Path()
+          ..moveTo(aStart, lineHeight - 0.75)
+          ..lineTo(asciiSplitX, lineHeight - 0.75)
+          ..lineTo(asciiSplitX, 0.75)
+          ..lineTo(asciiEnd, 0.75);
+        cv.drawPath(asciiPath, linePaint);
+      }
     }
   }
 
@@ -1267,6 +1552,33 @@ class HexEditorPainter extends CustomPainter {
     );
   }
 
+  bool _boundariesEqual(List<HexSegmentBoundary> other) {
+    if (identical(boundaries, other)) return true;
+    if (boundaries.length != other.length) return false;
+    for (var i = 0; i < boundaries.length; i++) {
+      if (boundaries[i] != other[i]) return false;
+    }
+    return true;
+  }
+
+  bool _highlightsEqual(List<HexByteRange> other) {
+    if (identical(highlightedTextRanges, other)) return true;
+    if (highlightedTextRanges.length != other.length) return false;
+    for (var i = 0; i < highlightedTextRanges.length; i++) {
+      if (highlightedTextRanges[i] != other[i]) return false;
+    }
+    return true;
+  }
+
+  bool _overlayHighlightsEqual(List<HexColoredByteRange> other) {
+    if (identical(overlayHighlightRanges, other)) return true;
+    if (overlayHighlightRanges.length != other.length) return false;
+    for (var i = 0; i < overlayHighlightRanges.length; i++) {
+      if (overlayHighlightRanges[i] != other[i]) return false;
+    }
+    return true;
+  }
+
   @override
   bool shouldRepaint(HexEditorPainter o) =>
       bytes != o.bytes ||
@@ -1280,5 +1592,108 @@ class HexEditorPainter extends CustomPainter {
       editable != o.editable ||
       asciiColWidth != o.asciiColWidth ||
       baseAddress != o.baseAddress ||
-      cursorColor != o.cursorColor;
+      cursorColor != o.cursorColor ||
+      !_boundariesEqual(o.boundaries) ||
+      !_highlightsEqual(o.highlightedTextRanges) ||
+      !_overlayHighlightsEqual(o.overlayHighlightRanges);
+}
+
+/// 在 HEX 数据区右侧空白列绘制支持自动换行与防重叠的分界提示徽标。
+class _HexBoundaryLabelsPainter extends CustomPainter {
+  const _HexBoundaryLabelsPainter({
+    required this.boundaries,
+    required this.scrollOffset,
+    required this.lineHeight,
+    required this.bytesPerLine,
+    required this.labelX,
+    required this.totalBytes,
+  });
+
+  final List<HexSegmentBoundary> boundaries;
+  final double scrollOffset;
+  final double lineHeight;
+  final int bytesPerLine;
+  final double labelX;
+  final int totalBytes;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final availW = size.width - labelX - 8;
+    if (availW < 48 || totalBytes <= 0 || boundaries.isEmpty) return;
+
+    const padH = 6.0;
+    const padV = 3.0;
+    const minGap = 4.0;
+    final textMaxW = math.max(24.0, availW - padH * 2);
+
+    var lastBottomY = double.negativeInfinity;
+    for (final boundary in boundaries) {
+      if (boundary.byteOffset < 0 || boundary.byteOffset >= totalBytes) {
+        continue;
+      }
+      final label = boundary.label?.trim();
+      if (label == null || label.isEmpty) continue;
+
+      final row = boundary.byteOffset ~/ bytesPerLine;
+      final anchorY = row * lineHeight - scrollOffset;
+      // 跳过远离当前视口的分界项，减少 TextPainter 布局开销。
+      if (anchorY > size.height + 40) break;
+      if (anchorY < -320) continue;
+
+      final tp = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: fluentText(
+            size: FluentFontSizes.bodyXs,
+            weight: FontWeight.w600,
+            color: boundary.color,
+          ).copyWith(height: 1.3),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: textMaxW);
+
+      final pillW = math.min(availW, tp.width + padH * 2);
+      final pillH = tp.height + padV * 2;
+      final singleLineCenterOffset = math.max(
+        2.0,
+        (lineHeight - (tp.preferredLineHeight + padV * 2)) / 2,
+      );
+      var pillY = anchorY + singleLineCenterOffset;
+      if (pillY < lastBottomY + minGap) {
+        pillY = lastBottomY + minGap;
+      }
+      lastBottomY = pillY + pillH;
+
+      if (pillY + pillH < 0 || pillY > size.height) {
+        tp.dispose();
+        continue;
+      }
+
+      final rect = Rect.fromLTWH(labelX, pillY, pillW, pillH);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, const Radius.circular(FluentRadius.sm)),
+        Paint()..color = boundary.color.withValues(alpha: 0.12),
+      );
+      tp.paint(canvas, Offset(labelX + padH, pillY + padV));
+      tp.dispose();
+    }
+  }
+
+  bool _boundariesEqual(List<HexSegmentBoundary> other) {
+    if (identical(boundaries, other)) return true;
+    if (boundaries.length != other.length) return false;
+    for (var i = 0; i < boundaries.length; i++) {
+      if (boundaries[i] != other[i]) return false;
+    }
+    return true;
+  }
+
+  @override
+  bool shouldRepaint(_HexBoundaryLabelsPainter old) =>
+      scrollOffset != old.scrollOffset ||
+      labelX != old.labelX ||
+      totalBytes != old.totalBytes ||
+      lineHeight != old.lineHeight ||
+      bytesPerLine != old.bytesPerLine ||
+      !_boundariesEqual(old.boundaries);
 }

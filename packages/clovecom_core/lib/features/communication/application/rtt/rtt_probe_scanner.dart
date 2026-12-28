@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as p;
@@ -315,5 +316,125 @@ String? _readWindowsRegistryString(
     calloc.free(lpSubKey);
     calloc.free(lpValue);
     calloc.free(pcbData);
+  }
+}
+
+/// 轻量检测当前 USB 总线上是否存在目标 RTT 调试探针（只读系统 PnP 设备树，绝不调用 JLink_x64.dll 或向内核驱动发 IOCTL）。
+///
+/// 用于 USB 断开后等待重新接入：未接入时返回 `false`，绝不触发无意义的连接尝试。
+Future<bool> checkRttUsbProbePresent(RttInterfaceParams params) async {
+  switch (params.backend) {
+    case RttBackendKind.tcpServer:
+      return true;
+    case RttBackendKind.jlinkDll:
+      if (!Platform.isWindows) return false;
+      final serial = params.probeSerial.trim();
+      try {
+        return await Isolate.run(() => _checkJlinkUsbPresentViaPnpSync(serial));
+      } catch (_) {
+        return false;
+      }
+    case RttBackendKind.probeRs:
+      final scan = await scanRttEnvironmentAsync(
+        probeListTimeout: const Duration(seconds: 2),
+      );
+      if (scan.probes.isEmpty) return false;
+      final sel = params.probeSerial.trim().toLowerCase();
+      if (sel.isEmpty) return true;
+      return scan.probes.any((probe) {
+        final sn = (probe.serial ?? '').trim().toLowerCase();
+        final vidPid = '${probe.vid}:${probe.pid}'.toLowerCase();
+        return sn == sel ||
+            vidPid == sel ||
+            '$vidPid:$sn' == sel ||
+            probe.selector.toLowerCase() == sel ||
+            probe.identifier.toLowerCase().contains(sel);
+      });
+  }
+}
+
+typedef _CmGetDeviceIdListSizeWNative =
+    Uint32 Function(Pointer<Uint32> pulLen, Pointer<Utf16> pszFilter, Uint32 ulFlags);
+typedef _CmGetDeviceIdListSizeWDart =
+    int Function(Pointer<Uint32> pulLen, Pointer<Utf16> pszFilter, int ulFlags);
+typedef _CmGetDeviceIdListWNative =
+    Uint32 Function(
+      Pointer<Utf16> pszFilter,
+      Pointer<Uint16> buffer,
+      Uint32 bufferLen,
+      Uint32 ulFlags,
+    );
+typedef _CmGetDeviceIdListWDart =
+    int Function(
+      Pointer<Utf16> pszFilter,
+      Pointer<Uint16> buffer,
+      int bufferLen,
+      int ulFlags,
+    );
+
+const int _kCrSuccess = 0;
+const int _kCmGetIdListFilterEnumerator = 0x00000001;
+const int _kCmGetIdListFilterPresent = 0x00000100;
+
+/// 纯只读查询 Windows PnP 在线 USB 设备实例 ID 列表中是否存在 SEGGER J-Link（`VID_1366`）。
+///
+/// 不加载 `JLink_x64.dll`，不打开任何 USB 句柄，不向 `jlink.sys` 内核驱动发送 IOCTL，
+/// 彻底规避 USB 插拔 PnP 期间触发内核驱动 `IRQL_NOT_LESS_OR_EQUAL (0xA)` 风险。
+bool _checkJlinkUsbPresentViaPnpSync(String targetSerial) {
+  try {
+    final cfgmgr = DynamicLibrary.open('cfgmgr32.dll');
+    final getSize = cfgmgr
+        .lookupFunction<
+          _CmGetDeviceIdListSizeWNative,
+          _CmGetDeviceIdListSizeWDart
+        >('CM_Get_Device_ID_List_SizeW');
+    final getList = cfgmgr
+        .lookupFunction<_CmGetDeviceIdListWNative, _CmGetDeviceIdListWDart>(
+          'CM_Get_Device_ID_ListW',
+        );
+
+    const flags = _kCmGetIdListFilterEnumerator | _kCmGetIdListFilterPresent;
+    final filter = 'USB'.toNativeUtf16();
+    final lenPtr = calloc<Uint32>();
+    try {
+      if (getSize(lenPtr, filter, flags) != _kCrSuccess) return false;
+      final charLen = lenPtr.value;
+      if (charLen <= 1) return false;
+
+      final buf = calloc<Uint16>(charLen);
+      try {
+        if (getList(filter, buf, charLen, flags) != _kCrSuccess) return false;
+        final units = buf.asTypedList(charLen);
+        final normalizedSn = targetSerial
+            .trim()
+            .replaceFirst(RegExp(r'^0+'), '')
+            .toUpperCase();
+
+        var start = 0;
+        for (var i = 0; i < charLen; i++) {
+          if (units[i] != 0) continue;
+          if (i == start) break; // 双 NUL 终止
+          final id = String.fromCharCodes(units, start, i).toUpperCase();
+          start = i + 1;
+          if (!id.contains('VID_1366')) continue;
+          if (normalizedSn.isEmpty) return true;
+          final parts = id.split(r'\');
+          final instance = parts.isNotEmpty ? parts.last : id;
+          final instanceTrimmed = instance.replaceFirst(RegExp(r'^0+'), '');
+          if (instanceTrimmed == normalizedSn ||
+              instance.contains(normalizedSn)) {
+            return true;
+          }
+        }
+        return false;
+      } finally {
+        calloc.free(buf);
+      }
+    } finally {
+      calloc.free(filter);
+      calloc.free(lenPtr);
+    }
+  } catch (_) {
+    return false;
   }
 }

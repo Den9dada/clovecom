@@ -38,6 +38,32 @@ enum RttControlBlockMode {
 
 /// 规范 RTT 通信接口参数（跨 GUI / CLI / 持久化共享）。
 class RttInterfaceParams {
+  /// 常规 SWD / JTAG 调试时钟速率预设（单位：kHz）。
+  static const List<int> commonSpeedsKhz = <int>[
+    100,
+    200,
+    500,
+    1000,
+    2000,
+    4000,
+    5000,
+    8000,
+    10000,
+    12000,
+    15000,
+    20000,
+    25000,
+    50000,
+  ];
+
+  /// 格式化速率展示文案（自然单位：`500 kHz`、`4 MHz`、`50 MHz`）。
+  static String formatSpeedLabel(int speedKhz) {
+    if (speedKhz >= 1000 && speedKhz % 1000 == 0) {
+      return '${speedKhz ~/ 1000} MHz';
+    }
+    return '$speedKhz kHz';
+  }
+
   const RttInterfaceParams({
     this.backend = RttBackendKind.jlinkDll,
     this.probeSerial = '',

@@ -160,7 +160,15 @@ class _SessionToolbarState extends State<SessionToolbar> {
     final toolbarBg = tokens.bgPanel;
     final toolbarFg = tokens.textSecondary;
     final connection = widget.connection;
-    final connected = !connection.completelyClosed;
+    final connected = connection.connected;
+    final linkTooltip = switch (connection.phase) {
+      ConnectionPhase.open => '已连接 · 点击断开',
+      ConnectionPhase.reconnecting =>
+        '已断开（${connection.detail ?? '正在重新连接'}）· 点击停止',
+      ConnectionPhase.opening => '正在连接 · 点击取消',
+      ConnectionPhase.listening => '正在监听 · 点击停止',
+      _ => '未连接 · 点击连接',
+    };
 
     return SizedBox(
       key: ValueKey('session-toolbar-${session.id}'),
@@ -176,7 +184,7 @@ class _SessionToolbarState extends State<SessionToolbar> {
             children: [
               const SizedBox(width: 8),
               FluentTooltip(
-                message: connected ? '已连接 · 点击断开' : '未连接 · 点击连接',
+                message: linkTooltip,
                 child: SizedBox(
                   width: 24,
                   height: 20,
@@ -195,7 +203,7 @@ class _SessionToolbarState extends State<SessionToolbar> {
                     child: FluentInteraction(
                       key: ValueKey('session-link-${session.id}'),
                       semanticsButton: true,
-                      semanticsLabel: connected ? '已连接 · 点击断开' : '未连接 · 点击连接',
+                      semanticsLabel: linkTooltip,
                       onTap: widget.onToggleConnection,
                       borderRadius: FluentRadius.smBorder,
                       child: Center(

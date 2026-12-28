@@ -8,7 +8,7 @@ class BinLinkToolBar extends StatelessWidget {
     required this.fillByte,
     required this.canExport,
     required this.onImportBin,
-    required this.onAddHexSegment,
+    required this.onAddDataSegment,
     required this.onAutoArrange,
     required this.onCheckConflicts,
     required this.onExport,
@@ -18,7 +18,7 @@ class BinLinkToolBar extends StatelessWidget {
   final int fillByte;
   final bool canExport;
   final VoidCallback onImportBin;
-  final VoidCallback onAddHexSegment;
+  final VoidCallback onAddDataSegment;
   final VoidCallback onAutoArrange;
   final VoidCallback onCheckConflicts;
   final VoidCallback onExport;
@@ -55,10 +55,10 @@ class BinLinkToolBar extends StatelessWidget {
             ),
             const SizedBox(width: 6),
             FluentButton(
-              label: '新增HEX段',
+              label: '新增数据段',
               icon: FluentAppIcons.add,
               variant: FluentButtonVariant.accent,
-              onPressed: onAddHexSegment,
+              onPressed: onAddDataSegment,
             ),
             const SizedBox(width: 6),
             FluentButton(
@@ -104,7 +104,7 @@ class BinLinkToolBar extends StatelessWidget {
           case 'import':
             onImportBin();
           case 'add':
-            onAddHexSegment();
+            onAddDataSegment();
           case 'arrange':
             onAutoArrange();
           case 'check':
@@ -121,7 +121,7 @@ class BinLinkToolBar extends StatelessWidget {
         ),
         const FluentMenuItem(
           value: 'add',
-          label: '新增HEX段',
+          label: '新增数据段',
           icon: FluentAppIcons.add,
         ),
         const FluentMenuItem(

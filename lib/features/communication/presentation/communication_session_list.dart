@@ -196,8 +196,11 @@ Future<void> showSessionConfigureDialog({
                 width: 620,
                 height: 600,
                 decoration: fluentDialogSurfaceDecoration(tokens),
+                padding: const EdgeInsets.all(1),
                 child: ClipRRect(
-                  borderRadius: FluentRadius.dialogBorder,
+                  borderRadius: const BorderRadius.all(
+                    Radius.circular(FluentRadius.dialog - 1),
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [

@@ -75,6 +75,7 @@ class ConnectionLifecycleState {
   int sequence = 0;
   int generation = 0;
   int retryAttempt = 0;
+  bool transientReconnecting = false;
   Timer? retry;
   Future<void>? opening;
   Future<void>? closing;

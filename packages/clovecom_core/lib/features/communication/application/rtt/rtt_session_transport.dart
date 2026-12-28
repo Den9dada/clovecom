@@ -14,6 +14,16 @@ import 'rtt_tcp_bridge_server.dart';
 import 'rtt_tcp_transport.dart';
 import 'rtt_virtual_terminal_parser.dart';
 
+/// RTT 后端断连/错误事件：区分 USB 物理拔出（不自动重连）与烧录/复位等瞬时中断（可自动重连）。
+class RttBackendFailure {
+  const RttBackendFailure(this.message, {this.usbDisconnected = false});
+
+  final String message;
+
+  /// 是否确认是 USB 探针物理拔出；为 true 时上层不触发自动重连。
+  final bool usbDisconnected;
+}
+
 /// 后端目标控制动作的执行结果（窄内部 Seam 返回值）。
 class RttBackendActionResult {
   const RttBackendActionResult({
@@ -47,7 +57,7 @@ abstract interface class RttBackendAdapter {
   String? get targetDevice;
 
   Stream<Uint8List> get rawIncoming;
-  Stream<String> get errors;
+  Stream<RttBackendFailure> get errors;
 
   Future<SerialWriteResult> writeChannel(
     int downChannel,
@@ -91,7 +101,16 @@ class RttSessionTransport
         if (!_closed) _fail('RTT 后端流已结束');
       },
     );
-    _errSub = _adapter.errors.listen(_fail);
+    _errSub = _adapter.errors.listen(
+      (failure) => _fail(
+        failure.message,
+        disconnectKind: failure.usbDisconnected
+            ? TransportDisconnectKind.usbRemoved
+            : (_adapter.backend == RttBackendKind.tcpServer
+                  ? TransportDisconnectKind.normal
+                  : TransportDisconnectKind.transientTarget),
+      ),
+    );
   }
 
   /// 统一打开入口（吸收原浅工厂 `rtt_transport_factory.dart`）。
@@ -120,7 +139,7 @@ class RttSessionTransport
   final _incoming = StreamController<TransportInput>.broadcast(sync: true);
   final _states = StreamController<CommunicationTransportState>.broadcast();
   StreamSubscription<Uint8List>? _rxSub;
-  StreamSubscription<String>? _errSub;
+  StreamSubscription<RttBackendFailure>? _errSub;
   RttTcpBridgeServer? _bridgeServer;
   CommunicationTransportState _state;
   String _controlBlockAddress;
@@ -141,11 +160,15 @@ class RttSessionTransport
     );
   }
 
-  void _fail(String reason) {
+  void _fail(
+    String reason, {
+    TransportDisconnectKind disconnectKind = TransportDisconnectKind.normal,
+  }) {
     if (_closed) return;
     _state = CommunicationTransportState(
       writable: false,
       closed: true,
+      disconnectKind: disconnectKind,
       detail: _state.detail,
       error: reason,
     );

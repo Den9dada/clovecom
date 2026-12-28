@@ -136,34 +136,18 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           width: _expanded ? double.infinity : 860,
           height: _expanded ? double.infinity : 600,
           child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: tokens.bgPanel,
-              borderRadius: _expanded
-                  ? BorderRadius.zero
-                  : FluentRadius.dialogBorder,
-              border: _expanded
-                  ? null
-                  : Border.all(color: tokens.surfaceStrokeFlyout),
-              boxShadow: _expanded
-                  ? null
-                  : [
-                      BoxShadow(
-                        color: tokens.shadowColor,
-                        blurRadius: 32,
-                        offset: const Offset(0, 12),
+            decoration: _expanded
+                ? BoxDecoration(color: tokens.bgPanel)
+                : fluentDialogSurfaceDecoration(tokens, color: tokens.bgPanel),
+            child: Padding(
+              padding: EdgeInsets.all(_expanded ? 0 : 1),
+              child: ClipRRect(
+                borderRadius: _expanded
+                    ? BorderRadius.zero
+                    : const BorderRadius.all(
+                        Radius.circular(FluentRadius.dialog - 1),
                       ),
-                      BoxShadow(
-                        color: tokens.shadowColor.withValues(alpha: 0.12),
-                        blurRadius: 6,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-            ),
-            child: ClipRRect(
-              borderRadius: _expanded
-                  ? BorderRadius.zero
-                  : FluentRadius.dialogBorder,
-              child: LayoutBuilder(
+                child: LayoutBuilder(
                 builder: (context, constraints) {
                   final compact = constraints.maxWidth < 620;
                   final navigation = _navigation(
@@ -212,6 +196,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                     ],
                   );
                 },
+              ),
               ),
             ),
           ),

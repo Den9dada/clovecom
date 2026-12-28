@@ -7,6 +7,7 @@ import '../../../../shared/workbench/status_bar_service.dart';
 import '../../application/bin_link_viewmodel.dart';
 import '../toolbox_tool_registry.dart';
 import '../widgets/bin_link_minimap.dart';
+import '../widgets/bin_link_segment_colors.dart';
 import '../widgets/bin_link_segment_layout.dart';
 import '../widgets/bin_link_segment_list.dart';
 import '../widgets/bin_link_tool_bar.dart';
@@ -42,6 +43,9 @@ class BinLinkTool extends StatelessWidget {
         }
         if (vm.segments.isNotEmpty) {
           var text = '${vm.segments.length} 个段 | ${vm.totalUsedFormatted}';
+          if (vm.paddingBytes > 0) {
+            text += ' | 填充 ${_formatPaddingCount(vm.paddingBytes)}';
+          }
           final crc = vm.outputCrc32Hex;
           if (vm.outputCrc32 != null) text += ' | CRC32: $crc';
           return StatusBarInfo(text: text, icon: FluentAppIcons.merge);
@@ -110,16 +114,11 @@ class _BinLinkToolContent extends StatefulWidget {
 }
 
 class _BinLinkToolContentState extends State<_BinLinkToolContent> {
-  // 滚动域：仅小地图指示器订阅。滚动不再 setState 触发整树重建，
-  // 也不混入规划域（layoutRevision）的重建判定。
-  final _scrollViewport = ValueNotifier<({double scroll, double viewport})>((
-    scroll: 0,
-    viewport: 1,
-  ));
+  final _hexScrollCtrl = ScrollController();
 
   @override
   void dispose() {
-    _scrollViewport.dispose();
+    _hexScrollCtrl.dispose();
     super.dispose();
   }
 
@@ -152,7 +151,8 @@ class _BinLinkToolContentState extends State<_BinLinkToolContent> {
         fillByte: data.fillByte,
         canExport: data.canExport,
         onImportBin: widget.onImportBin,
-        onAddHexSegment: () => _showAddHexDialog(context),
+        onAddDataSegment: () =>
+            context.read<BinLinkViewModel>().addEmptyDataSegment(),
         onAutoArrange: () {
           context.read<BinLinkViewModel>().autoArrange();
           _showError(context);
@@ -199,6 +199,10 @@ class _BinLinkToolContentState extends State<_BinLinkToolContent> {
           overlappingPairs: vm.overlappingPairs,
           layoutRevision: revision,
         );
+        final tokens = context.fluentTokens;
+        final fillRanges = _buildFillByteRanges(vm);
+        final overwriteHighlights = _buildOverwriteHighlightRanges(vm, tokens);
+        final boundaries = _buildSegmentBoundaries(vm, tokens, fillRanges);
         return Column(
           children: [
             Expanded(flex: 1, child: layout),
@@ -211,21 +215,22 @@ class _BinLinkToolContentState extends State<_BinLinkToolContent> {
                     child: HexAsciiViewer(
                       bytes: vm.previewBytes,
                       baseAddress: vm.previewBaseAddress,
-                      onScrollChanged: _onViewerScroll,
+                      boundaries: boundaries,
+                      highlightedTextRanges: fillRanges,
+                      highlightTextColor: binLinkFillHighlightColor(tokens),
+                      overlayHighlightRanges: overwriteHighlights,
+                      scrollController: _hexScrollCtrl,
+                      showVerticalScrollbar: false,
                     ),
                   ),
-                  // 滚动域：小地图指示器单独订阅滚动比例，
-                  // 不随规划域重建，也不触发整树重建。
-                  ValueListenableBuilder<({double scroll, double viewport})>(
-                    valueListenable: _scrollViewport,
-                    builder: (context, sv, _) => BinLinkMinimap(
-                      segments: vm.segments,
-                      previewBaseAddress: vm.previewBaseAddress,
-                      previewEndAddress: vm.previewEndAddress,
-                      layoutRevision: revision,
-                      scrollRatio: sv.scroll,
-                      viewportRatio: sv.viewport,
-                    ),
+                  const SizedBox(width: FluentSpacing.s6),
+                  BinLinkMinimap(
+                    segments: vm.segments,
+                    previewBaseAddress: vm.previewBaseAddress,
+                    previewEndAddress: vm.previewEndAddress,
+                    layoutRevision: revision,
+                    scrollController: _hexScrollCtrl,
+                    onScrollTo: (addr) => _scrollToAddress(addr, vm),
                   ),
                 ],
               ),
@@ -236,16 +241,109 @@ class _BinLinkToolContentState extends State<_BinLinkToolContent> {
     );
   }
 
-  void _onViewerScroll(ScrollMetrics metrics) {
-    final totalContent = metrics.maxScrollExtent + metrics.viewportDimension;
-    _scrollViewport.value = (
-      scroll: totalContent > 0
-          ? (metrics.pixels / totalContent).clamp(0.0, 1.0)
-          : 0.0,
-      viewport: totalContent > 0
-          ? metrics.viewportDimension / totalContent
-          : 1.0,
+  List<HexSegmentBoundary> _buildSegmentBoundaries(
+    BinLinkViewModel vm,
+    FluentDesignTokens tokens,
+    List<HexByteRange> fillRanges,
+  ) {
+    final total = vm.previewBytes.length;
+    if (total <= 0) return const [];
+    final base = vm.previewBaseAddress;
+    final enabled = [
+      for (var i = 0; i < vm.segments.length; i++)
+        if (vm.segments[i].enabled) (index: i, seg: vm.segments[i]),
+    ]..sort((a, b) => a.seg.address.compareTo(b.seg.address));
+
+    final result = <HexSegmentBoundary>[];
+    for (final entry in enabled) {
+      final seg = entry.seg;
+      if (seg.bytes.isEmpty) continue;
+      final offset = seg.address - base;
+      final validOffset = seg.isOverwrite
+          ? (offset >= 0 && offset < total)
+          : (offset > 0 && offset < total);
+      if (validOffset) {
+        result.add(
+          HexSegmentBoundary(
+            byteOffset: offset,
+            color: resolveBinLinkSegmentColor(
+              seg,
+              vm.segments,
+              tokens: tokens,
+            ),
+            label: seg.isOverwrite ? '${seg.name} [覆盖]' : seg.name,
+          ),
+        );
+      }
+    }
+    // 为每一段自动填充区（含对齐填充与段间间隙）标出起点分界线与填充字节数。
+    final fillColor = binLinkFillHighlightColor(tokens);
+    for (final range in fillRanges) {
+      final fillCount = range.end - range.start + 1;
+      if (fillCount <= 0 || range.start < 0 || range.start >= total) continue;
+      result.add(
+        HexSegmentBoundary(
+          byteOffset: range.start,
+          color: fillColor,
+          label: '填充 ${_formatPaddingCount(fillCount)}',
+        ),
+      );
+    }
+    result.sort((a, b) => a.byteOffset.compareTo(b.byteOffset));
+    return result;
+  }
+
+  /// 计算预览数据中由本应用自动填充的字节闭区间（含起始前间隙、段间间隙与段尾对齐填充）。
+  List<HexByteRange> _buildFillByteRanges(BinLinkViewModel vm) {
+    final total = vm.previewBytes.length;
+    if (total <= 0) return const [];
+    final base = vm.previewBaseAddress;
+    return [
+      for (final gap in computeBinLinkFillIntervals(
+        vm.segments,
+        base,
+        base + total,
+      ))
+        (start: gap.start - base, end: gap.end - 1 - base),
+    ];
+  }
+
+  /// 计算覆盖模式数据段在预览区中的高亮区间（颜色跟随所属目标片段）。
+  List<HexColoredByteRange> _buildOverwriteHighlightRanges(
+    BinLinkViewModel vm,
+    FluentDesignTokens tokens,
+  ) {
+    final total = vm.previewBytes.length;
+    if (total <= 0) return const [];
+    final base = vm.previewBaseAddress;
+    final ranges = <HexColoredByteRange>[];
+    for (final seg in vm.segments) {
+      if (!seg.enabled || !seg.isOverwrite || seg.bytes.isEmpty) continue;
+      final start = (seg.address - base).clamp(0, total - 1);
+      final end = (seg.endAddress - 1 - base).clamp(-1, total - 1);
+      if (end < start) continue;
+      ranges.add((
+        start: start,
+        end: end,
+        color: resolveBinLinkSegmentColor(seg, vm.segments, tokens: tokens),
+      ));
+    }
+    return ranges;
+  }
+
+  /// 将数据预览区快速滚动定位至目标地址所在行（非首行时上留 2 行上下文以便同时看清分界线上下内容）。
+  void _scrollToAddress(int address, BinLinkViewModel vm) {
+    if (!_hexScrollCtrl.hasClients) return;
+    final maxExtent = _hexScrollCtrl.position.maxScrollExtent;
+    if (maxExtent <= 0) return;
+    final offset = (address - vm.previewBaseAddress).clamp(
+      0,
+      vm.previewBytes.length,
     );
+    final row = offset ~/ 16;
+    final targetRow = row > 2 ? row - 2 : 0;
+    final targetY = (targetRow * 26.0).clamp(0.0, maxExtent);
+    _hexScrollCtrl.jumpTo(targetY);
   }
 
   Widget _buildDragOverlay(BuildContext context) {
@@ -287,61 +385,19 @@ class _BinLinkToolContentState extends State<_BinLinkToolContent> {
     );
   }
 
-  void _showAddHexDialog(BuildContext context) {
-    final addressCtrl = TextEditingController();
-    final hexCtrl = TextEditingController();
-    showFluentDialog<void>(
-      context: context,
-      builder: (ctx) => FluentDialog(
-        title: const Text('新增HEX片段'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            FluentTextBox(
-              controller: addressCtrl,
-              autofocus: true,
-              expand: true,
-              mono: true,
-              label: '片段地址',
-              placeholder: '支持十六进制(0x...)或十进制',
-            ),
-            const SizedBox(height: 12),
-            FluentTextBox(
-              controller: hexCtrl,
-              maxLines: 4,
-              minLines: 3,
-              expand: true,
-              mono: true,
-              label: 'HEX数据',
-              placeholder: '输入十六进制字节，如: 48 65 6C 6C 6F',
-            ),
-          ],
-        ),
-        actions: [
-          FluentButton(label: '取消', onPressed: () => Navigator.pop(ctx)),
-          FluentButton(
-            label: '添加',
-            variant: FluentButtonVariant.accent,
-            onPressed: () async {
-              final vm = context.read<BinLinkViewModel>();
-              final address = addressCtrl.text;
-              final hex = hexCtrl.text;
-              Navigator.pop(ctx);
-              await vm.addManualHex(addressText: address, hexText: hex);
-              if (context.mounted) _showError(context);
-            },
-          ),
-        ],
-      ),
-    ).whenComplete(() {
-      addressCtrl.dispose();
-      hexCtrl.dispose();
-    });
-  }
-
   void _showError(BuildContext context) {
     final error = context.read<BinLinkViewModel>().lastError;
     if (error == null || error.isEmpty) return;
     showFluentToast(error, kind: FluentToastKind.error);
   }
+}
+
+String _formatPaddingCount(int bytes) {
+  final hex = '0x${bytes.toRadixString(16).toUpperCase()}';
+  if (bytes >= 1024) {
+    final kb = bytes / 1024;
+    final kbStr = kb.toStringAsFixed(kb == kb.roundToDouble() ? 0 : 1);
+    return '$kbStr KB ($bytes B)';
+  }
+  return '$bytes B ($hex)';
 }

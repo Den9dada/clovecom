@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'bin_link_segment.dart';
 import 'byte_source.dart';
 import '../checksum/crc_params.dart';
@@ -44,7 +46,11 @@ class BinLinkService {
 
   static List<({int i, int j})> findOverlaps(List<BinLinkSegment> segments) {
     final sorted =
-        segments.asMap().entries.where((e) => e.value.enabled).toList()
+        segments
+            .asMap()
+            .entries
+            .where((e) => e.value.enabled && !e.value.isOverwrite)
+            .toList()
           ..sort((a, b) => a.value.address.compareTo(b.value.address));
     return _conflicts(sorted);
   }
@@ -72,15 +78,21 @@ class BinLinkService {
     required int fillByte,
     int Function(BinLinkSegment)? segmentCrc,
   }) {
-    final sorted =
-        segments.asMap().entries.where((e) => e.value.enabled).toList()
+    final enabledEntries = segments
+        .asMap()
+        .entries
+        .where((e) => e.value.enabled)
+        .toList();
+    final insertEntries =
+        enabledEntries.where((e) => !e.value.isOverwrite).toList()
           ..sort((a, b) => a.value.address.compareTo(b.value.address));
-    final conflicts = _conflicts(sorted);
-    final originalSize = sorted.fold<int>(
-      0,
-      (total, e) => total + e.value.bytes.length,
-    );
-    final end = sorted.fold<int>(
+    // 覆盖段按列表先后顺序保留：靠后者覆盖靠前者。
+    final overwriteSegments = <BinLinkSegment>[
+      for (final e in enabledEntries)
+        if (e.value.isOverwrite && e.value.bytes.isNotEmpty) e.value,
+    ];
+    final conflicts = _conflicts(insertEntries);
+    final end = enabledEntries.fold<int>(
       0,
       (max, e) =>
           e.value.alignedEndAddress > max ? e.value.alignedEndAddress : max,
@@ -88,48 +100,57 @@ class BinLinkService {
     String? error;
     if (fillByte < 0 || fillByte > 0xFF) {
       error = '填充值必须是单字节';
-    } else if (sorted.any((e) => e.value.address < 0)) {
+    } else if (enabledEntries.any((e) => e.value.address < 0)) {
       error = '地址不能为负数';
     } else if (conflicts.isNotEmpty) {
       error =
           '片段地址重叠: ${conflicts.map((p) => '${segments[p.i].name} 与 ${segments[p.j].name}').join('；')}';
     }
-    if (error != null || sorted.isEmpty) {
+    if (error != null || enabledEntries.isEmpty) {
+      final rawSize = enabledEntries.fold<int>(
+        0,
+        (total, e) => total + e.value.bytes.length,
+      );
       return BinLinkResult(
         baseAddress: 0,
         image: const EmptyByteSource(),
-        enabledCount: sorted.length,
-        originalSize: originalSize,
+        enabledCount: enabledEntries.length,
+        originalSize: rawSize,
         layoutEndAddress: end,
         overlappingPairs: conflicts,
         error: error,
       );
     }
-    // 输出镜像以 VirtualBinImage 虚拟视图承载（O(段数) 内存，零稀疏物化）；
-    // 输出 CRC 由段 CRC 与填充游程闭式合成（O(段数×log)），高地址稀疏镜像零压力。
+
+    // 将基底插入段与覆盖补丁段展平为有序不重叠的零拷贝切片，
+    // 保持 VirtualBinImage O(切片数) 内存与闭式 CRC32 合成能力。
+    final slices = _flattenSegments(
+      [for (final e in insertEntries) e.value],
+      overwriteSegments,
+    );
+    final effectiveDataSize = slices.fold<int>(
+      0,
+      (total, s) => total + s.bytes.length,
+    );
+
     final runs = <Crc32Run>[];
-    final orderedSegments = <BinLinkSegment>[];
     var cursor = 0;
-    for (final entry in sorted) {
-      final seg = entry.value;
-      orderedSegments.add(seg);
-      final addr = seg.address;
+    for (final slice in slices) {
+      final addr = slice.address;
       if (addr > cursor) {
         runs.add(Crc32FillRun(byte: fillByte, length: addr - cursor));
       }
-      runs.add(
-        Crc32DataRun(
-          crc: segmentCrc?.call(seg) ?? computeSegmentCrc(seg.bytes),
-          length: seg.bytes.length,
-        ),
-      );
-      cursor = addr + seg.bytes.length;
+      final crc = slice.crc != null
+          ? (segmentCrc?.call(slice) ?? slice.crc!)
+          : computeSegmentCrc(slice.bytes);
+      runs.add(Crc32DataRun(crc: crc, length: slice.bytes.length));
+      cursor = addr + slice.bytes.length;
     }
     if (end > cursor) {
       runs.add(Crc32FillRun(byte: fillByte, length: end - cursor));
     }
     final image = VirtualBinImage(
-      sortedSegments: orderedSegments,
+      sortedSegments: slices,
       fillByte: fillByte,
       length: end,
     );
@@ -137,10 +158,82 @@ class BinLinkService {
       baseAddress: 0,
       image: image,
       outputCrc32: synthesizeCrc32(runs),
-      paddingBytes: end - originalSize,
-      enabledCount: sorted.length,
-      originalSize: originalSize,
+      paddingBytes: end - effectiveDataSize,
+      enabledCount: enabledEntries.length,
+      originalSize: effectiveDataSize,
       layoutEndAddress: end,
+    );
+  }
+
+  /// 将有序不重叠的插入段与按先后优先级叠写的覆盖段展平为互不重叠的有序零拷贝切片。
+  static List<BinLinkSegment> _flattenSegments(
+    List<BinLinkSegment> insertSegments,
+    List<BinLinkSegment> overwriteSegments,
+  ) {
+    var slices = <BinLinkSegment>[
+      for (final s in insertSegments)
+        if (s.bytes.isNotEmpty) s,
+    ];
+    for (final patch in overwriteSegments) {
+      final pStart = patch.address;
+      final pEnd = patch.endAddress;
+      if (pEnd <= pStart) continue;
+      final next = <BinLinkSegment>[];
+      var insertedPatch = false;
+      for (final s in slices) {
+        final sStart = s.address;
+        final sEnd = s.endAddress;
+        if (sEnd <= pStart) {
+          next.add(s);
+        } else if (sStart >= pEnd) {
+          if (!insertedPatch) {
+            next.add(patch);
+            insertedPatch = true;
+          }
+          next.add(s);
+        } else {
+          if (sStart < pStart) {
+            next.add(_sliceSegment(s, sStart, pStart));
+          }
+          if (!insertedPatch) {
+            next.add(patch);
+            insertedPatch = true;
+          }
+          if (sEnd > pEnd) {
+            next.add(_sliceSegment(s, pEnd, sEnd));
+          }
+        }
+      }
+      if (!insertedPatch) {
+        next.add(patch);
+      }
+      slices = next;
+    }
+    return slices;
+  }
+
+  static BinLinkSegment _sliceSegment(
+    BinLinkSegment seg,
+    int startAddr,
+    int endAddr,
+  ) {
+    final offset = startAddr - seg.address;
+    final length = endAddr - startAddr;
+    final raw = seg.bytes;
+    final List<int> view = raw is Uint8List
+        ? Uint8List.sublistView(raw, offset, offset + length)
+        : raw.sublist(offset, offset + length);
+    return BinLinkSegment(
+      name: seg.name,
+      address: startAddr,
+      bytes: view,
+      isManual: seg.isManual,
+      enabled: seg.enabled,
+      alignment: 0,
+      addressLocked: seg.addressLocked,
+      writeMode: seg.writeMode,
+      colorIndex: seg.colorIndex,
+      crc: null,
     );
   }
 

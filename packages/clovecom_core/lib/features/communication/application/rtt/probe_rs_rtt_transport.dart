@@ -33,7 +33,7 @@ class ProbeRsRttBackendAdapter implements RttBackendAdapter {
   final Win32ProcessJob? _job;
   final RttInterfaceParams _params;
   final _rawIncoming = StreamController<Uint8List>.broadcast(sync: true);
-  final _errors = StreamController<String>.broadcast();
+  final _errors = StreamController<RttBackendFailure>.broadcast();
   final Map<int, Completer<Map<String, dynamic>>> _pendingRequests = {};
   StreamSubscription<String>? _stdoutSub;
   final String _controlBlockAddress;
@@ -187,7 +187,10 @@ class ProbeRsRttBackendAdapter implements RttBackendAdapter {
       return;
     }
     if (type == 'error') {
-      _fail(msg['message']?.toString() ?? 'probe-rs 会话异常');
+      _fail(
+        msg['message']?.toString() ?? 'probe-rs 会话异常',
+        usbDisconnected: msg['usbDisconnected'] == true,
+      );
     }
   }
 
@@ -195,9 +198,9 @@ class ProbeRsRttBackendAdapter implements RttBackendAdapter {
     if (!_closed) _fail('probe-rs 调试进程已断开');
   }
 
-  void _fail(String reason) {
+  void _fail(String reason, {bool usbDisconnected = false}) {
     if (_closed) return;
-    _errors.add(reason);
+    _errors.add(RttBackendFailure(reason, usbDisconnected: usbDisconnected));
     for (final c in _pendingRequests.values) {
       if (!c.isCompleted) c.complete({'ok': false, 'error': reason});
     }
@@ -264,7 +267,7 @@ class ProbeRsRttBackendAdapter implements RttBackendAdapter {
   Stream<Uint8List> get rawIncoming => _rawIncoming.stream;
 
   @override
-  Stream<String> get errors => _errors.stream;
+  Stream<RttBackendFailure> get errors => _errors.stream;
 
   @override
   Future<SerialWriteResult> writeChannel(

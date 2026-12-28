@@ -198,25 +198,24 @@ void main() {
     await tester.tap(find.text('BIN拼接').last);
     await tester.pumpAndSettle();
 
-    // 点击"新增HEX段"打开对话框
-    await tester.tap(find.text('新增HEX段'));
+    // 点击"新增数据段"直接添加数据段卡片
+    await tester.tap(find.text('新增数据段'));
     await tester.pumpAndSettle();
 
-    // 在对话框中输入地址和HEX数据
+    // 在卡片内就地输入地址和HEX数据
     final textFields = find.byType(FluentTextBox);
     await tester.enterText(textFields.first, '0x1000');
     await tester.enterText(textFields.last, '01 02');
-    await tester.tap(find.text('添加'));
     await tester.pumpAndSettle();
 
-    expect(find.text('手动HEX 1'), findsOneWidget);
+    expect(find.text('大小: 2 B', findRichText: true), findsOneWidget);
 
     await tester.tap(find.text('HxE').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('BIN拼接').last);
     await tester.pumpAndSettle();
 
-    expect(find.text('手动HEX 1'), findsOneWidget);
+    expect(find.text('大小: 2 B', findRichText: true), findsOneWidget);
   });
 
   testWidgets('tool status panel exposes dismiss button for errors', (

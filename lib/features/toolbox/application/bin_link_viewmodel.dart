@@ -11,6 +11,7 @@ import 'package:clovecom_core/shared/binary/hex_text_parser.dart';
 class BinLinkViewModel extends ChangeNotifier {
   static const _backgroundThreshold = 256 * 1024;
   final List<BinLinkSegment> _segments = [];
+  int _nextColorIndex = 0;
   int _fillByte = 0xFF;
   BinLinkResult _preview = const BinLinkResult(baseAddress: 0);
   String? _lastError;
@@ -82,6 +83,7 @@ class BinLinkViewModel extends ChangeNotifier {
           name: data.name,
           address: _nextAddress(),
           bytes: data.bytes,
+          colorIndex: _nextColorIndex++,
           crc: data.crc,
         ),
       );
@@ -94,6 +96,52 @@ class BinLinkViewModel extends ChangeNotifier {
         final bytes = await File(path).readAsBytes();
         return _segmentData(bytes);
       });
+
+  /// 新增一个空白数据段卡片（供用户在卡片内就地输入 HEX 数据）。
+  void addEmptyDataSegment() {
+    final manualCount = _segments.where((s) => s.isManual).length + 1;
+    _segments.add(
+      BinLinkSegment(
+        name: '数据段 $manualCount',
+        address: _nextAddress(),
+        bytes: Uint8List(0).asUnmodifiableView(),
+        isManual: true,
+        colorIndex: _nextColorIndex++,
+        crc: 0,
+      ),
+    );
+    _refreshPreview();
+  }
+
+  /// 就地更新指定数据段的 HEX 字节内容；解析失败时返回错误提示且保留原字节。
+  String? updateSegmentHexData(int index, String hexText) {
+    if (index < 0 || index >= _segments.length) return null;
+    final trimmed = hexText.trim();
+    if (trimmed.isEmpty) {
+      if (_segments[index].bytes.isNotEmpty) {
+        _segments[index] = _segments[index].copyWith(
+          bytes: Uint8List(0).asUnmodifiableView(),
+          crc: 0,
+        );
+        _refreshPreview();
+      }
+      return null;
+    }
+    try {
+      final parsed = Uint8List.fromList(
+        HexTextParser.parseBytesFlexible(trimmed),
+      );
+      final data = _segmentData(parsed);
+      _segments[index] = _segments[index].copyWith(
+        bytes: data.bytes,
+        crc: data.crc,
+      );
+      _refreshPreview();
+      return null;
+    } catch (error) {
+      return error is FormatException ? error.message : error.toString();
+    }
+  }
 
   Future<void> addManualHex({
     required String addressText,
@@ -129,6 +177,7 @@ class BinLinkViewModel extends ChangeNotifier {
               address: address,
               bytes: data.bytes,
               isManual: true,
+              colorIndex: _nextColorIndex++,
               crc: data.crc,
             ),
           );
@@ -177,6 +226,7 @@ class BinLinkViewModel extends ChangeNotifier {
     if (index < 0 || index >= _segments.length) {
       return;
     }
+    if (_segments[index].addressLocked) return;
     try {
       final address = HexTextParser.parseNumber(addressText);
       _segments[index] = _segments[index].copyWith(address: address);
@@ -186,6 +236,25 @@ class BinLinkViewModel extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    _refreshPreview();
+  }
+
+  void toggleSegmentAddressLocked(int index) {
+    if (index < 0 || index >= _segments.length) return;
+    _segments[index] = _segments[index].copyWith(
+      addressLocked: !_segments[index].addressLocked,
+    );
+    notifyListeners();
+  }
+
+  void toggleSegmentWriteMode(int index) {
+    if (index < 0 || index >= _segments.length) return;
+    final seg = _segments[index];
+    if (!seg.isManual) return;
+    final nextMode = seg.isOverwrite
+        ? BinLinkWriteMode.insert
+        : BinLinkWriteMode.overwrite;
+    _segments[index] = seg.copyWith(writeMode: nextMode);
     _refreshPreview();
   }
 
@@ -241,15 +310,99 @@ class BinLinkViewModel extends ChangeNotifier {
 
   void autoArrange() {
     if (_segments.isEmpty) return;
-    // 从地址 0 开始，按顺序延顺放置，消除所有重叠
-    var nextAddress = 0;
+    // 先按当前地址稳定升序排列（保持原地址顺序），再顺排未锁定的插入片段，最后按最终地址对齐卡片顺序。
+    _stableSortByAddress();
+    _arrangeFrom(0, sortByAddressAfter: true);
+  }
+
+  void _stableSortByAddress() {
+    final indexed = [
+      for (var i = 0; i < _segments.length; i++) (index: i, seg: _segments[i]),
+    ]..sort((a, b) {
+        final cmp = a.seg.address.compareTo(b.seg.address);
+        return cmp != 0 ? cmp : a.index.compareTo(b.index);
+      });
+    _segments
+      ..clear()
+      ..addAll(indexed.map((e) => e.seg));
+  }
+
+  /// 拖拽调整片段拼接顺序，并从原最小基地址自动顺排地址与对齐填充。
+  void reorderSegment(int oldIndex, int newIndex) {
+    if (oldIndex < 0 ||
+        oldIndex >= _segments.length ||
+        newIndex < 0 ||
+        newIndex >= _segments.length ||
+        oldIndex == newIndex) {
+      return;
+    }
+    var baseAddress = 0;
+    final enabledInserts = _segments.where((s) => s.enabled && !s.isOverwrite);
+    if (enabledInserts.isNotEmpty) {
+      baseAddress = enabledInserts
+          .map((s) => s.address)
+          .reduce((a, b) => a < b ? a : b);
+    }
+    final moved = _segments.removeAt(oldIndex);
+    _segments.insert(newIndex, moved);
+    _arrangeFrom(baseAddress);
+  }
+
+  void _arrangeFrom(int baseAddress, {bool sortByAddressAfter = false}) {
+    // 收集已启用且地址锁定的插入片段区间，顺排未锁定插入片段时自动避让这些保留区间；
+    // 覆盖段保持自身目标覆盖地址不变，且不阻塞插入段顺排。
+    final lockedRanges = <({int start, int end})>[
+      for (final seg in _segments)
+        if (seg.enabled && !seg.isOverwrite && seg.addressLocked)
+          (start: seg.address, end: seg.alignedEndAddress),
+    ]..sort((a, b) => a.start.compareTo(b.start));
+
+    int placeAvoidingLocked(int candidateStart, int alignment, int byteLength) {
+      var addr = BinLinkService.alignAddress(candidateStart, alignment);
+      while (true) {
+        final end = addr + byteLength;
+        final alignedEnd = alignment > 0 && end % alignment != 0
+            ? end + alignment - (end % alignment)
+            : end;
+        var bumped = false;
+        for (final locked in lockedRanges) {
+          if (locked.end <= addr) continue;
+          if (locked.start >= alignedEnd) break;
+          addr = BinLinkService.alignAddress(locked.end, alignment);
+          bumped = true;
+          break;
+        }
+        if (!bumped) return addr;
+      }
+    }
+
+    var nextAddress = baseAddress < 0 ? 0 : baseAddress;
     for (var i = 0; i < _segments.length; i++) {
-      final alignedAddr = BinLinkService.alignAddress(
+      final seg = _segments[i];
+      if (seg.isOverwrite) {
+        continue;
+      }
+      if (seg.addressLocked) {
+        if (seg.enabled && seg.alignedEndAddress > nextAddress) {
+          nextAddress = seg.alignedEndAddress;
+        }
+        continue;
+      }
+      if (!seg.enabled) {
+        _segments[i] = seg.copyWith(address: nextAddress);
+        continue;
+      }
+      final placedAddr = placeAvoidingLocked(
         nextAddress,
-        _segments[i].alignment,
+        seg.alignment,
+        seg.bytes.length,
       );
-      _segments[i] = _segments[i].copyWith(address: alignedAddr);
-      nextAddress = alignedAddr + _segments[i].bytes.length;
+      final updated = seg.copyWith(address: placedAddr);
+      _segments[i] = updated;
+      nextAddress = updated.alignedEndAddress;
+    }
+    if (sortByAddressAfter) {
+      _stableSortByAddress();
     }
     _lastError = null;
     _refreshPreview();

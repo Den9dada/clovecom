@@ -18,10 +18,10 @@ class RttTcpBackendAdapter implements RttBackendAdapter {
         if (!_closed && chunk.isNotEmpty) _rawIncoming.add(chunk);
       },
       onError: (Object error) {
-        if (!_closed) _errors.add('RTT TCP 连接异常：$error');
+        if (!_closed) _errors.add(RttBackendFailure('RTT TCP 连接异常：$error'));
       },
       onDone: () {
-        if (!_closed) _errors.add('对端已关闭 RTT TCP 连接');
+        if (!_closed) _errors.add(const RttBackendFailure('对端已关闭 RTT TCP 连接'));
       },
       cancelOnError: true,
     );
@@ -30,7 +30,7 @@ class RttTcpBackendAdapter implements RttBackendAdapter {
   final Socket _socket;
   final RttInterfaceParams _params;
   final _rawIncoming = StreamController<Uint8List>.broadcast(sync: true);
-  final _errors = StreamController<String>.broadcast();
+  final _errors = StreamController<RttBackendFailure>.broadcast();
   StreamSubscription<Uint8List>? _sub;
   bool _closed = false;
 
@@ -118,7 +118,7 @@ class RttTcpBackendAdapter implements RttBackendAdapter {
   Stream<Uint8List> get rawIncoming => _rawIncoming.stream;
 
   @override
-  Stream<String> get errors => _errors.stream;
+  Stream<RttBackendFailure> get errors => _errors.stream;
 
   @override
   Future<SerialWriteResult> writeChannel(
@@ -136,6 +136,9 @@ class RttTcpBackendAdapter implements RttBackendAdapter {
       );
       return SerialWriteResult.success(bytes.length);
     } catch (error) {
+      if (!_closed) {
+        _errors.add(RttBackendFailure('RTT TCP 连接已断开：$error'));
+      }
       return SerialWriteResult.failure(
         'RTT TCP 发送失败：$error',
         acceptedBytes: 0,

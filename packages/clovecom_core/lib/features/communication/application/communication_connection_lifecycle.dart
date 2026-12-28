@@ -102,13 +102,22 @@ class _ConnectionLifecycle {
           return;
         }
         if (state.closed || state.error != null) {
-          unawaited(_transportFailed(c, transport, state.error ?? '链路已断开'));
+          unawaited(
+            _transportFailed(
+              c,
+              transport,
+              state.error ?? '链路已断开',
+              disconnectKind: state.disconnectKind,
+            ),
+          );
           return;
         }
         c.updateTransportState(state);
         onLinkChanged(c);
         onChanged();
       });
+      lifecycle.retryAttempt = 0;
+      lifecycle.transientReconnecting = false;
       c.markOpened(transport, transport.state);
       onChanged();
     } catch (error) {
@@ -123,8 +132,26 @@ class _ConnectionLifecycle {
       }
       if (generation != lifecycle.generation || isDisposed()) return;
       c.setDetail('$error');
-      if (driver.autoReconnect(definition)) {
-        _scheduleRetry(c);
+      if (lifecycle.transientReconnecting) {
+        final ready = await driver.isReconnectReady(definition);
+        if (generation != lifecycle.generation || isDisposed()) return;
+        if (ready) {
+          _scheduleRetry(c);
+          return;
+        }
+        lifecycle.transientReconnecting = false;
+        if (driver.autoReconnect(definition)) {
+          _enterWaitForDevice(c);
+          return;
+        }
+      } else if (driver.autoReconnect(definition)) {
+        final ready = await driver.isReconnectReady(definition);
+        if (generation != lifecycle.generation || isDisposed()) return;
+        if (ready) {
+          _scheduleRetry(c);
+        } else {
+          _enterWaitForDevice(c);
+        }
         return;
       }
       c.markFailed('$error');
@@ -159,8 +186,9 @@ class _ConnectionLifecycle {
   Future<void> _transportFailed(
     ConnectionChannel c,
     CommunicationTransport transport,
-    String reason,
-  ) async {
+    String reason, {
+    TransportDisconnectKind disconnectKind = TransportDisconnectKind.normal,
+  }) async {
     final lifecycle = c.lifecycle;
     if (!identical(c.transport, transport)) return;
     final generation = lifecycle.generation;
@@ -175,13 +203,69 @@ class _ConnectionLifecycle {
       return;
     }
     if (generation != lifecycle.generation || isDisposed()) return;
-    if (interfaces.driver(c.definition.driverId).autoReconnect(c.definition)) {
-      _scheduleRetry(c);
-    } else {
-      c.markFailed(reason);
-      _releasePhysical(c);
-      onChanged();
+    final driver = interfaces.driver(c.definition.driverId);
+    switch (disconnectKind) {
+      case TransportDisconnectKind.transientTarget:
+        // 烧录/复位引起的目标瞬时中断：作为默认行为直接快速自动续接。
+        lifecycle.transientReconnecting = true;
+        _scheduleRetry(c);
+      case TransportDisconnectKind.usbRemoved:
+        // USB 物理断开：仅当用户开启“USB 断开后自动重连”时进入轻量等待态，
+        // 未重新接入 USB 前不发起 open() 重连尝试。
+        if (driver.autoReconnect(c.definition)) {
+          _enterWaitForDevice(c);
+        } else {
+          c.markFailed(reason);
+          _releasePhysical(c);
+          onChanged();
+        }
+      case TransportDisconnectKind.normal:
+        if (driver.autoReconnect(c.definition)) {
+          _scheduleRetry(c);
+        } else {
+          c.markFailed(reason);
+          _releasePhysical(c);
+          onChanged();
+        }
     }
+  }
+
+  void _enterWaitForDevice(ConnectionChannel c) {
+    c.setDetail('USB 探针已断开，等待重新接入…');
+    _scheduleWaitForDevice(c);
+  }
+
+  /// 轻量等待 USB 探针重新接入：仅只读检测探针是否重新出现，未接入前不发起真实连接；
+  /// 检测到重新接入后额外留出 1.5s 驱动稳定冷静期，避开 Windows USB PnP 驱动初始化竞态。
+  void _scheduleWaitForDevice(ConnectionChannel c) {
+    final lifecycle = c.lifecycle;
+    final generation = lifecycle.generation;
+    c.markReconnecting();
+    lifecycle.retry?.cancel();
+    lifecycle.retry = Timer(const Duration(milliseconds: 1500), () async {
+      lifecycle.retry = null;
+      if (isDisposed() || lifecycle.generation != generation) return;
+      final driver = interfaces.driver(c.definition.driverId);
+      final ready = await driver.isReconnectReady(c.definition);
+      if (isDisposed() || lifecycle.generation != generation) return;
+      if (ready) {
+        c.setDetail('检测到 USB 探针接入，等待驱动就绪…');
+        onChanged();
+        await Future<void>.delayed(const Duration(milliseconds: 1500));
+        if (isDisposed() || lifecycle.generation != generation) return;
+        final stillReady = await driver.isReconnectReady(c.definition);
+        if (isDisposed() || lifecycle.generation != generation) return;
+        if (stillReady) {
+          lifecycle.retryAttempt = 0;
+          unawaited(open(c));
+        } else {
+          _enterWaitForDevice(c);
+        }
+      } else {
+        _scheduleWaitForDevice(c);
+      }
+    });
+    onChanged();
   }
 
   void _releasePhysical(ConnectionChannel c) {
@@ -193,11 +277,15 @@ class _ConnectionLifecycle {
   void _scheduleRetry(ConnectionChannel c) {
     final lifecycle = c.lifecycle;
     c.markReconnecting();
+    final maxMs = interfaces
+        .driver(c.definition.driverId)
+        .reconnectMaxDelay(c.definition)
+        .inMilliseconds;
     final delay = Duration(
       milliseconds:
           (retryBase.inMilliseconds *
                   (1 << lifecycle.retryAttempt.clamp(0, 16)))
-              .clamp(retryBase.inMilliseconds, 30000),
+              .clamp(retryBase.inMilliseconds, maxMs),
     );
     lifecycle.retryAttempt++;
     lifecycle.retry?.cancel();
@@ -219,6 +307,7 @@ class _ConnectionLifecycle {
   Future<void> _close(ConnectionChannel c) async {
     final lifecycle = c.lifecycle;
     if (c.phase == ConnectionPhase.closed) return;
+    lifecycle.transientReconnecting = false;
     lifecycle.retry?.cancel();
     lifecycle.retry = null;
     ++lifecycle.generation;

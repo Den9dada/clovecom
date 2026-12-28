@@ -21,11 +21,18 @@ const int _kRttCmdGetNumBuf = 3;
 const int _kRttReadChunkSize = 16384;
 
 /// 通过运行时动态加载本机 `JLink_x64.dll` 实现的窄后端适配器（专用后台 Isolate）。
+///
+/// 进程级串行化保护：`JLink_x64.dll` 内部维护进程全局 USB 驱动状态（非线程安全），
+/// 必须确保前一个 Worker Isolate 完整执行 `JLINKARM_Close()` 并退出后，才允许打开下一个会话。
 class JlinkRttBackendAdapter implements RttBackendAdapter {
+  static Future<void> _pendingCleanup = Future<void>.value();
+
   JlinkRttBackendAdapter._(
     this._isolate,
     this._commandPort,
     this._eventPort,
+    this._exitPort,
+    this._exited,
     this._params,
     this._upChannelCount,
     this._downChannelCount,
@@ -36,9 +43,11 @@ class JlinkRttBackendAdapter implements RttBackendAdapter {
   final Isolate _isolate;
   final SendPort _commandPort;
   final ReceivePort _eventPort;
+  final ReceivePort _exitPort;
+  final Completer<void> _exited;
   final RttInterfaceParams _params;
   final _rawIncoming = StreamController<Uint8List>.broadcast(sync: true);
-  final _errors = StreamController<String>.broadcast();
+  final _errors = StreamController<RttBackendFailure>.broadcast();
   final Map<int, Completer<Map<String, dynamic>>> _pendingRequests = {};
   StreamSubscription<dynamic>? _eventSub;
   final int _upChannelCount;
@@ -47,6 +56,9 @@ class JlinkRttBackendAdapter implements RttBackendAdapter {
   int _nextReqId = 1;
 
   static Future<JlinkRttBackendAdapter> open(RttInterfaceParams params) async {
+    // 严格等待上一次 J-Link 会话彻底关闭（JLINKARM_Close 完成并退出 Isolate），
+    // 防止并发重入 JLink_x64.dll 引发内核驱动竞态。
+    await _pendingCleanup;
     if (!Platform.isWindows) {
       throw StateError('JLink_x64.dll 直连目前仅支持 Windows 平台');
     }
@@ -60,6 +72,11 @@ class JlinkRttBackendAdapter implements RttBackendAdapter {
     }
 
     final eventPort = ReceivePort();
+    final exitPort = ReceivePort();
+    final exited = Completer<void>();
+    exitPort.listen((_) {
+      if (!exited.isCompleted) exited.complete();
+    });
     final readyCompleter = Completer<Map<String, dynamic>>();
     final isolate = await Isolate.spawn<_JlinkWorkerConfig>(
       _jlinkWorkerEntry,
@@ -68,6 +85,7 @@ class JlinkRttBackendAdapter implements RttBackendAdapter {
         dllPath: dllPath,
         paramsJson: params.toJson(),
       ),
+      onExit: exitPort.sendPort,
       debugName: 'clovecom-jlink-rtt',
     );
 
@@ -100,6 +118,8 @@ class JlinkRttBackendAdapter implements RttBackendAdapter {
         isolate,
         commandPort,
         runtimePort,
+        exitPort,
+        exited,
         params,
         upCount,
         downCount,
@@ -107,7 +127,13 @@ class JlinkRttBackendAdapter implements RttBackendAdapter {
     } catch (_) {
       await firstEventSub.cancel();
       eventPort.close();
-      isolate.kill(priority: Isolate.immediate);
+      // 优雅等待初始化失败后的 Worker 自行执行 JLINKARM_Close() 退出，避免强杀留下脏驱动句柄。
+      try {
+        await exited.future.timeout(const Duration(seconds: 3));
+      } catch (_) {
+        isolate.kill(priority: Isolate.immediate);
+      }
+      exitPort.close();
       rethrow;
     }
   }
@@ -129,7 +155,12 @@ class JlinkRttBackendAdapter implements RttBackendAdapter {
       return;
     }
     if (type == 'error') {
-      _errors.add(message['error']?.toString() ?? 'J-Link RTT 会话异常断开');
+      _errors.add(
+        RttBackendFailure(
+          message['error']?.toString() ?? 'J-Link RTT 会话异常断开',
+          usbDisconnected: message['usbDisconnected'] == true,
+        ),
+      );
     }
   }
 
@@ -191,7 +222,7 @@ class JlinkRttBackendAdapter implements RttBackendAdapter {
   Stream<Uint8List> get rawIncoming => _rawIncoming.stream;
 
   @override
-  Stream<String> get errors => _errors.stream;
+  Stream<RttBackendFailure> get errors => _errors.stream;
 
   @override
   Future<SerialWriteResult> writeChannel(
@@ -248,18 +279,30 @@ class JlinkRttBackendAdapter implements RttBackendAdapter {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
-    for (final c in _pendingRequests.values) {
-      if (!c.isCompleted) c.complete({'ok': false, 'error': '连接已关闭'});
-    }
-    _pendingRequests.clear();
+    final cleanup = Completer<void>();
+    _pendingCleanup = cleanup.future;
     try {
-      _commandPort.send({'type': 'close'});
-    } catch (_) {}
-    await _eventSub?.cancel();
-    _eventPort.close();
-    _isolate.kill(priority: Isolate.beforeNextEvent);
-    await _rawIncoming.close();
-    await _errors.close();
+      for (final c in _pendingRequests.values) {
+        if (!c.isCompleted) c.complete({'ok': false, 'error': '连接已关闭'});
+      }
+      _pendingRequests.clear();
+      try {
+        _commandPort.send({'type': 'close'});
+      } catch (_) {}
+      // 优雅等待 Worker Isolate 完成 JLINKARM_Close() 并自然退出，禁止在关闭驱动前强杀 Isolate。
+      try {
+        await _exited.future.timeout(const Duration(seconds: 3));
+      } catch (_) {
+        _isolate.kill(priority: Isolate.immediate);
+      }
+      await _eventSub?.cancel();
+      _eventPort.close();
+      _exitPort.close();
+      await _rawIncoming.close();
+      await _errors.close();
+    } finally {
+      if (!cleanup.isCompleted) cleanup.complete();
+    }
   }
 }
 
@@ -297,6 +340,8 @@ typedef _JlinkHaltNative = Uint8 Function();
 typedef _JlinkHaltDart = int Function();
 typedef _JlinkGoNative = Void Function();
 typedef _JlinkGoDart = void Function();
+typedef _JlinkStatusQueryNative = Int32 Function();
+typedef _JlinkStatusQueryDart = int Function();
 typedef _JlinkRttCtrlNative = Int32 Function(Uint32 cmd, Pointer<Void> data);
 typedef _JlinkRttCtrlDart = int Function(int cmd, Pointer<Void> data);
 typedef _JlinkRttReadNative =
@@ -338,6 +383,9 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
   late final _JlinkRttReadDart rttRead;
   late final _JlinkRttWriteDart rttWrite;
   _JlinkSelectBySnDart? jlinkSelectBySn;
+  _JlinkStatusQueryDart? jlinkEmuIsConnected;
+  _JlinkStatusQueryDart? jlinkIsConnected;
+  _JlinkStatusQueryDart? jlinkIsHalted;
 
   try {
     jlinkOpen = lib.lookupFunction<_JlinkOpenNative, _JlinkOpenDart>('JLINKARM_Open');
@@ -370,6 +418,24 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
       jlinkSelectBySn =
           lib.lookupFunction<_JlinkSelectBySnNative, _JlinkSelectBySnDart>(
             'JLINKARM_EMU_SelectByUSBSN',
+          );
+    } catch (_) {}
+    try {
+      jlinkEmuIsConnected =
+          lib.lookupFunction<_JlinkStatusQueryNative, _JlinkStatusQueryDart>(
+            'JLINKARM_EMU_IsConnected',
+          );
+    } catch (_) {}
+    try {
+      jlinkIsConnected =
+          lib.lookupFunction<_JlinkStatusQueryNative, _JlinkStatusQueryDart>(
+            'JLINKARM_IsConnected',
+          );
+    } catch (_) {}
+    try {
+      jlinkIsHalted =
+          lib.lookupFunction<_JlinkStatusQueryNative, _JlinkStatusQueryDart>(
+            'JLINKARM_IsHalted',
           );
     } catch (_) {}
   } catch (error) {
@@ -424,6 +490,10 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
     opened = true;
 
     execCmd('Device = ${params.targetDevice.trim()}');
+    if (params.hotAttach) {
+      // 显式禁止 J-Link DLL 在 SWD 握手重试时擅自拉低 nRESET 复位目标芯片。
+      execCmd('ConnectUnderReset = 0');
+    }
     jlinkTifSelect(
       params.debugInterface == RttDebugInterface.jtag
           ? _kJlinkTifJtag
@@ -468,9 +538,41 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
     return;
   }
 
+  bool isUsbGone() => jlinkEmuIsConnected != null && jlinkEmuIsConnected() == 0;
+
+  /// 非侵入式健康检查：区分 USB 探针物理拔出与目标烧录/复位中断。
+  ({String message, bool usbDisconnected})? checkLinkHealth({
+    required bool probeTarget,
+  }) {
+    if (isUsbGone()) {
+      return (message: 'J-Link 探针已断开（USB 已拔出）', usbDisconnected: true);
+    }
+    if (jlinkIsConnected != null && jlinkIsConnected() == 0) {
+      return (message: 'J-Link 与目标芯片连接已断开', usbDisconnected: false);
+    }
+    if (probeTarget && jlinkIsHalted != null && jlinkIsHalted() < 0) {
+      return (
+        message: 'J-Link 目标通信中断（调试线已拔出或目标芯片正在烧录/断电）',
+        usbDisconnected: false,
+      );
+    }
+    return null;
+  }
+
   var upChannel = params.upChannel;
   var running = true;
+  var usbDisconnected = false;
   final readBuf = calloc<Uint8>(_kRttReadChunkSize);
+
+  void reportError(String message, {required bool usbGone}) {
+    usbDisconnected = usbGone;
+    running = false;
+    eventPort.send({
+      'type': 'error',
+      'error': message,
+      'usbDisconnected': usbGone,
+    });
+  }
 
   config.replyPort.send({
     'type': 'ready',
@@ -511,6 +613,12 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
           'written': written >= 0 ? written : 0,
           if (written < 0) 'error': 'JLINK_RTTERMINAL_Write 返回错误码 $written',
         });
+        if (written < 0) {
+          final err = checkLinkHealth(probeTarget: true);
+          if (err != null) {
+            reportError(err.message, usbGone: err.usbDisconnected);
+          }
+        }
       } finally {
         calloc.free(nativeBuf);
       }
@@ -540,9 +648,15 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
   });
 
   try {
+    final healthWatch = Stopwatch()..start();
+    var consecutiveTargetErrors = 0;
+    var wasHalted = false;
     while (running) {
       final readCount = rttRead(upChannel, readBuf, _kRttReadChunkSize);
       if (readCount > 0) {
+        consecutiveTargetErrors = 0;
+        wasHalted = false;
+        healthWatch.reset();
         final copy = Uint8List.fromList(readBuf.asTypedList(readCount));
         eventPort.send({
           'type': 'rx',
@@ -551,12 +665,54 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
         // 高吞吐突发期间零退避连续排空，让出微任务以响应写入/关闭指令
         await Future<void>.delayed(Duration.zero);
       } else if (readCount < 0) {
-        eventPort.send({
-          'type': 'error',
-          'error': 'J-Link RTT 读取失败（错误码 $readCount），探针或目标已断开',
-        });
+        final usbGone = isUsbGone();
+        reportError(
+          usbGone
+              ? 'J-Link 探针已断开（USB 已拔出）'
+              : 'J-Link RTT 读取失败（错误码 $readCount），目标或探针连接中断',
+          usbGone: usbGone,
+        );
         break;
       } else {
+        // JLINK_RTTERMINAL_Read 在探针拔出、目标断电或烧录复位时往往持续返回 0：
+        // 空闲每 500ms 执行一次非侵入式健康检查；若检测到芯片从烧录/断点暂停恢复运行，
+        // 自动重扫 _SEGGER_RTT 控制块以原地续接新固件输出。
+        if (healthWatch.elapsedMilliseconds >= 500) {
+          healthWatch.reset();
+          final immediateErr = checkLinkHealth(probeTarget: false);
+          if (immediateErr != null) {
+            reportError(
+              immediateErr.message,
+              usbGone: immediateErr.usbDisconnected,
+            );
+            break;
+          }
+          if (jlinkIsHalted != null) {
+            final haltState = jlinkIsHalted();
+            if (haltState < 0) {
+              consecutiveTargetErrors++;
+              if (consecutiveTargetErrors >= 2) {
+                final usbGone = isUsbGone();
+                reportError(
+                  usbGone
+                      ? 'J-Link 探针已断开（USB 已拔出）'
+                      : 'J-Link 目标通信中断（调试线已拔出或目标芯片正在烧录/断电）',
+                  usbGone: usbGone,
+                );
+                break;
+              }
+            } else {
+              consecutiveTargetErrors = 0;
+              if (haltState > 0) {
+                wasHalted = true;
+              } else if (wasHalted) {
+                wasHalted = false;
+                rttControl(_kRttCmdStop, nullptr);
+                rttControl(_kRttCmdStart, nullptr);
+              }
+            }
+          }
+        }
         await Future<void>.delayed(const Duration(milliseconds: 2));
       }
     }
@@ -564,9 +720,12 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
     await cmdSub.cancel();
     commandPort.close();
     calloc.free(readBuf);
-    try {
-      rttControl(_kRttCmdStop, nullptr);
-    } catch (_) {}
+    // USB 物理拔出时禁止向正在卸载的 jlink.sys 发送 RTT STOP IOCTL，直接调用 jlinkClose 释放本地句柄。
+    if (!usbDisconnected) {
+      try {
+        rttControl(_kRttCmdStop, nullptr);
+      } catch (_) {}
+    }
     try {
       jlinkClose();
     } catch (_) {}

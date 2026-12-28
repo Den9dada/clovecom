@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:clovecom_core/shared/binary/bin_link_segment.dart';
 import 'package:flutter/widgets.dart';
 
@@ -12,7 +14,6 @@ class BinLinkSegmentLayout extends StatelessWidget {
     required this.previewEndAddress,
     required this.overlappingPairs,
     required this.layoutRevision,
-    this.onScrollTo,
   });
 
   final List<BinLinkSegment> segments;
@@ -20,12 +21,10 @@ class BinLinkSegmentLayout extends StatelessWidget {
   final int previewEndAddress;
   final List<({int i, int j})> overlappingPairs;
   final int layoutRevision;
-  final void Function(int address)? onScrollTo;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.fluentTokens;
-    final enabled = segments.where((s) => s.enabled).toList();
 
     return FluentCard(
       padding: EdgeInsets.zero,
@@ -90,7 +89,7 @@ class BinLinkSegmentLayout extends StatelessWidget {
                   return CustomPaint(
                     size: Size(constraints.maxWidth, constraints.maxHeight),
                     painter: _SegmentLayoutPainter(
-                      segments: enabled,
+                      segments: segments,
                       baseAddress: previewBaseAddress,
                       endAddress: previewEndAddress,
                       overlappingPairs: overlappingPairs,
@@ -141,7 +140,9 @@ class _SegmentLayoutPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (segments.isEmpty) {
+    if (size.width <= 0 || size.height <= 0) return;
+    final hasEnabled = segments.any((s) => s.enabled);
+    if (!hasEnabled) {
       _drawEmpty(canvas, size);
       return;
     }
@@ -150,6 +151,7 @@ class _SegmentLayoutPainter extends CustomPainter {
     if (totalRange <= 0) return;
 
     final centerY = size.height / 2;
+    final y = centerY - _barH / 2;
 
     // 绘制轴线
     final axisPaint = Paint()
@@ -157,45 +159,63 @@ class _SegmentLayoutPainter extends CustomPainter {
       ..strokeWidth = 1;
     canvas.drawLine(Offset(0, centerY), Offset(size.width, centerY), axisPaint);
 
-    for (var i = 0; i < segments.length; i++) {
-      final s = segments[i];
-      final x = (s.address - baseAddress) / totalRange * size.width;
-      final w = ((s.alignedEndAddress - s.address) / totalRange * size.width)
-          .clamp(2.0, size.width);
-      final dataW = (s.bytes.length / (s.alignedEndAddress - s.address) * w)
-          .clamp(1.0, w);
-      final y = centerY - _barH / 2;
-
-      final isOverlapping = overlappingPairs.any(
-        (p) => segments.indexOf(s) == p.i || segments.indexOf(s) == p.j,
+    // 1. 统一绘制所有自动填充区间色块（包含段间间隙、段前/段尾与对齐填充）
+    final fillIntervals = computeBinLinkFillIntervals(
+      segments,
+      baseAddress,
+      endAddress,
+    );
+    final fillTint = binLinkFillHighlightColor(tokens);
+    final fillBgPaint = Paint()..color = fillTint.withValues(alpha: 0.14);
+    final fillHatchPaint = Paint()
+      ..color = fillTint.withValues(alpha: 0.36)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8;
+    final minGapW = math.min(1.5, size.width);
+    for (final gap in fillIntervals) {
+      final rawX = (gap.start - baseAddress) / totalRange * size.width;
+      final rawW = (gap.end - gap.start) / totalRange * size.width;
+      final gw = rawW.clamp(minGapW, size.width).toDouble();
+      final gx = rawX.clamp(0.0, math.max(0.0, size.width - gw)).toDouble();
+      final gapRect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(gx, y, gw, _barH),
+        const Radius.circular(3),
       );
+      canvas.drawRRect(gapRect, fillBgPaint);
+      canvas.save();
+      canvas.clipRRect(gapRect);
+      for (var hx = gx - _barH; hx < gx + gw + _barH; hx += 6) {
+        canvas.drawLine(
+          Offset(hx, y + _barH),
+          Offset(hx + _barH * 0.6, y),
+          fillHatchPaint,
+        );
+      }
+      canvas.restore();
+    }
+
+    // 2. 分层绘制有效数据分段块与地址标注：先绘制插入基底段，再在顶层叠绘覆盖段（加细描边区分层级）
+    final drawOrder = <int>[
+      for (var i = 0; i < segments.length; i++)
+        if (segments[i].enabled && !segments[i].isOverwrite) i,
+      for (var i = 0; i < segments.length; i++)
+        if (segments[i].enabled && segments[i].isOverwrite) i,
+    ];
+    final minDataW = math.min(2.0, size.width);
+    for (final i in drawOrder) {
+      final s = segments[i];
+      if (s.bytes.isEmpty) continue;
+      final rawX = (s.address - baseAddress) / totalRange * size.width;
+      final rawW = s.bytes.length / totalRange * size.width;
+      final dataW = rawW.clamp(minDataW, size.width).toDouble();
+      final x = rawX.clamp(0.0, math.max(0.0, size.width - dataW)).toDouble();
+
+      final isOverlapping =
+          !s.isOverwrite &&
+          overlappingPairs.any((p) => i == p.i || i == p.j);
       final color = isOverlapping
           ? errorColor
-          : binLinkSegmentColor(segments.indexOf(s), tokens: tokens);
-
-      // 间隙区域 (填充)
-      if (dataW < w - 1) {
-        final gapRect = RRect.fromRectAndRadius(
-          Rect.fromLTWH(x + dataW, y, w - dataW, _barH),
-          const Radius.circular(3),
-        );
-        canvas.drawRRect(
-          gapRect,
-          Paint()..color = subtleColor.withValues(alpha: 0.15),
-        );
-        // 间隙斜线
-        final gapPaint = Paint()
-          ..color = subtleColor.withValues(alpha: 0.3)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.5;
-        for (var gx = x + dataW + 2; gx < x + w - 2; gx += 3) {
-          canvas.drawLine(
-            Offset(gx, y + 2),
-            Offset(gx + 2, y + _barH - 2),
-            gapPaint,
-          );
-        }
-      }
+          : resolveBinLinkSegmentColor(s, segments, tokens: tokens);
 
       // 分段数据块
       final barRect = RRect.fromRectAndRadius(
@@ -203,27 +223,51 @@ class _SegmentLayoutPainter extends CustomPainter {
         const Radius.circular(3),
       );
       canvas.drawRRect(barRect, Paint()..color = color);
-
-      // 地址标注 (在块上方或内部)
-      final addrText = '0x${s.address.toRadixString(16).toUpperCase()}';
-      final addrTP = TextPainter(
-        text: TextSpan(
-          text: addrText,
-          style: fluentMono(
-            size: FluentFontSizes.dataAnnotation,
-            color: dataW > 50 ? textColor : subtleColor,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout(maxWidth: (dataW - 4).clamp(20.0, double.infinity));
-      if (dataW > 30) {
-        addrTP.paint(canvas, Offset(x + 4, y + (_barH - addrTP.height) / 2));
-      } else {
-        // 块太窄，标注画在上方
-        addrTP.paint(
-          canvas,
-          Offset(x - addrTP.width / 2 + dataW / 2, y - addrTP.height - 2),
+      if (s.isOverwrite) {
+        canvas.drawRRect(
+          barRect,
+          Paint()
+            ..color = bgColor.withValues(alpha: 0.9)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.2,
         );
+      }
+
+      // 地址标注（块宽足够时画在内部，过窄时单行画在上方避免竖排折行）
+      final addrText = '0x${s.address.toRadixString(16).toUpperCase()}';
+      if (dataW > 30) {
+        final addrTP = TextPainter(
+          text: TextSpan(
+            text: addrText,
+            style: fluentMono(
+              size: FluentFontSizes.dataAnnotation,
+              color: dataW > 50 ? textColor : subtleColor,
+            ),
+          ),
+          maxLines: 1,
+          ellipsis: '…',
+          textDirection: TextDirection.ltr,
+        )..layout(maxWidth: (dataW - 8).clamp(16.0, double.infinity));
+        addrTP.paint(canvas, Offset(x + 4, y + (_barH - addrTP.height) / 2));
+        addrTP.dispose();
+      } else {
+        final addrTP = TextPainter(
+          text: TextSpan(
+            text: addrText,
+            style: fluentMono(
+              size: FluentFontSizes.dataAnnotation,
+              color: subtleColor,
+            ),
+          ),
+          maxLines: 1,
+          textDirection: TextDirection.ltr,
+        )..layout();
+        final labelX = (x + dataW / 2 - addrTP.width / 2).clamp(
+          0.0,
+          (size.width - addrTP.width).clamp(0.0, double.infinity),
+        );
+        addrTP.paint(canvas, Offset(labelX, y - addrTP.height - 2));
+        addrTP.dispose();
       }
     }
   }

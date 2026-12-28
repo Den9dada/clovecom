@@ -333,18 +333,117 @@ void main() {
       expect(fake.closed, isTrue);
       expect(transport.readSnapshot().serverRunning, isFalse);
     });
+
+    test('RttInterfaceParams.commonSpeedsKhz 覆盖常见 SWD/JTAG 速率且全部合法', () {
+      expect(RttInterfaceParams.commonSpeedsKhz, containsAll([100, 500, 1000, 4000, 10000, 20000, 50000]));
+      for (final speed in RttInterfaceParams.commonSpeedsKhz) {
+        final params = RttInterfaceParams(
+          backend: RttBackendKind.jlinkDll,
+          targetDevice: 'STM32F407VG',
+          speedKhz: speed,
+        );
+        expect(params.validate(), isNull, reason: 'speed=$speed should be valid');
+      }
+      expect(RttInterfaceParams.formatSpeedLabel(500), '500 kHz');
+      expect(RttInterfaceParams.formatSpeedLabel(4000), '4 MHz');
+      expect(RttInterfaceParams.formatSpeedLabel(50000), '50 MHz');
+    });
+
+    test('后端上报探针或目标断开后，RttSessionTransport 立即进入关闭错误态并拒绝写入', () async {
+      final fake = _FakeRttBackendAdapter();
+      final transport = RttSessionTransport(
+        adapter: fake,
+        params: const RttInterfaceParams(
+          backend: RttBackendKind.jlinkDll,
+          targetDevice: 'STM32F407VG',
+        ),
+      );
+      final disconnectState = Completer<CommunicationTransportState>();
+      final sub = transport.states.listen((state) {
+        if (state.closed && !disconnectState.isCompleted) {
+          disconnectState.complete(state);
+        }
+      });
+
+      fake.pushError('J-Link 探针已断开（USB 已拔出）', usbDisconnected: true);
+      final state = await disconnectState.future.timeout(const Duration(seconds: 2));
+      expect(state.closed, isTrue);
+      expect(state.writable, isFalse);
+      expect(state.disconnectKind, TransportDisconnectKind.usbRemoved);
+      expect(state.error, contains('已断开'));
+
+      final writeRes = await transport.write(Uint8List.fromList([1, 2, 3]), 500);
+      expect(writeRes.succeeded, isFalse);
+
+      await sub.cancel();
+      await transport.close();
+    });
+
+    test('烧录或复位引发的目标瞬时中断上报 transientTarget（默认自动续接）', () async {
+      final fake = _FakeRttBackendAdapter();
+      final transport = RttSessionTransport(
+        adapter: fake,
+        params: const RttInterfaceParams(
+          backend: RttBackendKind.jlinkDll,
+          targetDevice: 'STM32F407VG',
+        ),
+      );
+      final disconnectState = Completer<CommunicationTransportState>();
+      final sub = transport.states.listen((state) {
+        if (state.closed && !disconnectState.isCompleted) {
+          disconnectState.complete(state);
+        }
+      });
+
+      fake.pushError('J-Link 与目标芯片连接已断开', usbDisconnected: false);
+      final state = await disconnectState.future.timeout(const Duration(seconds: 2));
+      expect(state.closed, isTrue);
+      expect(state.disconnectKind, TransportDisconnectKind.transientTarget);
+
+      await sub.cancel();
+      await transport.close();
+    });
+
+    test('三种 RTT 后端均支持断开后自动重连（烧录后快速 2 秒内续接）', () {
+      final driver = InterfaceRegistry.standard.driver('rtt');
+      for (final backend in RttBackendKind.values) {
+        final onDef = ConnectionDefinition.forRtt(
+          id: 'rtt-${backend.name}-on',
+          name: 'RTT',
+          params: RttInterfaceParams(
+            backend: backend,
+            targetDevice: 'STM32F407VG',
+            autoReconnect: true,
+          ),
+        );
+        final offDef = ConnectionDefinition.forRtt(
+          id: 'rtt-${backend.name}-off',
+          name: 'RTT',
+          params: RttInterfaceParams(
+            backend: backend,
+            targetDevice: 'STM32F407VG',
+            autoReconnect: false,
+          ),
+        );
+        expect(driver.autoReconnect(onDef), isTrue, reason: backend.name);
+        expect(driver.autoReconnect(offDef), isFalse, reason: backend.name);
+        expect(driver.reconnectMaxDelay(onDef), const Duration(seconds: 2));
+      }
+    });
   });
 }
 
 class _FakeRttBackendAdapter implements RttBackendAdapter {
   final _rx = StreamController<Uint8List>.broadcast(sync: true);
-  final _err = StreamController<String>.broadcast();
+  final _err = StreamController<RttBackendFailure>.broadcast();
   final List<RttRuntimeAction> actions = [];
   int lastUpChannel = 0;
   int lastDownChannel = 0;
   bool closed = false;
 
   void pushRx(Uint8List bytes) => _rx.add(bytes);
+  void pushError(String reason, {bool usbDisconnected = false}) =>
+      _err.add(RttBackendFailure(reason, usbDisconnected: usbDisconnected));
 
   @override
   RttBackendKind get backend => RttBackendKind.probeRs;
@@ -371,7 +470,7 @@ class _FakeRttBackendAdapter implements RttBackendAdapter {
   @override
   Stream<Uint8List> get rawIncoming => _rx.stream;
   @override
-  Stream<String> get errors => _err.stream;
+  Stream<RttBackendFailure> get errors => _err.stream;
 
   @override
   Future<SerialWriteResult> writeChannel(

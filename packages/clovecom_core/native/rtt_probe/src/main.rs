@@ -291,7 +291,22 @@ fn attach_rtt_with_retry(session: &mut Session, region: &ScanRegion) -> Result<R
     Err(format!("未定位到 _SEGGER_RTT 控制块：{last_err}"))
 }
 
-fn open_session(args: &AttachArgs) -> Result<Session, String> {
+struct ProbeIdentity {
+    vendor_id: u16,
+    product_id: u16,
+    serial_number: Option<String>,
+}
+
+fn is_probe_present_on_usb(id: &ProbeIdentity) -> bool {
+    let lister = Lister::new();
+    lister.list_all().into_iter().any(|p| {
+        p.vendor_id == id.vendor_id
+            && p.product_id == id.product_id
+            && (id.serial_number.is_none() || p.serial_number == id.serial_number)
+    })
+}
+
+fn open_session(args: &AttachArgs) -> Result<(Session, ProbeIdentity), String> {
     let lister = Lister::new();
     let probes = lister.list_all();
     if probes.is_empty() {
@@ -315,6 +330,12 @@ fn open_session(args: &AttachArgs) -> Result<Session, String> {
         probes.into_iter().next().unwrap()
     };
 
+    let identity = ProbeIdentity {
+        vendor_id: selected.vendor_id,
+        product_id: selected.product_id,
+        serial_number: selected.serial_number.clone(),
+    };
+
     let mut probe = selected
         .open()
         .map_err(|e| format!("打开调试探针失败（请检查 Windows 驱动或是否被占用）：{e}"))?;
@@ -332,7 +353,7 @@ fn open_session(args: &AttachArgs) -> Result<Session, String> {
             .map_err(|e| format!("复位下连接目标芯片 {} 失败：{e}", args.target))?
     };
     let _ = SessionConfig::default();
-    Ok(session)
+    Ok((session, identity))
 }
 
 fn cmd_attach(raw_args: &[String]) {
@@ -350,7 +371,7 @@ fn cmd_attach(raw_args: &[String]) {
             return;
         }
     };
-    let mut session = match open_session(&args) {
+    let (mut session, probe_identity) = match open_session(&args) {
         Ok(s) => s,
         Err(e) => {
             emit_error(e);
@@ -419,6 +440,7 @@ fn cmd_attach(raw_args: &[String]) {
     let mut active_down = args.down_channel;
     let mut halted = false;
     let mut read_buf = vec![0u8; 16384];
+    let mut last_health_check = std::time::Instant::now();
 
     loop {
         // 1. 先处理所有待执行的控制/写入指令
@@ -552,16 +574,22 @@ fn cmd_attach(raw_args: &[String]) {
             }
         }
 
-        // 2. 轮询当前活动 Up 通道
+        // 2. 轮询当前活动 Up 通道（通道不存在时定期探测 Core 状态以发现探针/目标断连）
         let read_result = (|| -> Result<usize, String> {
             let mut core = session
                 .core(0)
                 .map_err(|e| format!("读取 Core 失败：{e}"))?;
-            let Some(chan) = rtt.up_channel(active_up) else {
-                return Ok(0);
-            };
-            chan.read(&mut core, &mut read_buf)
-                .map_err(|e| format!("读取 RTT Up 通道失败：{e}"))
+            if let Some(chan) = rtt.up_channel(active_up) {
+                chan.read(&mut core, &mut read_buf)
+                    .map_err(|e| format!("读取 RTT Up 通道失败：{e}"))
+            } else {
+                if last_health_check.elapsed() >= Duration::from_millis(500) {
+                    last_health_check = std::time::Instant::now();
+                    core.status()
+                        .map_err(|e| format!("探针或目标芯片连接已断开：{e}"))?;
+                }
+                Ok(0)
+            }
         })();
 
         match read_result {
@@ -577,7 +605,16 @@ fn cmd_attach(raw_args: &[String]) {
                 thread::sleep(Duration::from_millis(2));
             }
             Err(e) => {
-                emit_error(e);
+                let usb_disconnected = !is_probe_present_on_usb(&probe_identity);
+                emit_json(&serde_json::json!({
+                    "type": "error",
+                    "message": if usb_disconnected {
+                        "调试探针已断开（USB 已拔出）".to_string()
+                    } else {
+                        e
+                    },
+                    "usbDisconnected": usb_disconnected,
+                }));
                 return;
             }
         }

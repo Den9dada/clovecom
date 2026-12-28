@@ -110,14 +110,6 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
           ],
         ),
         const SizedBox(height: 6),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: _checkboxRow(
-            label: '自动重连（适合 IDE 频繁重启调试会话）',
-            value: _rttAutoReconnect,
-            onChanged: (value) => _updateState(() => _rttAutoReconnect = value),
-          ),
-        ),
       ] else ...[
         _sectionLabel(
           _rttBackend == RttBackendKind.jlinkDll
@@ -136,6 +128,8 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
                       child: FluentTextBox(
                         key: const ValueKey('connection-rttTargetDevice'),
                         controller: _fields['rttTargetDevice']!,
+                        expand: true,
+                        height: _ConnectionEditorState._controlHeight,
                         placeholder: '例如 STM32F407VG',
                       ),
                     ),
@@ -191,11 +185,33 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: _field(
-                'rttSpeedKhz',
-                '调试速率 (kHz)',
-                hintText: '4000',
-                number: true,
+              child: Builder(
+                builder: (_) {
+                  final currentSpeed =
+                      int.tryParse(_fields['rttSpeedKhz']!.text.trim()) ?? 4000;
+                  final speeds = <int>[
+                    ...RttInterfaceParams.commonSpeedsKhz,
+                    if (!RttInterfaceParams.commonSpeedsKhz.contains(
+                      currentSpeed,
+                    ))
+                      currentSpeed,
+                  ]..sort();
+                  return _dropdownField(
+                    key: const ValueKey('connection-rttSpeedKhz'),
+                    label: '调试速率',
+                    value: '$currentSpeed',
+                    items: [
+                      for (final speed in speeds)
+                        FluentComboItem<String>(
+                          value: '$speed',
+                          label: RttInterfaceParams.formatSpeedLabel(speed),
+                        ),
+                    ],
+                    onChanged: (value) => _updateState(
+                      () => _fields['rttSpeedKhz']!.text = value,
+                    ),
+                  );
+                },
               ),
             ),
           ],
@@ -286,6 +302,17 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
           ),
         ],
       ],
+      const SizedBox(height: 4),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: _checkboxRow(
+          label: _rttBackend == RttBackendKind.tcpServer
+              ? '断开后自动重连（IDE 重启 RTT Server 后自动续接）'
+              : 'USB 断开后自动重连（重新接入 USB 后自动续接；烧录/复位默认自动续接）',
+          value: _rttAutoReconnect,
+          onChanged: (value) => _updateState(() => _rttAutoReconnect = value),
+        ),
+      ),
       const SizedBox(height: 10),
       _sectionLabel('RTT 控制块与通道'),
       Row(

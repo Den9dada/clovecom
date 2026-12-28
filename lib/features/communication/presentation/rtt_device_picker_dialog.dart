@@ -170,8 +170,11 @@ class _RttDevicePickerDialogState extends State<_RttDevicePickerDialog> {
           width: 760,
           height: 540,
           decoration: fluentDialogSurfaceDecoration(tokens),
+          padding: const EdgeInsets.all(1),
           child: ClipRRect(
-            borderRadius: FluentRadius.dialogBorder,
+            borderRadius: const BorderRadius.all(
+              Radius.circular(FluentRadius.dialog - 1),
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

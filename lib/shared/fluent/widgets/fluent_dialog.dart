@@ -84,25 +84,31 @@ Future<T?> showFluentDialog<T>({
   );
 }
 
-/// 统一模态对话框表面装饰（供 `FluentDialog` 与自定义布局对话框共享，避免重复拼色与二次叠加阴影）。
-BoxDecoration fluentDialogSurfaceDecoration(FluentDesignTokens tokens) =>
-    BoxDecoration(
-      color: tokens.bgElevated,
-      borderRadius: FluentRadius.dialogBorder,
-      border: Border.all(color: tokens.surfaceStrokeFlyout),
-      boxShadow: [
-        BoxShadow(
-          color: tokens.shadowColor,
-          blurRadius: 32,
-          offset: const Offset(0, 12),
-        ),
-        BoxShadow(
-          color: tokens.shadowColor.withValues(alpha: 0.12),
-          blurRadius: 6,
-          offset: const Offset(0, 2),
-        ),
-      ],
-    );
+/// 统一模态窗口表面装饰（供 `FluentDialog`、设置窗口、新建会话与芯片选择器共享）。
+///
+/// 须套在 `ClipRRect` 外层使用，确保双层弥散阴影不被裁剪；描边采用 `borderDefault`
+/// 以在无背景压暗遮罩时仍保持清晰、柔和的桌面浮窗轮廓。
+BoxDecoration fluentDialogSurfaceDecoration(
+  FluentDesignTokens tokens, {
+  Color? color,
+}) => BoxDecoration(
+  color: color ?? tokens.bgElevated,
+  borderRadius: FluentRadius.dialogBorder,
+  border: Border.all(color: tokens.borderDefault),
+  boxShadow: [
+    BoxShadow(
+      color: tokens.shadowColor.withValues(alpha: tokens.isDark ? 0.56 : 0.18),
+      blurRadius: 36,
+      spreadRadius: 2,
+      offset: const Offset(0, 12),
+    ),
+    BoxShadow(
+      color: tokens.shadowColor.withValues(alpha: tokens.isDark ? 0.36 : 0.10),
+      blurRadius: 8,
+      offset: const Offset(0, 2),
+    ),
+  ],
+);
 
 /// WinUI 3 ContentDialog 双区布局：上方 elevated 主体区 + 下方独立按钮底栏。
 class FluentDialog extends StatelessWidget {
@@ -139,11 +145,15 @@ class FluentDialog extends StatelessWidget {
           padding: insetPadding,
           child: ConstrainedBox(
             constraints: BoxConstraints(minWidth: minWidth, maxWidth: maxWidth),
-            child: ClipRRect(
-              borderRadius: FluentRadius.dialogBorder,
-              child: DecoratedBox(
-                decoration: fluentDialogSurfaceDecoration(tokens),
-                child: Column(
+            child: DecoratedBox(
+              decoration: fluentDialogSurfaceDecoration(tokens),
+              child: Padding(
+                padding: const EdgeInsets.all(1),
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.all(
+                    Radius.circular(FluentRadius.dialog - 1),
+                  ),
+                  child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -204,6 +214,7 @@ class FluentDialog extends StatelessWidget {
                         ),
                       ),
                   ],
+                ),
                 ),
               ),
             ),

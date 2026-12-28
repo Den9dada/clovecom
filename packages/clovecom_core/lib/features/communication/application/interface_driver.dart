@@ -15,6 +15,11 @@ abstract class InterfaceDriver {
   String? validate(ConnectionDefinition definition) => null;
   InterfaceResource? physicalResource(ConnectionDefinition definition) => null;
   bool autoReconnect(ConnectionDefinition definition) => false;
+  Duration reconnectMaxDelay(ConnectionDefinition definition) =>
+      const Duration(seconds: 30);
+
+  /// 等待 USB 设备重新接入时的轻量就绪检测；返回 false 时继续安静等待而不发起 `open`。
+  Future<bool> isReconnectReady(ConnectionDefinition definition) async => true;
   InterfaceAvailability availability(
     ConnectionDefinition definition,
     InterfaceScanResult scan,
@@ -483,9 +488,18 @@ class _RttInterfaceDriver extends InterfaceDriver {
   @override
   bool autoReconnect(ConnectionDefinition definition) {
     final params = definition.rtt;
-    return params != null &&
-        params.backend == RttBackendKind.tcpServer &&
-        params.autoReconnect;
+    return params != null && params.autoReconnect;
+  }
+
+  @override
+  Duration reconnectMaxDelay(ConnectionDefinition definition) =>
+      const Duration(seconds: 2);
+
+  @override
+  Future<bool> isReconnectReady(ConnectionDefinition definition) {
+    final params = definition.rtt;
+    if (params == null) return Future.value(false);
+    return checkRttUsbProbePresent(params);
   }
 
   @override
