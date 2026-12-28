@@ -55,10 +55,9 @@ class WindowsBackdropController extends ChangeNotifier {
     }
   }
 
-  /// 将当前主题的明暗模式与窗口边框色同步到 Win11 DWM。
+  /// 将当前主题的明暗模式与窗口边框色同步到 Windows DWM（Win10 同步暗色，Win11 同步暗色/边框/Mica）。
   Future<void> syncTheme({required bool isDark, Color? borderColor}) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) return;
-    if (_initialized && !_isWindows11) return;
     try {
       await _channel.invokeMethod<bool>('syncTheme', <String, Object?>{
         'isDark': isDark,

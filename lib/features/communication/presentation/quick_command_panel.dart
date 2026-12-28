@@ -1384,18 +1384,14 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                             index,
                                           );
                                           final rowColor = isBatchActive
-                                              ? tokens.accentPrimary.withValues(
-                                                  alpha: tokens.isDark
-                                                      ? 0.28
-                                                      : 0.18,
-                                                )
+                                              ? tokens.accentSelectedPressed
                                               : (isEditingRow || selected)
                                               ? tokens.accentSubtle
                                               : (rowIdx.isOdd
-                                                    ? tokens.bgControl
-                                                          .withValues(
-                                                            alpha: 0.35,
-                                                          )
+                                                    ? Color.alphaBlend(
+                                                        tokens.surfaceZebraAlt,
+                                                        tokens.bgSidebar,
+                                                      )
                                                     : tokens.bgSidebar);
                                           return Container(
                                             key: ValueKey(

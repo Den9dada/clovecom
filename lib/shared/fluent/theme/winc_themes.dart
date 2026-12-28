@@ -304,17 +304,22 @@ class WincThemeDefinition {
       WincThemePalette.build(tokens, adjustments: adjustments);
 
   /// 转换为终端与串口日志使用的 `TerminalColorScheme`。
-  TerminalColorScheme toTerminalColorScheme() => TerminalColorScheme.fromAnsi(
-    id: id,
-    name: name,
-    isDark: tokens.dark,
-    background: tokens.card,
-    foreground: tokens.text,
-    selection: tokens.selection,
-    ansi: tokens.ansi,
-    toolbarBackground: Color.lerp(tokens.frame, tokens.card, 0.45),
-    scrollbarTrack: tokens.frame,
-  );
+  TerminalColorScheme toTerminalColorScheme() {
+    final palette = buildPalette();
+    return TerminalColorScheme.fromAnsi(
+      id: id,
+      revisionKey: cacheKey,
+      name: name,
+      isDark: tokens.dark,
+      background: tokens.card,
+      foreground: tokens.text,
+      selection: tokens.selection,
+      ansi: tokens.ansi,
+      toolbarBackground: Color.lerp(tokens.frame, tokens.card, 0.45),
+      scrollbarTrack: tokens.frame,
+      scrollbarThumb: palette.scrollbar,
+    );
+  }
 
   /// 序列化为标准 Winc 自定义主题 JSON（可直接被 Winc 与 CloveCOM 互相加载）。
   Map<String, Object?> toWincJson({String? overrideName, String? overrideBase}) {

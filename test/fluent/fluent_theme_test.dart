@@ -1,6 +1,16 @@
+import 'dart:math' as math;
+
 import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+double _wcagContrast(Color a, Color b) {
+  final la = a.computeLuminance();
+  final lb = b.computeLuminance();
+  final lighter = math.max(la, lb);
+  final darker = math.min(la, lb);
+  return (lighter + 0.05) / (darker + 0.05);
+}
 
 void main() {
   group('FluentDesignTokens & FluentThemeData', () {
@@ -150,6 +160,75 @@ void main() {
         expect(decoration.color, expectedColors[i]);
         expect(tester.getSize(dotFinder), const Size(6, 6));
       }
+    });
+
+    test('全部 16 套内置主题满足对比度与表面阶梯单调性不变量', () {
+      for (final def in builtInWincThemes) {
+        final t = FluentDesignTokens.fromWinc(def);
+        // 1. 主正文与背景对比度 >= 6.5（远超 WCAG AA 4.5 标准，兼容 dusk 6.57）
+        expect(
+          _wcagContrast(t.textPrimary, t.bgPanel),
+          greaterThanOrEqualTo(6.5),
+          reason: '${def.id}: textPrimary on bgPanel',
+        );
+        // 2. 主按钮与关闭按钮前景对比度 >= 4.0
+        expect(
+          _wcagContrast(t.accentFillFg, t.accentFill),
+          greaterThanOrEqualTo(4.0),
+          reason: '${def.id}: accentFillFg on accentFill',
+        );
+        expect(
+          _wcagContrast(t.statusErrorFg, t.statusError),
+          greaterThanOrEqualTo(3.8),
+          reason: '${def.id}: statusErrorFg on statusError',
+        );
+        // 3. 深色主题 bgPanel <= bgControl <= bgElevated 单调不倒挂
+        if (t.isDark) {
+          expect(
+            t.bgControl.computeLuminance(),
+            greaterThanOrEqualTo(t.bgPanel.computeLuminance()),
+            reason: '${def.id}: dark bgControl should not sink below bgPanel',
+          );
+          expect(
+            t.bgElevated.computeLuminance(),
+            greaterThanOrEqualTo(t.bgControl.computeLuminance() - 0.001),
+            reason:
+                '${def.id}: dark bgControl should not exceed bgElevated (popup)',
+          );
+          // 4. 暗色 borderDefault 克制不刺眼（<= 1.75）
+          expect(
+            _wcagContrast(t.borderDefault, t.bgPanel),
+            lessThanOrEqualTo(1.75),
+            reason: '${def.id}: dark borderDefault too harsh',
+          );
+        } else {
+          // 浅色 bgControl 不得凹陷暗于 bgPanel
+          expect(
+            t.bgControl.computeLuminance(),
+            greaterThanOrEqualTo(t.bgPanel.computeLuminance() - 0.001),
+            reason: '${def.id}: light bgControl should not sink below bgPanel',
+          );
+        }
+      }
+
+      // 特例回归：mist 亮蓝主按钮使用纯白前景而非黑字
+      final mist = FluentDesignTokens.fromWinc(findBuiltInWincTheme('mist')!);
+      expect(mist.accentFillFg, const Color(0xFFFFFFFF));
+
+      // 特例回归：同名自定义主题覆盖时 TerminalColorScheme.revisionKey 必须变化
+      final baseDay = defaultWincTheme(dark: false);
+      final customDay = WincThemeDefinition(
+        id: baseDay.id,
+        name: '自定义晴昼',
+        series: WincThemeSeries.custom,
+        tokens: baseDay.tokens,
+        isCustom: true,
+        revision: 1,
+      );
+      expect(
+        customDay.toTerminalColorScheme().revisionKey,
+        isNot(equals(baseDay.toTerminalColorScheme().revisionKey)),
+      );
     });
   });
 

@@ -16,22 +16,25 @@ const Color _kTransparent = Color(0x00000000);
 const Color _kWhite = Color(0xFFFFFFFF);
 const Color _kBlack = Color(0xFF000000);
 
-/// Fluent 2 统一圆角尺度体系。
+/// 统一圆角尺度体系（遵循 macOS HIG 柔和圆角梯度）。
 abstract final class FluentRadius {
   /// 徽章、小标签。
   static const double sm = 4;
 
-  /// Fluent 2 控件默认圆角（按钮、输入框、下拉框、复选框）。
-  static const double control = 4;
+  /// 标准控件圆角（按钮、输入框、下拉框、复选框）。
+  static const double control = 6;
 
-  /// 选中列表项、胶囊开关。
-  static const double md = 6;
+  /// 选中列表项、胶囊开关、分段轨道。
+  static const double md = 7;
 
-  /// 浮层、弹窗、卡片、独立分组容器。
-  static const double overlay = 8;
+  /// 浮层、菜单、卡片、独立分组容器。
+  static const double overlay = 10;
 
-  /// 主壳层浮岛区域容器（侧边栏卡片、主工作区卡片）。
-  static const double shell = 10;
+  /// 主壳层与系统设置/模态对话框容器。
+  static const double shell = 12;
+
+  /// 模态对话框圆角别名。
+  static const double dialog = 12;
 
   /// 全圆角胶囊/圆点。
   static const double full = 999;
@@ -46,6 +49,9 @@ abstract final class FluentRadius {
   );
   static const BorderRadius shellBorder = BorderRadius.all(
     Radius.circular(shell),
+  );
+  static const BorderRadius dialogBorder = BorderRadius.all(
+    Radius.circular(dialog),
   );
   static const BorderRadius fullBorder = BorderRadius.all(
     Radius.circular(full),
@@ -336,51 +342,15 @@ class CodeSyntaxTokens {
     searchMatch: palette.searchMatch,
   );
 
-  static const CodeSyntaxTokens light = CodeSyntaxTokens(
-    background: Color(0xFFFBFBFC),
-    gutterBackground: Color(0xFFE9EBEF),
-    lineNumber: Color(0xFFA4AAB5),
-    focusedLineNumber: Color(0xFF5A606B),
-    plain: Color(0xFF24272E),
-    keyword: Color(0xFFA43E3A),
-    type: Color(0xFF156686),
-    builtIn: Color(0xFF156686),
-    string: Color(0xFF1D691A),
-    number: Color(0xFF58309D),
-    literal: Color(0xFF58309D),
-    comment: Color(0xFF6B717D),
-    function: Color(0xFF0A59CA),
-    decorator: Color(0xFF574504),
-    property: Color(0xFF7E2166),
-    operator: Color(0xFF0A59CA),
-    selection: Color(0xFFC9DCFA),
-    cursor: Color(0xFF000000),
-    highlightLine: Color(0x06000000),
-    searchMatch: Color(0x3D16805F),
-  );
+  static final CodeSyntaxTokens light = (() {
+    final theme = defaultWincTheme(dark: false);
+    return CodeSyntaxTokens.fromWinc(theme.tokens, theme.buildPalette());
+  })();
 
-  static const CodeSyntaxTokens dark = CodeSyntaxTokens(
-    background: Color(0xFF1B1E24),
-    gutterBackground: Color(0xFF15171C),
-    lineNumber: Color(0xFF4E5562),
-    focusedLineNumber: Color(0xFFA9B0BC),
-    plain: Color(0xFFD4D8DF),
-    keyword: Color(0xFFD7915C),
-    type: Color(0xFF6DDAD6),
-    builtIn: Color(0xFF6DDAD6),
-    string: Color(0xFF75B18B),
-    number: Color(0xFFC28EC4),
-    literal: Color(0xFFC28EC4),
-    comment: Color(0xFF7F8796),
-    function: Color(0xFF6FB7F0),
-    decorator: Color(0xFFE4CF7A),
-    property: Color(0xFFF9AEB9),
-    operator: Color(0xFF78AEF2),
-    selection: Color(0xFF2C4468),
-    cursor: Color(0xFFE5E8EC),
-    highlightLine: Color(0x08FFFFFF),
-    searchMatch: Color(0x575FBFA0),
-  );
+  static final CodeSyntaxTokens dark = (() {
+    final theme = defaultWincTheme(dark: true);
+    return CodeSyntaxTokens.fromWinc(theme.tokens, theme.buildPalette());
+  })();
 }
 
 /// 纯 Dart/Widgets 的 Fluent 2 语义化颜色令牌集合（不再继承 Material `ThemeExtension`）。
@@ -394,9 +364,16 @@ class FluentDesignTokens {
     required this.bgPanel,
     required this.bgElevated,
     required this.bgControl,
+    required this.controlOnElevated,
     required this.bgInput,
     required this.bgHover,
     required this.bgActive,
+    required this.surfaceZebraAlt,
+    required this.dialogFooterBg,
+    required this.tabFill,
+    required this.tabEdge,
+    required this.scrollbar,
+    required this.scrollbarActive,
     required this.controlFillDefault,
     required this.controlFillSecondary,
     required this.controlFillTertiary,
@@ -404,8 +381,10 @@ class FluentDesignTokens {
     required this.controlStrokeDefault,
     required this.controlStrokeSecondary,
     required this.controlStrokeAccentBottom,
+    required this.focusRing,
+    required this.controlShadow,
+    required this.controlTopHighlight,
     required this.surfaceStrokeFlyout,
-    required this.smokeFill,
     required this.borderSubtle,
     required this.borderDefault,
     required this.borderStrong,
@@ -417,6 +396,8 @@ class FluentDesignTokens {
     required this.accentHover,
     required this.accentPressed,
     required this.accentSubtle,
+    required this.accentSelectedHover,
+    required this.accentSelectedPressed,
     required this.accentBorder,
     required this.accentFg,
     required this.accentFill,
@@ -429,6 +410,7 @@ class FluentDesignTokens {
     required this.statusWarningBg,
     required this.statusError,
     required this.statusErrorBg,
+    required this.statusErrorFg,
     required this.statusInfo,
     required this.statusInfoBg,
     required this.shadowColor,
@@ -447,11 +429,18 @@ class FluentDesignTokens {
   final Color bgPanel;
   final Color bgElevated;
   final Color bgControl;
+  final Color controlOnElevated;
   final Color bgInput;
   final Color bgHover;
   final Color bgActive;
+  final Color surfaceZebraAlt;
+  final Color dialogFooterBg;
+  final Color tabFill;
+  final Color tabEdge;
+  final Color scrollbar;
+  final Color scrollbarActive;
 
-  // --- Fluent 2 控件填充与斜角描边 ---
+  // --- 控件填充、阴影与焦点环 ---
   final Color controlFillDefault;
   final Color controlFillSecondary;
   final Color controlFillTertiary;
@@ -459,8 +448,10 @@ class FluentDesignTokens {
   final Color controlStrokeDefault;
   final Color controlStrokeSecondary;
   final Color controlStrokeAccentBottom;
+  final Color focusRing;
+  final Color controlShadow;
+  final Color controlTopHighlight;
   final Color surfaceStrokeFlyout;
-  final Color smokeFill;
 
   // --- 线条层级 ---
   final Color borderSubtle;
@@ -473,11 +464,13 @@ class FluentDesignTokens {
   final Color textMuted;
   final Color textDisabled;
 
-  // --- 强调色（细线/文字/图标） ---
+  // --- 强调色（细线/文字/图标/选中态） ---
   final Color accentPrimary;
   final Color accentHover;
   final Color accentPressed;
   final Color accentSubtle;
+  final Color accentSelectedHover;
+  final Color accentSelectedPressed;
   final Color accentBorder;
   final Color accentFg;
 
@@ -494,6 +487,7 @@ class FluentDesignTokens {
   final Color statusWarningBg;
   final Color statusError;
   final Color statusErrorBg;
+  final Color statusErrorFg;
   final Color statusInfo;
   final Color statusInfoBg;
 
@@ -505,24 +499,27 @@ class FluentDesignTokens {
   final CodeSyntaxTokens code;
 
   /// 计算窗口壳层（标题栏/侧栏/底栏）底色：
-  /// - 启用 Win11 系统 Mica 时：默认中性主题完全透明直透原生 Mica，
-  ///   彩色主题叠加轻柔半透明色调以兼顾主题辨识度与 Mica 质感；
+  /// - 启用 Win11 系统 Mica 时：默认中性主题完全透明直透原生 Mica；
+  ///   极深高对比主题（如 veil-night/veil-umber）保留较高不透明度防止发灰；
+  ///   其余彩色主题叠加轻柔半透明色调兼顾主题辨识度与 Mica 质感；
   /// - 非 Mica 环境（Win10 / Win11 21H2 / 测试）：回退不透明 `bgSidebar`。
   Color micaChromeSurface(bool micaActive) {
     if (!micaActive) return bgSidebar;
     if (isDefaultNeutralChrome) return _kTransparent;
-    return bgSidebar.withValues(alpha: isDark ? 0.55 : 0.48);
+    if (isDark && bgPanel.computeLuminance() < 0.012) {
+      return bgSidebar.withValues(alpha: 0.86);
+    }
+    return bgSidebar.withValues(alpha: isDark ? 0.62 : 0.52);
   }
 
   /// 按索引稳定获取语义数据可视化色板颜色。
   Color dataColorAt(int index) => dataPalette[index.abs() % dataPalette.length];
 
-  /// 由 Winc 主题定义直接派生 Fluent 2 完整语义令牌（跳过 `_calibrateAccent`）。
+  /// 由 Winc 主题定义经单一感知均匀表面阶梯派生完整语义令牌（ADR-0012）。
   factory FluentDesignTokens.fromWinc(WincThemeDefinition theme) {
     final t = theme.tokens;
     final palette = theme.buildPalette();
     final isDark = t.dark;
-    final ink = isDark ? _kWhite : _kBlack;
     final isDefaultNeutral =
         theme.id == defaultWincLightThemeId ||
         theme.id == defaultWincDarkThemeId;
@@ -531,46 +528,51 @@ class FluentDesignTokens {
     final bgPanel = t.card;
     final bgSidebar = Color.lerp(t.frame, t.card, 0.45)!;
     final bgElevated = t.popup;
+
+    // 表面阶梯归一化：
+    // - 浅色：bgControl 朝 popup（更亮）浮起，避免凹陷发灰；
+    // - 深色：严格满足 bgPanel < bgControl < bgElevated，消除 winc-slate/dusk 弹窗按钮融合。
     final bgControl = isDark
-        ? palette.groupBg
-        : Color.lerp(t.card, t.frame, 0.22)!;
+        ? _deriveDarkControlSurface(t.card, t.popup, t.text)
+        : Color.lerp(t.card, t.popup, 0.72)!;
+    final controlOnElevated = isDark
+        ? Color.lerp(t.popup, t.text, 0.065)!
+        : Color.lerp(t.popup, t.frame, 0.18)!;
+
     final frameIsDarker =
         t.frame.computeLuminance() < t.card.computeLuminance();
     final bgInput = isDark
         ? (frameIsDarker
-              ? Color.lerp(t.card, t.frame, 0.45)!
-              : Color.lerp(t.card, _kBlack, 0.14)!)
-        : Color.lerp(t.card, t.frame, 0.36)!;
+              ? Color.lerp(t.card, t.frame, 0.52)!
+              : Color.lerp(t.card, _kBlack, 0.18)!)
+        : Color.lerp(t.card, t.frame, 0.42)!;
 
-    final bgHover = ink.withValues(alpha: isDark ? 0.09 : 0.065);
-    final bgActive = ink.withValues(alpha: isDark ? 0.15 : 0.11);
+    final bgHover = t.text.withValues(alpha: isDark ? 0.075 : 0.055);
+    final bgActive = t.text.withValues(alpha: isDark ? 0.13 : 0.095);
+    final surfaceZebraAlt = t.text.withValues(alpha: isDark ? 0.032 : 0.026);
+    final dialogFooterBg = Color.lerp(t.popup, t.card, 0.45)!;
 
-    final borderSubtle = Color.lerp(t.card, ink, isDark ? 0.11 : 0.10)!;
-    final borderDefault = Color.lerp(t.card, ink, isDark ? 0.22 : 0.20)!;
-    final borderStrong = Color.lerp(t.card, ink, isDark ? 0.40 : 0.36)!;
+    // 保色相低扰动边框：以 t.text 为混色目标保留暖/冷基调，避免深色混纯白漂白成冷灰。
+    final borderSubtle = Color.lerp(t.card, t.text, isDark ? 0.09 : 0.09)!;
+    final borderDefault = Color.lerp(t.card, t.text, isDark ? 0.15 : 0.16)!;
+    final borderStrong = Color.lerp(t.card, t.text, isDark ? 0.28 : 0.30)!;
 
-    // Fluent 2 控件填充与斜角高光描边
+    // 控件交互填充与描边
     final controlFillDefault = bgControl;
     final controlFillSecondary = Color.alphaBlend(
-      ink.withValues(alpha: isDark ? 0.08 : 0.055),
+      t.text.withValues(alpha: isDark ? 0.065 : 0.045),
       bgControl,
     );
     final controlFillTertiary = Color.alphaBlend(
-      ink.withValues(alpha: isDark ? 0.13 : 0.10),
+      t.text.withValues(alpha: isDark ? 0.11 : 0.085),
       bgControl,
     );
-    final controlFillDisabled = Color.lerp(t.card, t.frame, 0.55)!;
+    final controlFillDisabled = Color.lerp(t.card, t.frame, 0.50)!;
     final controlStrokeDefault = borderDefault;
-    // Fluent 2 典型「顶/底轻微明暗斜角」描边
     final controlStrokeSecondary = isDark
-        ? _kWhite.withValues(alpha: 0.09)
-        : _kBlack.withValues(alpha: 0.16);
-    final surfaceStrokeFlyout = isDark
-        ? _kWhite.withValues(alpha: 0.12)
-        : _kBlack.withValues(alpha: 0.10);
-    final smokeFill = isDark
-        ? const Color(0x73000000)
-        : const Color(0x4D000000);
+        ? t.text.withValues(alpha: 0.10)
+        : _kBlack.withValues(alpha: 0.14);
+    final surfaceStrokeFlyout = palette.popupBorder;
 
     final textPrimary = t.text;
     final textSecondary = t.textMuted;
@@ -588,7 +590,13 @@ class FluentDesignTokens {
     final accentPressed = isDark
         ? Color.lerp(accentPrimary, _kBlack, 0.14)!
         : Color.lerp(accentPrimary, _kBlack, 0.20)!;
-    final accentSubtle = accentPrimary.withValues(alpha: isDark ? 0.15 : 0.12);
+    final accentSubtle = accentPrimary.withValues(alpha: isDark ? 0.15 : 0.11);
+    final accentSelectedHover = accentPrimary.withValues(
+      alpha: isDark ? 0.21 : 0.16,
+    );
+    final accentSelectedPressed = accentPrimary.withValues(
+      alpha: isDark ? 0.27 : 0.22,
+    );
     final accentBorder = accentPrimary.withValues(alpha: isDark ? 0.42 : 0.35);
     final accentFg = _bestContrastForeground(accentPrimary);
 
@@ -605,6 +613,9 @@ class FluentDesignTokens {
       _kBlack,
       isDark ? 0.22 : 0.28,
     )!;
+    final focusRing = accentPrimary.withValues(alpha: isDark ? 0.35 : 0.25);
+    final controlShadow = _kBlack.withValues(alpha: isDark ? 0.32 : 0.07);
+    final controlTopHighlight = _kWhite.withValues(alpha: isDark ? 0.08 : 0.72);
 
     final statusBgAlpha = isDark ? 0.16 : 0.12;
     final statusSuccess = t.gitAdded;
@@ -613,6 +624,7 @@ class FluentDesignTokens {
     final statusWarningBg = statusWarning.withValues(alpha: statusBgAlpha);
     final statusError = t.error;
     final statusErrorBg = statusError.withValues(alpha: statusBgAlpha);
+    final statusErrorFg = _bestContrastForeground(statusError);
     final statusInfo = t.accent;
     final statusInfoBg = statusInfo.withValues(alpha: statusBgAlpha);
 
@@ -635,9 +647,16 @@ class FluentDesignTokens {
       bgPanel: bgPanel,
       bgElevated: bgElevated,
       bgControl: bgControl,
+      controlOnElevated: controlOnElevated,
       bgInput: bgInput,
       bgHover: bgHover,
       bgActive: bgActive,
+      surfaceZebraAlt: surfaceZebraAlt,
+      dialogFooterBg: dialogFooterBg,
+      tabFill: palette.tabFill,
+      tabEdge: palette.tabEdge,
+      scrollbar: palette.scrollbar,
+      scrollbarActive: palette.scrollbarActive,
       controlFillDefault: controlFillDefault,
       controlFillSecondary: controlFillSecondary,
       controlFillTertiary: controlFillTertiary,
@@ -645,8 +664,10 @@ class FluentDesignTokens {
       controlStrokeDefault: controlStrokeDefault,
       controlStrokeSecondary: controlStrokeSecondary,
       controlStrokeAccentBottom: controlStrokeAccentBottom,
+      focusRing: focusRing,
+      controlShadow: controlShadow,
+      controlTopHighlight: controlTopHighlight,
       surfaceStrokeFlyout: surfaceStrokeFlyout,
-      smokeFill: smokeFill,
       borderSubtle: borderSubtle,
       borderDefault: borderDefault,
       borderStrong: borderStrong,
@@ -658,6 +679,8 @@ class FluentDesignTokens {
       accentHover: accentHover,
       accentPressed: accentPressed,
       accentSubtle: accentSubtle,
+      accentSelectedHover: accentSelectedHover,
+      accentSelectedPressed: accentSelectedPressed,
       accentBorder: accentBorder,
       accentFg: accentFg,
       accentFill: accentFill,
@@ -670,6 +693,7 @@ class FluentDesignTokens {
       statusWarningBg: statusWarningBg,
       statusError: statusError,
       statusErrorBg: statusErrorBg,
+      statusErrorFg: statusErrorFg,
       statusInfo: statusInfo,
       statusInfoBg: statusInfoBg,
       shadowColor: palette.shadow,
@@ -688,9 +712,22 @@ class FluentDesignTokens {
     defaultWincTheme(dark: true),
   );
 
+  /// 深色主题控件底色单调派生：严格落在 `card` 与 `popup` 之间，避免浮层按钮融色。
+  static Color _deriveDarkControlSurface(Color card, Color popup, Color text) {
+    final cardLum = card.computeLuminance();
+    final popupLum = popup.computeLuminance();
+    if (popupLum > cardLum + 0.002) {
+      return Color.lerp(card, popup, 0.55)!;
+    }
+    return Color.lerp(card, text, 0.045)!;
+  }
+
+  /// 计算实心强调/状态背景上的高可读性前景色：
+  /// 优先采用纯白（当白字对比度 >= 4.0 时，避免中等饱和蓝/红配黑字显得沉闷）。
   static Color _bestContrastForeground(Color background) {
     const dark = Color(0xFF111827);
     final whiteRatio = _contrastRatio(_kWhite, background);
+    if (whiteRatio >= 4.0) return _kWhite;
     final darkRatio = _contrastRatio(dark, background);
     return whiteRatio >= darkRatio ? _kWhite : dark;
   }

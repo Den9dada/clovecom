@@ -224,7 +224,7 @@ class _MyAppState extends State<MyApp>
     unawaited(
       _backdropController.syncTheme(
         isDark: tokens.isDark,
-        borderColor: tokens.borderDefault,
+        borderColor: tokens.borderSubtle,
       ),
     );
   }

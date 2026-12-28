@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../application/communication_sessions.dart';
 
 const Color _kWhite = Color(0xFFFFFFFF);
 const Color _kBlack = Color(0xFF000000);
@@ -38,21 +39,8 @@ IconData sessionTagIconData(String key) {
   return FluentAppIcons.squareFilled;
 }
 
-/// 取色板预设颜色。
-const sessionTagPresetColors = <int>[
-  0xff008b9a,
-  0xff3975d5,
-  0xff9256c8,
-  0xffcf6824,
-  0xff288854,
-  0xffc44777,
-  0xff7251bf,
-  0xffa47c15,
-  0xff486b9f,
-  0xffaa4f3c,
-  0xff26a69a,
-  0xffef5350,
-];
+/// 取色板预设颜色（复用 `CommunicationSessions.tagPresetColors` 单一真相源）。
+const sessionTagPresetColors = CommunicationSessions.tagPresetColors;
 
 String formatTagColorHex(int argb) =>
     '#${(argb & 0xffffff).toRadixString(16).padLeft(6, '0').toUpperCase()}';

@@ -175,5 +175,8 @@ class _MinimapPainter extends CustomPainter {
       previewBaseAddress != old.previewBaseAddress ||
       previewEndAddress != old.previewEndAddress ||
       scrollRatio != old.scrollRatio ||
-      viewportRatio != old.viewportRatio;
+      viewportRatio != old.viewportRatio ||
+      bgColor != old.bgColor ||
+      accentColor != old.accentColor ||
+      tokens != old.tokens;
 }

@@ -617,7 +617,7 @@ class RenderTerminalBox extends RenderBox {
       if (rowTop > offset.dy + size.height) break;
 
       final key =
-          '${_scheme.id}:$colorsVersion:${_semanticHighlight ? 1 : 0}:$_fontSize:${row.cacheKey}';
+          '${_scheme.revisionKey}:$colorsVersion:${_semanticHighlight ? 1 : 0}:$_fontSize:${row.cacheKey}';
       var cached = _rowCache.remove(key);
       if (cached != null) {
         _rowCache[key] = cached;

@@ -102,13 +102,8 @@ class _FluentScrollbarState extends RawScrollbarState<FluentScrollbar> {
 
   Color _resolveThumbColor() {
     final tokens = context.fluentTokens;
-    final rest = tokens.textPrimary.withValues(
-      alpha: tokens.isDark ? 0.28 : 0.22,
-    );
-    final active = tokens.textPrimary.withValues(
-      alpha: tokens.isDark ? 0.52 : 0.42,
-    );
-    return Color.lerp(rest, active, _hoverCurve.value) ?? rest;
+    return Color.lerp(tokens.scrollbar, tokens.scrollbarActive, _hoverCurve.value) ??
+        tokens.scrollbar;
   }
 
   @override

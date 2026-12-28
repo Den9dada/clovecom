@@ -214,7 +214,7 @@ enum AppUpdateInterval {
   final Duration? duration;
 }
 
-/// 标题栏与检查更新弹窗共用一次检查、一次下载和同一份已校验安装包。
+/// 应用设置与检查更新弹窗共用一次检查、一次下载和同一份已校验安装包。
 class AppUpdateController extends ChangeNotifier {
   AppUpdateController({
     required this.service,
@@ -255,7 +255,7 @@ class AppUpdateController extends ChangeNotifier {
         _installed = info;
         notifyListeners();
       } catch (_) {
-        // 仅用于菜单展示当前版本，读取失败不干扰更新状态。
+        // 仅用于设置展示当前版本，读取失败不干扰更新状态。
       } finally {
         _loadingInstalled = null;
       }

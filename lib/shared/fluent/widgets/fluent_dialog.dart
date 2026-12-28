@@ -52,7 +52,7 @@ class FluentDialogAction extends ChangeNotifier {
   }
 }
 
-/// 弹出 Fluent 2 风格模态对话框（烟幕遮罩 + 120ms 淡入与微缩放动效）。
+/// 弹出模态对话框（无背景压暗遮罩，120ms 淡入与微缩放动效）。
 Future<T?> showFluentDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -60,12 +60,11 @@ Future<T?> showFluentDialog<T>({
   String barrierLabel = '关闭对话框',
   Color? barrierColor,
 }) {
-  final tokens = context.fluentTokens;
   return showGeneralDialog<T>(
     context: context,
     barrierDismissible: barrierDismissible,
     barrierLabel: barrierLabel,
-    barrierColor: barrierColor ?? tokens.smokeFill,
+    barrierColor: barrierColor ?? const Color(0x00000000),
     transitionDuration: const Duration(milliseconds: 120),
     pageBuilder: (dialogContext, animation, secondaryAnimation) =>
         SafeArea(child: builder(dialogContext)),
@@ -84,6 +83,26 @@ Future<T?> showFluentDialog<T>({
     },
   );
 }
+
+/// 统一模态对话框表面装饰（供 `FluentDialog` 与自定义布局对话框共享，避免重复拼色与二次叠加阴影）。
+BoxDecoration fluentDialogSurfaceDecoration(FluentDesignTokens tokens) =>
+    BoxDecoration(
+      color: tokens.bgElevated,
+      borderRadius: FluentRadius.dialogBorder,
+      border: Border.all(color: tokens.surfaceStrokeFlyout),
+      boxShadow: [
+        BoxShadow(
+          color: tokens.shadowColor,
+          blurRadius: 32,
+          offset: const Offset(0, 12),
+        ),
+        BoxShadow(
+          color: tokens.shadowColor.withValues(alpha: 0.12),
+          blurRadius: 6,
+          offset: const Offset(0, 2),
+        ),
+      ],
+    );
 
 /// WinUI 3 ContentDialog 双区布局：上方 elevated 主体区 + 下方独立按钮底栏。
 class FluentDialog extends StatelessWidget {
@@ -121,20 +140,9 @@ class FluentDialog extends StatelessWidget {
           child: ConstrainedBox(
             constraints: BoxConstraints(minWidth: minWidth, maxWidth: maxWidth),
             child: ClipRRect(
-              borderRadius: FluentRadius.overlayBorder,
+              borderRadius: FluentRadius.dialogBorder,
               child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: tokens.bgElevated,
-                  borderRadius: FluentRadius.overlayBorder,
-                  border: Border.all(color: tokens.surfaceStrokeFlyout),
-                  boxShadow: [
-                    BoxShadow(
-                      color: tokens.shadowColor,
-                      blurRadius: 24,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
+                decoration: fluentDialogSurfaceDecoration(tokens),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -183,7 +191,7 @@ class FluentDialog extends StatelessWidget {
                           vertical: 14,
                         ),
                         decoration: BoxDecoration(
-                          color: tokens.bgSidebar,
+                          color: tokens.dialogFooterBg,
                           border: Border(
                             top: BorderSide(color: tokens.borderSubtle),
                           ),

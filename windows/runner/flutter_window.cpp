@@ -241,10 +241,19 @@ bool FlutterWindow::OnCreate() {
           }
           dark_mode_ = is_dark;
           border_color_bgr_ = border_bgr;
+          theme_controlled_by_flutter_ = true;
           if (is_win11_) {
             ApplyWin11ThemeAttributes(dark_mode_, border_color_bgr_);
             if (is_win11_22h2_) {
               ApplyWin11Backdrop();
+            }
+          } else if (HWND hwnd = GetHandle()) {
+            const BOOL dark = dark_mode_ ? TRUE : FALSE;
+            if (FAILED(DwmSetWindowAttribute(hwnd, kDwmwaUseImmersiveDarkMode,
+                                             &dark, sizeof(dark)))) {
+              constexpr DWORD kDwmwaUseImmersiveDarkModeBefore20H1 = 19;
+              DwmSetWindowAttribute(hwnd, kDwmwaUseImmersiveDarkModeBefore20H1,
+                                    &dark, sizeof(dark));
             }
           }
           result->Success(flutter::EncodableValue(true));
@@ -311,6 +320,14 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
   if (serial_ports_) serial_ports_->HandleMessage(message, wparam, lparam);
+  // 应用内主题控制器接管后，阻止 Win32Window::UpdateTheme 用系统注册表覆写用户手动明暗模式。
+  if (message == WM_DWMCOLORIZATIONCOLORCHANGED &&
+      theme_controlled_by_flutter_) {
+    if (is_win11_) {
+      ApplyWin11ThemeAttributes(dark_mode_, border_color_bgr_);
+    }
+    return 0;
+  }
   // Windows 10 下绕过 window_manager 的 8px 非客户区灰边，保留原生 DWM 阴影与边缘缩放。
   if (is_win10_) {
     if ((message == WM_SHOWWINDOW && wparam == TRUE) ||

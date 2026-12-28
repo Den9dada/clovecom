@@ -17,8 +17,6 @@ import '../theme/fluent_tokens.dart';
 import 'fluent_flyout.dart';
 import 'fluent_interaction.dart';
 
-const Color _kTransparent = Color(0x00000000);
-
 /// Fluent 2 文本输入框。
 class FluentTextBox extends StatefulWidget {
   const FluentTextBox({
@@ -274,16 +272,18 @@ class _FluentTextBoxState extends State<FluentTextBox>
         : !widget.enabled
         ? tokens.borderSubtle
         : _focused
-        ? tokens.borderDefault
+        ? tokens.accentPrimary
         : _hovered
         ? tokens.borderStrong
         : tokens.controlStrokeDefault;
 
-    final bottomAccentColor = hasError
-        ? tokens.statusError
+    final focusRingColor = !widget.enabled
+        ? null
+        : hasError
+        ? tokens.statusError.withValues(alpha: tokens.isDark ? 0.35 : 0.25)
         : _focused
-        ? tokens.accentPrimary
-        : _kTransparent;
+        ? tokens.focusRing
+        : null;
 
     final editable = EditableText(
       key: editableTextKey,
@@ -328,10 +328,7 @@ class _FluentTextBoxState extends State<FluentTextBox>
         color: bgColor,
         borderRadius: FluentRadius.controlBorder,
         borderColor: borderColor,
-        bottomAccentColor: widget.enabled && (hasError || _focused)
-            ? bottomAccentColor
-            : null,
-        bottomAccentThickness: 2.0,
+        focusRingColor: focusRingColor,
       ),
       child: Align(
         alignment: isSingleLine ? Alignment.centerLeft : Alignment.topLeft,

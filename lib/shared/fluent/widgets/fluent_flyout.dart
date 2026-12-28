@@ -937,13 +937,9 @@ class _MenuItemRowState<T> extends State<_MenuItemRow<T>> {
               : _kTransparent)
         : item.selected
         ? (_pressed
-              ? tokens.accentPrimary.withValues(
-                  alpha: tokens.isDark ? 0.26 : 0.22,
-                )
+              ? tokens.accentSelectedPressed
               : _hovered
-              ? tokens.accentPrimary.withValues(
-                  alpha: tokens.isDark ? 0.20 : 0.16,
-                )
+              ? tokens.accentSelectedHover
               : tokens.accentSubtle)
         : (_pressed
               ? tokens.bgActive

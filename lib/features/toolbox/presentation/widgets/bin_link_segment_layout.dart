@@ -249,5 +249,10 @@ class _SegmentLayoutPainter extends CustomPainter {
   bool shouldRepaint(_SegmentLayoutPainter old) =>
       layoutRevision != old.layoutRevision ||
       baseAddress != old.baseAddress ||
-      endAddress != old.endAddress;
+      endAddress != old.endAddress ||
+      bgColor != old.bgColor ||
+      textColor != old.textColor ||
+      subtleColor != old.subtleColor ||
+      errorColor != old.errorColor ||
+      tokens != old.tokens;
 }

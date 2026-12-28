@@ -58,7 +58,7 @@ class _I2cToolViewState extends State<I2cToolView> {
               child: Stack(
                 children: [
                   ColoredBox(
-                    color: tokens.bgCanvas,
+                    color: tokens.bgPanel,
                     child: Column(
                       children: [
                         Consumer<I2cToolViewModel>(

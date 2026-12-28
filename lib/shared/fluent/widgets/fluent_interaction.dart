@@ -12,7 +12,7 @@ import '../theme/fluent_tokens.dart';
 
 const Color _kTransparent = Color(0x00000000);
 
-/// Fluent 2 控件通用绘制装饰（单次 `Canvas` 绘制背景、描边与底部斜角/焦点强调条，零 `ClipRRect` 开销）。
+/// 控件通用绘制装饰（单次 `Canvas` 绘制微阴影、背景、描边、顶部高光与柔和外扩焦点环，零 `ClipRRect` 开销）。
 class FluentControlDecoration extends Decoration {
   const FluentControlDecoration({
     required this.color,
@@ -21,6 +21,9 @@ class FluentControlDecoration extends Decoration {
     this.borderWidth = 1.0,
     this.bottomAccentColor,
     this.bottomAccentThickness = 1.0,
+    this.focusRingColor,
+    this.shadowColor,
+    this.topHighlightColor,
   });
 
   final Color color;
@@ -29,6 +32,9 @@ class FluentControlDecoration extends Decoration {
   final double borderWidth;
   final Color? bottomAccentColor;
   final double bottomAccentThickness;
+  final Color? focusRingColor;
+  final Color? shadowColor;
+  final Color? topHighlightColor;
 
   @override
   BoxPainter createBoxPainter([VoidCallback? onChanged]) =>
@@ -43,7 +49,10 @@ class FluentControlDecoration extends Decoration {
           other.borderColor == borderColor &&
           other.borderWidth == borderWidth &&
           other.bottomAccentColor == bottomAccentColor &&
-          other.bottomAccentThickness == bottomAccentThickness;
+          other.bottomAccentThickness == bottomAccentThickness &&
+          other.focusRingColor == focusRingColor &&
+          other.shadowColor == shadowColor &&
+          other.topHighlightColor == topHighlightColor;
 
   @override
   int get hashCode => Object.hash(
@@ -53,6 +62,9 @@ class FluentControlDecoration extends Decoration {
     borderWidth,
     bottomAccentColor,
     bottomAccentThickness,
+    focusRingColor,
+    shadowColor,
+    topHighlightColor,
   );
 }
 
@@ -72,9 +84,44 @@ class _FluentControlDecorationPainter extends BoxPainter {
     final rect = offset & size;
     final rrect = decoration.borderRadius.toRRect(rect);
 
+    // 1. macOS 柔和外扩焦点环（置于底层外侧）
+    final focusRing = decoration.focusRingColor;
+    if (focusRing != null && focusRing.a > 0) {
+      final ringPaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5
+        ..color = focusRing;
+      canvas.drawRRect(rrect.inflate(1.25), ringPaint);
+    }
+
+    // 2. macOS 控件轻阴影（0 1px 2px 物理浮感）
+    final shadow = decoration.shadowColor;
+    if (shadow != null && shadow.a > 0) {
+      final shadowPaint = Paint()
+        ..color = shadow
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.5);
+      canvas.drawRRect(rrect.shift(const Offset(0, 1)), shadowPaint);
+    }
+
     if (decoration.color.a > 0) {
       _fillPaint.color = decoration.color;
       canvas.drawRRect(rrect, _fillPaint);
+    }
+
+    // 3. 顶部微高光（体现 macOS 按钮触感）
+    final topHighlight = decoration.topHighlightColor;
+    if (topHighlight != null && topHighlight.a > 0) {
+      final insetL = decoration.borderRadius.topLeft.x.clamp(0.0, size.width / 2);
+      final insetR = decoration.borderRadius.topRight.x.clamp(0.0, size.width / 2);
+      final left = rect.left + (insetL > 1 ? insetL * 0.5 : 1);
+      final right = rect.right - (insetR > 1 ? insetR * 0.5 : 1);
+      if (right > left) {
+        _accentPaint.color = topHighlight;
+        canvas.drawRect(
+          Rect.fromLTRB(left, rect.top + 0.5, right, rect.top + 1.2),
+          _accentPaint,
+        );
+      }
     }
 
     final borderColor = decoration.borderColor;
@@ -89,7 +136,6 @@ class _FluentControlDecorationPainter extends BoxPainter {
     final accentColor = decoration.bottomAccentColor;
     final accentH = decoration.bottomAccentThickness;
     if (accentColor != null && accentColor.a > 0 && accentH > 0) {
-      // 在圆角底边内缩绘制斜角/焦点强调条，完全避免为 1~2px 底线引入 ClipRRect 裁剪通道。
       final leftInset = decoration.borderRadius.bottomLeft.x.clamp(
         0.0,
         size.width / 2,
@@ -257,9 +303,9 @@ class _FluentInteractionState extends State<FluentInteraction> {
               : baseBg)
         : widget.selected
         ? (_pressed
-              ? tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.26 : 0.22)
+              ? tokens.accentSelectedPressed
               : _hover
-              ? tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.20 : 0.16)
+              ? tokens.accentSelectedHover
               : baseBg)
         : standard
         ? (_pressed
@@ -275,26 +321,34 @@ class _FluentInteractionState extends State<FluentInteraction> {
 
     Color? borderColor;
     double borderWidth = 1.0;
-    Color? bevelBottomColor;
+    Color? focusRingColor;
+    Color? shadowColor;
+    Color? topHighlightColor;
     if (widget.showBorder) {
       if (enabled && _focused) {
         borderColor = tokens.accentPrimary;
-        borderWidth = 1.5;
+        borderWidth = 1.0;
+        focusRingColor = tokens.focusRing;
       } else if (enabled && widget.selected) {
         borderColor = tokens.accentBorder;
       } else if (danger && enabled) {
-        borderColor = tokens.statusError.withValues(alpha: 0.45);
+        borderColor = tokens.statusError.withValues(alpha: 0.42);
       } else if ((standard || danger) && !enabled) {
         borderColor = tokens.borderSubtle;
       } else if (accent && enabled) {
-        // Fluent 2 主按钮底缘深色斜角描边，由 FluentControlDecoration 单次 Canvas 绘制。
-        bevelBottomColor = tokens.controlStrokeAccentBottom;
+        if (!_pressed) {
+          shadowColor = tokens.controlShadow;
+          topHighlightColor = tokens.controlTopHighlight.withValues(
+            alpha: tokens.isDark ? 0.16 : 0.25,
+          );
+        }
       } else if (standard) {
         borderColor = _hover || _pressed
             ? tokens.borderStrong
             : tokens.controlStrokeDefault;
         if (!_pressed) {
-          bevelBottomColor = tokens.controlStrokeSecondary;
+          shadowColor = tokens.controlShadow;
+          topHighlightColor = tokens.controlTopHighlight;
         }
       }
     }
@@ -322,8 +376,9 @@ class _FluentInteractionState extends State<FluentInteraction> {
         borderRadius: widget.borderRadius,
         borderColor: borderColor,
         borderWidth: borderWidth,
-        bottomAccentColor: bevelBottomColor,
-        bottomAccentThickness: 1.0,
+        focusRingColor: focusRingColor,
+        shadowColor: shadowColor,
+        topHighlightColor: topHighlightColor,
       ),
       child: innerContent,
     );

@@ -801,7 +801,8 @@ class CommunicationSessions extends ChangeNotifier {
   Iterable<ConnectionSnapshot> get unopened => runtime.snapshot.connections
       .where((connection) => !_opened.containsKey(connection.id));
 
-  static const _tagPalette = [
+  /// 通信会话标签统一预设色板（应用层与取色板共用单一真相源）。
+  static const tagPresetColors = <int>[
     0xff008b9a,
     0xff3975d5,
     0xff9256c8,
@@ -812,7 +813,11 @@ class CommunicationSessions extends ChangeNotifier {
     0xffa47c15,
     0xff486b9f,
     0xffaa4f3c,
+    0xff26a69a,
+    0xffef5350,
   ];
+
+  static const _tagPalette = tagPresetColors;
 
   static const defaultTagIcon = 'square';
 

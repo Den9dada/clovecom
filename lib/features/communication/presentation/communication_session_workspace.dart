@@ -1160,8 +1160,8 @@ class _SessionTabStripItemState extends State<_SessionTabStripItem> {
             child: CustomPaint(
               key: widget.stripeKey,
               painter: _Win11ActiveTabPainter(
-                fillColor: tokens.bgPanel,
-                borderColor: tokens.borderSubtle,
+                fillColor: tokens.tabFill,
+                borderColor: tokens.tabEdge,
                 topGap: _kTopGap,
                 leftTopRadius: widget.flushLeft
                     ? _kFirstLeftTopRadius

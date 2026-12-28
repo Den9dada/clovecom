@@ -12,7 +12,7 @@ import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:clovecom/features/communication/presentation/serial_port_view.dart';
 import 'package:clovecom/features/communication/presentation/communication_session_data_view.dart';
 import 'package:clovecom/features/communication/presentation/terminal/terminal_session_view.dart';
-import 'package:clovecom/app/presentation/desktop_title_bar.dart';
+import 'package:clovecom/app/presentation/app_settings_dialog.dart';
 import 'package:clovecom/features/communication/presentation/session/session_pane_shell.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart'

@@ -523,47 +523,57 @@ class _FluentToggleSwitchState extends State<FluentToggleSwitch> {
               ? tokens.accentFillHover
               : tokens.accentFill)
         : (_pressed
-              ? tokens.bgActive
+              ? tokens.borderStrong
               : _hovered
-              ? tokens.bgHover
-              : _kTransparent);
+              ? tokens.borderDefault
+              : tokens.borderDefault.withValues(alpha: tokens.isDark ? 0.75 : 0.85));
 
     final trackBorder = !enabled
         ? tokens.borderSubtle
         : _focused
         ? tokens.accentPrimary
-        : on
-        ? _kTransparent
-        : (_hovered ? tokens.borderStrong : tokens.textSecondary);
+        : _kTransparent;
 
-    final thumbSize = _pressed ? 14.0 : (_hovered ? 13.0 : 11.0);
+    final thumbSize = _pressed ? 14.5 : 14.0;
     final thumbColor = !enabled
         ? tokens.textDisabled
         : on
         ? tokens.accentFillFg
-        : tokens.textSecondary;
+        : tokens.bgElevated;
 
     final track = AnimatedContainer(
-      duration: const Duration(milliseconds: 120),
-      width: 36,
+      duration: const Duration(milliseconds: 140),
+      width: 34,
       height: 18,
-      padding: const EdgeInsets.symmetric(horizontal: 3),
+      padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: trackBg,
         borderRadius: FluentRadius.fullBorder,
-        border: Border.all(color: trackBorder, width: _focused ? 1.5 : 1),
+        border: Border.all(color: trackBorder, width: _focused ? 1.5 : 0.5),
+        boxShadow: _focused
+            ? [BoxShadow(color: tokens.focusRing, spreadRadius: 2)]
+            : null,
       ),
       child: AnimatedAlign(
-        duration: const Duration(milliseconds: 120),
+        duration: const Duration(milliseconds: 140),
         curve: Curves.easeOutCubic,
         alignment: on ? Alignment.centerRight : Alignment.centerLeft,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 90),
+          duration: const Duration(milliseconds: 100),
           width: _pressed ? thumbSize + 2 : thumbSize,
           height: thumbSize,
           decoration: BoxDecoration(
             color: thumbColor,
             borderRadius: FluentRadius.fullBorder,
+            boxShadow: enabled
+                ? [
+                    BoxShadow(
+                      color: tokens.shadowColor.withValues(alpha: 0.28),
+                      blurRadius: 3,
+                      offset: const Offset(0, 1),
+                    ),
+                  ]
+                : null,
           ),
         ),
       ),
@@ -1204,9 +1214,9 @@ class _FluentTogglePillState extends State<FluentTogglePill> {
         ? _kTransparent
         : selected
         ? (_pressed
-              ? tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.26 : 0.22)
+              ? tokens.accentSelectedPressed
               : _hovered
-              ? tokens.accentPrimary.withValues(alpha: tokens.isDark ? 0.20 : 0.16)
+              ? tokens.accentSelectedHover
               : tokens.accentSubtle)
         : _pressed
         ? tokens.bgActive
@@ -1300,7 +1310,7 @@ class _FluentTogglePillState extends State<FluentTogglePill> {
   }
 }
 
-/// Fluent 2 可选列表项（选中时左侧绘制标志性 `3×16` 垂直强调色圆角指示条）。
+/// 可选列表项（遵循 macOS HIG 圆角胶囊柔和选中高亮）。
 class FluentListItem extends StatefulWidget {
   const FluentListItem({
     super.key,
@@ -1311,7 +1321,7 @@ class FluentListItem extends StatefulWidget {
     this.height,
     this.padding = const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
     this.margin = EdgeInsets.zero,
-    this.showIndicator = true,
+    this.showIndicator = false,
   });
 
   final Widget child;
@@ -1348,10 +1358,10 @@ class _FluentListItemState extends State<FluentListItem> {
     final enabled = widget.onTap != null;
     final bg = widget.selected
         ? (_pressed
-              ? tokens.bgActive
+              ? tokens.accentSelectedPressed
               : _hovered && enabled
-              ? Color.alphaBlend(tokens.bgHover, tokens.bgHover)
-              : tokens.bgHover)
+              ? tokens.accentSelectedHover
+              : tokens.accentSubtle)
         : _pressed
         ? tokens.bgActive
         : _hovered && enabled
@@ -1825,7 +1835,7 @@ class _FluentExpanderState extends State<FluentExpander> {
   }
 }
 
-/// Fluent 2 分段选择控件（取代 Material `SegmentedButton`）。
+/// macOS HIG 风格分段选择控件（凹槽轨道 + 带微阴影的悬浮滑块）。
 class FluentSegmentedControl<T> extends StatelessWidget {
   const FluentSegmentedControl({
     super.key,
@@ -1847,46 +1857,131 @@ class FluentSegmentedControl<T> extends StatelessWidget {
       height: height,
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
-        color: tokens.bgInput,
-        borderRadius: FluentRadius.controlBorder,
-        border: Border.all(color: tokens.borderSubtle),
+        color: tokens.bgHover,
+        borderRadius: FluentRadius.mdBorder,
+        border: Border.all(color: tokens.borderSubtle, width: 0.5),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           for (final item in items)
-            FluentInteraction(
-              semanticsButton: true,
+            _SegmentedItem<T>(
+              label: item.label,
+              icon: item.icon,
               selected: item.value == selected,
-              showBorder: item.value == selected,
-              borderRadius: FluentRadius.smBorder,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
               onTap: () => onChanged(item.value),
-              child: Center(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (item.icon != null) ...[
-                      Icon(item.icon, size: 13),
-                      const SizedBox(width: 4),
-                    ],
-                    Text(
-                      item.label,
-                      style: fluentText(
-                        size: FluentFontSizes.bodySm,
-                        weight: item.value == selected
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                        color: item.value == selected
-                            ? tokens.accentPrimary
-                            : tokens.textSecondary,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SegmentedItem<T> extends StatefulWidget {
+  const _SegmentedItem({
+    required this.label,
+    this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData? icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  State<_SegmentedItem<T>> createState() => _SegmentedItemState<T>();
+}
+
+class _SegmentedItemState<T> extends State<_SegmentedItem<T>> {
+  bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.fluentTokens;
+    final selected = widget.selected;
+    final fg = selected
+        ? tokens.textPrimary
+        : _hovered
+        ? tokens.textPrimary
+        : tokens.textSecondary;
+
+    return Semantics(
+      container: true,
+      button: true,
+      selected: selected,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: FocusableActionDetector(
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+          },
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                widget.onTap();
+                return null;
+              },
+            ),
+          },
+          onShowFocusHighlight: (v) {
+            if (_focused != v) setState(() => _focused = v);
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: widget.onTap,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: selected
+                    ? tokens.bgElevated
+                    : (_hovered ? tokens.bgHover : _kTransparent),
+                borderRadius: const BorderRadius.all(Radius.circular(5)),
+                border: _focused
+                    ? Border.all(color: tokens.accentPrimary, width: 1.2)
+                    : (selected
+                          ? Border.all(color: tokens.borderSubtle, width: 0.5)
+                          : null),
+                boxShadow: selected
+                    ? [
+                        BoxShadow(
+                          color: tokens.controlShadow,
+                          blurRadius: 2,
+                          offset: const Offset(0, 1),
+                        ),
+                      ]
+                    : null,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Center(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (widget.icon != null) ...[
+                        Icon(widget.icon, size: 13, color: fg),
+                        const SizedBox(width: 4),
+                      ],
+                      Text(
+                        widget.label,
+                        style: fluentText(
+                          size: FluentFontSizes.bodySm,
+                          weight: selected ? FontWeight.w600 : FontWeight.w500,
+                          color: fg,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
-        ],
+          ),
+        ),
       ),
     );
   }

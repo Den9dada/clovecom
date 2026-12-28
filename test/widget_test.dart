@@ -96,8 +96,8 @@ void main() {
       await tester.pump();
     }
 
-    const windowInset = 3.0;
-    const paneGap = 4.0;
+    const windowInset = 0.0;
+    const paneGap = 5.0;
     const expandedContentLeft = windowInset + AppWindowMetrics.navWidth + paneGap;
 
     expect(find.text('接口通信'), findsOneWidget);
@@ -181,8 +181,8 @@ void main() {
     await tester.pumpWidget(const MyApp());
     await tester.pump(const Duration(seconds: 1));
 
-    const windowInset = 3.0;
-    const paneGap = 4.0;
+    const windowInset = 0.0;
+    const paneGap = 5.0;
     const navOffset = windowInset + paneGap;
     final content = find.byKey(const ValueKey('home-content'));
     final handle = find.byKey(const ValueKey('navigation-resize'));

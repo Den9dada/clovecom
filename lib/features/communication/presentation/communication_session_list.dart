@@ -195,30 +195,9 @@ Future<void> showSessionConfigureDialog({
                 key: const ValueKey('session-configuration-dialog'),
                 width: 620,
                 height: 600,
-                decoration: BoxDecoration(
-                  color: tokens.bgElevated,
-                  borderRadius: FluentRadius.overlayBorder,
-                  border: Border.all(color: tokens.borderStrong),
-                  boxShadow: [
-                    BoxShadow(
-                      color: tokens.shadowColor.withValues(
-                        alpha: tokens.isDark ? 0.55 : 0.16,
-                      ),
-                      blurRadius: 28,
-                      spreadRadius: 2,
-                      offset: const Offset(0, 10),
-                    ),
-                    BoxShadow(
-                      color: tokens.shadowColor.withValues(
-                        alpha: tokens.isDark ? 0.35 : 0.08,
-                      ),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
+                decoration: fluentDialogSurfaceDecoration(tokens),
                 child: ClipRRect(
-                  borderRadius: FluentRadius.overlayBorder,
+                  borderRadius: FluentRadius.dialogBorder,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [

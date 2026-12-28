@@ -187,12 +187,14 @@ class TerminalSessionController extends ChangeNotifier {
   TerminalSelectionAutoscroll get selectionAutoscroll =>
       engine.selectionAutoscroll;
 
-  /// 按 `scheme.id` 去重同步终端默认配色，避免在 `build()` 与 `RenderBox` 重复触发 FFI。
+  /// 按 `scheme.revisionKey` 去重同步终端默认配色，支持同名自定义主题重载即时生效。
   void syncColorScheme(TerminalColorScheme scheme) {
-    if (_disposed || engine.disposed || _lastSyncedSchemeId == scheme.id) {
+    if (_disposed ||
+        engine.disposed ||
+        _lastSyncedSchemeId == scheme.revisionKey) {
       return;
     }
-    _lastSyncedSchemeId = scheme.id;
+    _lastSyncedSchemeId = scheme.revisionKey;
     final fallbackTokens = scheme.isDark
         ? FluentDesignTokens.fallbackDark
         : FluentDesignTokens.fallbackLight;

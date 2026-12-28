@@ -55,17 +55,16 @@ void main() {
         final content = tester.getRect(
           find.byKey(const ValueKey('home-content')),
         );
-        final innerContent = content.deflate(1);
         final workspace = tester.getRect(
           find.byType(CommunicationSessionWorkspace),
         );
         final sidebar = tester.getRect(
           find.byKey(const ValueKey('workspace-right-sidebar')),
         );
-        expect(workspace, innerContent);
-        expect(sidebar.top, greaterThanOrEqualTo(innerContent.top));
-        expect(sidebar.right, innerContent.right);
-        expect(sidebar.bottom, innerContent.bottom);
+        expect(workspace, content);
+        expect(sidebar.top, greaterThanOrEqualTo(content.top));
+        expect(sidebar.right, content.right);
+        expect(sidebar.bottom, content.bottom);
       }
       if (const bool.fromEnvironment('GUI_SCREENSHOTS')) {
         final boundary =

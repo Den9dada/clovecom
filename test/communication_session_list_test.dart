@@ -95,7 +95,7 @@ void main() {
     expect(tester.getSize(dialog), const Size(620, 600));
     expect(
       ModalRoute.of(tester.element(dialog))!.barrierColor?.a,
-      greaterThan(0),
+      equals(0),
     );
     expect(_key('connection-mode-tabs'), findsOneWidget);
     await tester.tap(_key('connection-serial-interface'));

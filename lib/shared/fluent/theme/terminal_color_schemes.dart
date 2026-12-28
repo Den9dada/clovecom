@@ -9,6 +9,7 @@ import 'winc_themes.dart';
 class TerminalColorScheme {
   const TerminalColorScheme({
     required this.id,
+    String? revisionKey,
     required this.name,
     required this.isDark,
     required this.rx,
@@ -30,11 +31,12 @@ class TerminalColorScheme {
     this.selection,
     this.scrollbarTrack,
     this.scrollbarThumb,
-  });
+  }) : revisionKey = revisionKey ?? id;
 
   /// 通过 16 色 ANSI 调色板构造完整终端配色。
   factory TerminalColorScheme.fromAnsi({
     required String id,
+    String? revisionKey,
     required String name,
     required bool isDark,
     required Color background,
@@ -43,6 +45,7 @@ class TerminalColorScheme {
     required List<Color> ansi,
     Color? toolbarBackground,
     Color? scrollbarTrack,
+    Color? scrollbarThumb,
   }) {
     assert(ansi.length == 16);
     final rx = isDark ? ansi[10] : ansi[2];
@@ -55,6 +58,7 @@ class TerminalColorScheme {
     final banner = isDark ? ansi[15] : ansi[0];
     return TerminalColorScheme(
       id: id,
+      revisionKey: revisionKey,
       name: name,
       isDark: isDark,
       background: background,
@@ -74,7 +78,8 @@ class TerminalColorScheme {
       toolbarForeground: foreground.withValues(alpha: 0.78),
       selection: selection,
       scrollbarTrack: scrollbarTrack,
-      scrollbarThumb: gutterTimestamp.withValues(alpha: isDark ? 0.6 : 0.55),
+      scrollbarThumb:
+          scrollbarThumb ?? gutterTimestamp.withValues(alpha: isDark ? 0.6 : 0.55),
       palette: [
         rx,
         tx,
@@ -88,6 +93,9 @@ class TerminalColorScheme {
   }
 
   final String id;
+
+  /// 区分同名自定义主题覆盖/热重载后的唯一修订键（与 `WincThemeDefinition.cacheKey` 对齐）。
+  final String revisionKey;
   final String name;
   final bool isDark;
 

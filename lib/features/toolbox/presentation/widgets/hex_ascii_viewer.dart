@@ -1279,5 +1279,6 @@ class HexEditorPainter extends CustomPainter {
       cache != o.cache ||
       editable != o.editable ||
       asciiColWidth != o.asciiColWidth ||
-      baseAddress != o.baseAddress;
+      baseAddress != o.baseAddress ||
+      cursorColor != o.cursorColor;
 }
