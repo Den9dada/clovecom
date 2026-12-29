@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
 import '../../application/communication_sessions.dart';
+import '../../application/session_traffic_stats.dart';
 import 'rtt_toolbar_flyout.dart';
 
 /// 通信会话顶部精简共享工具栏（双模式共用）。
@@ -17,12 +18,16 @@ class SessionToolbar extends StatefulWidget {
     required this.connection,
     required this.onToggleConnection,
     this.onModeChanged,
+    this.trafficChartOpen = false,
+    this.onToggleTrafficChart,
   });
 
   final OpenCommunicationSession session;
   final ConnectionSnapshot connection;
   final VoidCallback? onToggleConnection;
   final ValueChanged<SessionViewMode>? onModeChanged;
+  final bool trafficChartOpen;
+  final VoidCallback? onToggleTrafficChart;
 
   @override
   State<SessionToolbar> createState() => _SessionToolbarState();
@@ -38,6 +43,8 @@ class _SessionToolbarState extends State<SessionToolbar> {
   SessionViewMode? _lastMode;
   int _lastSampleRx = 0;
   int _lastSampleTx = 0;
+  int _prevHalfRx = 0;
+  int _prevHalfTx = 0;
   double _rxRateBps = 0;
   double _txRateBps = 0;
 
@@ -87,6 +94,8 @@ class _SessionToolbarState extends State<SessionToolbar> {
     _lastMode = session.display.mode;
     _lastSampleRx = session.receivedBytes;
     _lastSampleTx = session.sentBytes;
+    _prevHalfRx = 0;
+    _prevHalfTx = 0;
     _rxRateBps = 0;
     _txRateBps = 0;
   }
@@ -102,6 +111,8 @@ class _SessionToolbarState extends State<SessionToolbar> {
       if (countersReset) {
         _lastSampleRx = session.receivedBytes;
         _lastSampleTx = session.sentBytes;
+        _prevHalfRx = 0;
+        _prevHalfTx = 0;
         _rxRateBps = 0;
         _txRateBps = 0;
       }
@@ -133,8 +144,11 @@ class _SessionToolbarState extends State<SessionToolbar> {
     final txDelta = (session.sentBytes - _lastSampleTx).clamp(0, 1 << 60);
     _lastSampleRx = session.receivedBytes;
     _lastSampleTx = session.sentBytes;
-    final nextRx = rxDelta * 2.0;
-    final nextTx = txDelta * 2.0;
+    // 1 秒滑动窗口（累加相邻两个 500ms 槽），消除 1Hz 周期发包在 500ms 采样下翻倍抖动的问题
+    final nextRx = (_prevHalfRx + rxDelta).toDouble();
+    final nextTx = (_prevHalfTx + txDelta).toDouble();
+    _prevHalfRx = rxDelta;
+    _prevHalfTx = txDelta;
     if (nextRx != _rxRateBps || nextTx != _txRateBps) {
       setState(() {
         _rxRateBps = nextRx;
@@ -143,16 +157,8 @@ class _SessionToolbarState extends State<SessionToolbar> {
     }
   }
 
-  static String _formatRate(double bps) {
-    if (bps <= 0) return '';
-    if (bps >= 1024 * 1024) {
-      return ' (${(bps / (1024 * 1024)).toStringAsFixed(1)} MB/s)';
-    }
-    if (bps >= 1024) {
-      return ' (${(bps / 1024).toStringAsFixed(1)} KB/s)';
-    }
-    return ' (${bps.round()} B/s)';
-  }
+  static String _formatRate(double bps) =>
+      bps <= 0 ? '' : ' (${formatTrafficRate(bps)})';
 
   @override
   Widget build(BuildContext context) {
@@ -230,20 +236,50 @@ class _SessionToolbarState extends State<SessionToolbar> {
               ],
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  padding: const EdgeInsets.only(left: 8, right: 2),
                   child: Align(
                     alignment: Alignment.centerRight,
                     child: FluentTooltip(
                       message:
-                          '接收 ${session.receivedPackets} 次 · 发送 ${session.sentPackets} 次',
-                      child: Text(
-                        'RX ${session.receivedBytes} B${_formatRate(_rxRateBps)} · '
-                        'TX ${session.sentBytes} B${_formatRate(_txRateBps)}',
-                        key: ValueKey('session-statistics-${session.id}'),
-                        overflow: TextOverflow.ellipsis,
-                        style: fluentMono(
-                          size: FluentFontSizes.bodySm,
-                          color: tokens.textSecondary,
+                          '接收 ${session.receivedBytes} B (${session.receivedPackets} 次) · '
+                          '发送 ${session.sentBytes} B (${session.sentPackets} 次)'
+                          '${widget.onToggleTrafficChart != null ? (widget.trafficChartOpen ? ' · 点击关闭流量统计图表' : ' · 点击查看流量统计图表') : ''}',
+                      child: FluentInteraction(
+                        key: ValueKey('session-statistics-trigger-${session.id}'),
+                        semanticsButton: widget.onToggleTrafficChart != null,
+                        semanticsLabel: widget.trafficChartOpen
+                            ? '关闭流量统计图表'
+                            : '查看流量统计图表',
+                        onTap: widget.onToggleTrafficChart,
+                        borderRadius: FluentRadius.smBorder,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: widget.trafficChartOpen
+                                ? tokens.accentSubtle
+                                : null,
+                            borderRadius: FluentRadius.smBorder,
+                            border: widget.trafficChartOpen
+                                ? Border.all(color: tokens.accentBorder)
+                                : null,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            child: Text(
+                              'RX ${formatTrafficBytes(session.receivedBytes)}${_formatRate(_rxRateBps)} · '
+                              'TX ${formatTrafficBytes(session.sentBytes)}${_formatRate(_txRateBps)}',
+                              key: ValueKey('session-statistics-${session.id}'),
+                              overflow: TextOverflow.ellipsis,
+                              style: fluentMono(
+                                size: FluentFontSizes.bodySm,
+                                color: widget.trafficChartOpen
+                                    ? tokens.accentPrimary
+                                    : tokens.textSecondary,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),

@@ -1,13 +1,13 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
 import '../../../../shared/platform/file_dialogs.dart';
 import '../../application/communication_sessions.dart';
 import '../../application/session_export.dart';
+import 'session_pane_scope.dart';
 
 String? _formatShortcut(SingleActivator? shortcut) {
   if (shortcut == null) return null;
@@ -120,9 +120,15 @@ List<FluentMenuEntry<void>> buildSessionContextMenu({
   required VoidCallback onRecoverHistory,
   ValueChanged<SessionViewMode>? onModeChanged,
   List<FluentMenuEntry<void>> terminalExportItems = const [],
+  SessionLayoutActions? layoutActions,
   List<FluentMenuEntry<void>> layoutMenu = const [],
 }) {
   final display = session.display;
+  final resolvedLayoutMenu = layoutMenu.isNotEmpty
+      ? layoutMenu
+      : layoutActions == null
+      ? const <FluentMenuEntry<void>>[]
+      : buildSessionLayoutMenu(layoutActions);
   final rawExportItems = <FluentMenuEntry<void>>[
     for (final fmt in SessionExportFormat.values)
       sessionMenuCommand(fmt.label, () => onExportRawHistory(fmt)),
@@ -227,9 +233,34 @@ List<FluentMenuEntry<void>> buildSessionContextMenu({
       sessionMenuCommand('恢复记录', onRecoverHistory),
 
     // 五、工作区布局
-    if (layoutMenu.isNotEmpty) ...[
+    if (resolvedLayoutMenu.isNotEmpty) ...[
       const FluentMenuDivider(),
-      sessionSubmenu('会话组布局', layoutMenu),
+      sessionSubmenu('会话组布局', resolvedLayoutMenu),
     ],
   ];
 }
+
+/// 根据会话组语义布局契约构建「会话组布局」右键子菜单。
+List<FluentMenuEntry<void>> buildSessionLayoutMenu(
+  SessionLayoutActions actions,
+) => [
+  FluentMenuItem<void>(
+    label: actions.focusMode ? '退出专注模式 (F11)' : '专注模式 (F11)',
+    onTap: actions.onToggleFocusMode,
+  ),
+  FluentMenuItem<void>(
+    label: '向右拆分',
+    enabled: actions.canSplit && actions.onSplitRight != null,
+    onTap: actions.canSplit ? actions.onSplitRight : null,
+  ),
+  FluentMenuItem<void>(
+    label: '向下拆分',
+    enabled: actions.canSplit && actions.onSplitDown != null,
+    onTap: actions.canSplit ? actions.onSplitDown : null,
+  ),
+  FluentMenuItem<void>(
+    label: '合并会话组',
+    enabled: actions.canMerge && actions.onMerge != null,
+    onTap: actions.canMerge ? actions.onMerge : null,
+  ),
+];

@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:clovecom/features/toolbox/application/bin_link_viewmodel.dart';
-import 'package:clovecom/features/toolbox/application/crc_viewmodel.dart';
 import 'package:clovecom/features/toolbox/application/hxe_viewmodel.dart';
 import 'package:clovecom/features/toolbox/application/toolbox_file_pool.dart';
 import 'package:clovecom/features/toolbox/presentation/toolbox_tool_registry.dart';

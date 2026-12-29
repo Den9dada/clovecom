@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:clovecom/shared/platform/file_dialogs.dart';
-import 'package:cross_file/cross_file.dart';
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 

@@ -212,7 +212,7 @@ class _LuaRunCommand extends Command<int> {
       ctx.output.writeNdjson('result', {
         'ok': ok,
         'terminal': terminal?.name ?? 'unknown',
-        if (failureError != null) 'error': failureError,
+        'error': ?failureError,
       });
     } else if (!ok) {
       ctx.output.err.writeln('脚本执行失败：${failureError ?? terminal?.name}');

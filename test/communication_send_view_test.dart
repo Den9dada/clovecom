@@ -6,6 +6,7 @@ import 'package:clovecom_core/features/communication/application/communication_r
 import 'package:clovecom/features/communication/application/communication_sessions.dart';
 import 'package:clovecom_core/features/communication/application/communication_transport.dart';
 import 'package:clovecom/features/communication/application/session_history_search.dart';
+import 'package:clovecom/features/communication/application/session_traffic_stats.dart';
 import 'package:clovecom_core/features/communication/domain/interface_params.dart';
 import 'package:clovecom/shared/platform/core_listenable_bridge.dart';
 import 'package:clovecom/shared/fluent/fluent.dart';
@@ -721,7 +722,8 @@ void main() {
     expect(find.text('记录 1200'), findsNothing);
     expect(find.text('回到最新'), findsOneWidget);
     final statistics = find.byKey(const ValueKey('session-statistics-a'));
-    final updatedBytes = 'RX ${session.receivedBytes} B · TX 0 B';
+    final updatedBytes =
+        'RX ${formatTrafficBytes(session.receivedBytes)} · TX 0 B';
     for (var retry = 0; retry < 12; retry++) {
       if (tester.widget<Text>(statistics).data == updatedBytes) break;
       // 工作区计时器由真实收发启动，视图自己的刷新计时器由测试帧推进。

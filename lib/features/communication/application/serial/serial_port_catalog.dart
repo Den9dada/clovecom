@@ -33,9 +33,9 @@ class SerialPortCatalog extends SerialPortScanner {
 /// 串行扫描、合并请求，并独立累积拔出检查意图。
 class SerialPortDirectory extends ChangeNotifier {
   SerialPortDirectory({
-    required Future<SerialPortScan> Function() scan,
+    required this._scan,
     required Stream<void> changes,
-  }) : _scan = scan {
+  }) {
     _subscription = changes.listen((_) {
       _debounce?.cancel();
       _rescan?.cancel();

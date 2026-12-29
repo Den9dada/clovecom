@@ -7,7 +7,6 @@ import 'package:clovecom_core/features/communication/application/communication_r
 import 'package:clovecom/features/communication/application/communication_sessions.dart';
 import 'package:clovecom/features/communication/application/quick_command_catalog.dart';
 import 'package:clovecom_core/features/communication/application/communication_configuration_store.dart';
-import 'package:clovecom_core/features/lua/lua.dart';
 import 'package:clovecom_core/features/communication/application/network/interface_scan.dart';
 import 'package:clovecom/features/communication/presentation/quick_command_panel.dart';
 import 'package:clovecom/features/communication/presentation/serial_port_view.dart';
@@ -17,7 +16,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:provider/provider.dart';
 
 import '../src/application/communication_runtime_test.dart' show FakeTransport;
 

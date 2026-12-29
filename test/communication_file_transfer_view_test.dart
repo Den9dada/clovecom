@@ -8,7 +8,6 @@ import 'package:clovecom/shared/platform/core_listenable_bridge.dart';
 import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:provider/provider.dart';
 
 import 'support/communication_transports.dart' show add;
 import 'support/ymodem_device.dart';
@@ -127,12 +126,16 @@ void main() {
       );
     }
     final pending = runtime.protocolTasks.tasks
-        .map((task) => '${task.connectionId}: ${task.phase.name} ${task.reason ?? ''}')
+        .map(
+          (task) =>
+              '${task.connectionId}: ${task.phase.name} ${task.reason ?? ''}',
+        )
         .join('，');
     expect(
       finished,
       {'a', 'b'},
-      reason: '任务状态 $pending，B 写入 ${devices['b']!.writes.map((bytes) => bytes.take(3).toList()).toList()}',
+      reason:
+          '任务状态 $pending，B 写入 ${devices['b']!.writes.map((bytes) => bytes.take(3).toList()).toList()}',
     );
     await tester.runAsync(() => Future.wait(operations));
     await tester.pump();
@@ -209,8 +212,13 @@ void main() {
     }
 
     // 2. 压缩窗口高度使协议交互扩展区不得不滚动时，滚动条与内容保留右侧间隔
-    tester.view.physicalSize = const Size(1200, 320);
+    // 320px 下布局可优先保留完整的 204px 发送区，进一步收窄以实际触发滚动。
+    tester.view.physicalSize = const Size(1200, 240);
     await tester.pumpAndSettle();
+    expect(
+      tester.getSize(sendPanelFinder).height,
+      lessThan(fixedTransferHeight!),
+    );
     final squeezed = tester.widget<SingleChildScrollView>(scrollFinder);
     expect(squeezed.controller!.position.maxScrollExtent, greaterThan(0));
     expect(squeezed.padding, const EdgeInsets.only(right: 14));

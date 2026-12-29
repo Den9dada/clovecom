@@ -10,8 +10,6 @@ import '../../../shared/binary/hex_text_parser.dart';
 import '../../../shared/platform/app_data_directory.dart';
 import '../../../shared/platform/configuration_file.dart';
 import '../../../shared/transport/recording.dart';
-import '../../lua/lua.dart'
-    show rawBinaryProtocolName, rawBinaryReceiveProtocolName;
 import '../../protocol_editor/protocol_editor.dart';
 import '../domain/interface_params.dart';
 import 'comm_rpc_protocol.dart';

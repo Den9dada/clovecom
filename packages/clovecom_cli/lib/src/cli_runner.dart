@@ -20,17 +20,12 @@ const String clovecomCliVersion = '1.0.0+9';
 /// CloveCOM 无头 CLI 顶层命令路由。
 class ClovecomCommandRunner extends CommandRunner<int> {
   ClovecomCommandRunner({
-    StringSink? out,
-    StringSink? err,
-    String? luaExecutableOverride,
-    String? luaSdkOverride,
-    bool installSignalHandlers = true,
-  }) : _out = out,
-       _err = err,
-       _luaExecutableOverride = luaExecutableOverride,
-       _luaSdkOverride = luaSdkOverride,
-       _installSignalHandlers = installSignalHandlers,
-       super(
+    this._out,
+    this._err,
+    this._luaExecutableOverride,
+    this._luaSdkOverride,
+    this._installSignalHandlers = true,
+  }) : super(
          'clovecom',
          'CloveCOM 无头命令行工具：接口扫描、通信收发、协议编解码/执行、通用脚本与二进制处理。',
        ) {

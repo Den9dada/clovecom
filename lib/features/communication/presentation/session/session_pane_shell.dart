@@ -7,7 +7,8 @@ import 'package:flutter/widgets.dart';
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import '../../../../shared/fluent/fluent.dart';
 import '../../application/communication_sessions.dart';
-import 'session_focus_mode.dart';
+import 'session_pane_metrics.dart';
+import 'session_pane_scope.dart';
 import 'session_shortcuts.dart';
 import 'session_toolbar.dart';
 
@@ -19,6 +20,7 @@ class SessionPaneCommandBus extends ChangeNotifier {
   int _seekSequenceTrigger = 0;
   int? _seekSequenceTarget;
   ValueChanged<SessionViewMode>? _onModeRequested;
+  ValueChanged<double>? _onZoomRequested;
 
   int get searchTrigger => _searchTrigger;
   int get fontSizeTrigger => _fontSizeTrigger;
@@ -30,8 +32,16 @@ class SessionPaneCommandBus extends ChangeNotifier {
     _onModeRequested = handler;
   }
 
+  void bindZoomHandler(ValueChanged<double>? handler) {
+    _onZoomRequested = handler;
+  }
+
   void requestMode(SessionViewMode mode) {
     _onModeRequested?.call(mode);
+  }
+
+  void zoomBy(double delta) {
+    _onZoomRequested?.call(delta);
   }
 
   void triggerToggleSearch() {
@@ -66,12 +76,16 @@ class SessionPaneShell extends StatefulWidget {
     required this.saveDisplay,
     required this.bodyBuilder,
     this.onSend,
+    this.trafficChartOpen = false,
+    this.onToggleTrafficChart,
   });
 
   final OpenCommunicationSession session;
   final ConnectionSnapshot connection;
   final VoidCallback saveDisplay;
   final VoidCallback? onSend;
+  final bool trafficChartOpen;
+  final VoidCallback? onToggleTrafficChart;
   final Widget Function(
     BuildContext context,
     SessionPaneCommandBus commands,
@@ -97,6 +111,7 @@ class _SessionPaneShellState extends State<SessionPaneShell> {
   void initState() {
     super.initState();
     _commands.bindModeHandler(_setMode);
+    _commands.bindZoomHandler(_zoomBy);
     _syncIssueBaseline();
     session.addListener(_checkSessionIssues);
   }
@@ -194,7 +209,7 @@ class _SessionPaneShellState extends State<SessionPaneShell> {
 
   @override
   Widget build(BuildContext context) {
-    final focused = SessionFocusMode.isEnabled(context);
+    final focused = SessionPaneScope.isFocusMode(context);
     final canToggleLink =
         !(connection.disconnecting ||
             (connection.phase == ConnectionPhase.closed &&
@@ -222,16 +237,20 @@ class _SessionPaneShellState extends State<SessionPaneShell> {
         behavior: HitTestBehavior.translucent,
         onPointerSignal: _handlePointerSignal,
         child: LayoutBuilder(
-          builder: (context, constraints) => Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (constraints.maxHeight >= 40)
+          builder: (context, constraints) {
+            final showToolbar = SessionPaneMetrics.shouldShowToolbar(
+              maxHeight: constraints.maxHeight,
+              focusMode: focused,
+            );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                 Offstage(
-                  offstage: focused,
+                  offstage: !showToolbar,
                   child: ExcludeFocus(
-                    excluding: focused,
+                    excluding: !showToolbar,
                     child: TickerMode(
-                      enabled: !focused,
+                      enabled: showToolbar,
                       child: RepaintBoundary(
                         child: SessionToolbar(
                           session: session,
@@ -240,22 +259,25 @@ class _SessionPaneShellState extends State<SessionPaneShell> {
                               ? _toggleConnection
                               : null,
                           onModeChanged: _setMode,
+                          trafficChartOpen: widget.trafficChartOpen,
+                          onToggleTrafficChart: widget.onToggleTrafficChart,
                         ),
                       ),
                     ),
                   ),
                 ),
-              Expanded(
-                key: const ValueKey('session-pane-body'),
-                child: widget.bodyBuilder(
-                  context,
-                  _commands,
-                  _zoomBy,
-                  () => _setMode(SessionViewMode.debug),
+                Expanded(
+                  key: const ValueKey('session-pane-body'),
+                  child: widget.bodyBuilder(
+                    context,
+                    _commands,
+                    _zoomBy,
+                    () => _setMode(SessionViewMode.debug),
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            );
+          },
         ),
       ),
     );

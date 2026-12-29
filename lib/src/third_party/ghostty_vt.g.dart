@@ -4420,7 +4420,7 @@ final class GhosttyPointValue extends ffi.Union {
 
   /// Padding for ABI compatibility. Do not use.
   @ffi.Array.multi([2])
-  external ffi.Array<ffi.Uint64> _padding;
+  external ffi.Array<ffi.Uint64> abiPadding;
 }
 
 /// Render-state color information.
@@ -6961,7 +6961,7 @@ final class GhosttyTerminalScrollViewportValue extends ffi.Union {
 
   /// Padding for ABI compatibility. Do not use.
   @ffi.Array.multi([2])
-  external ffi.Array<ffi.Uint64> _padding;
+  external ffi.Array<ffi.Uint64> abiPadding;
 }
 
 /// Scrollbar state for the terminal viewport.

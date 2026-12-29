@@ -27,10 +27,9 @@ Map<String, dynamic> _copy(Map<String, dynamic> json) => <String, dynamic>{
 abstract class EditableDraft<T> {
   EditableDraft(
     Map<String, dynamic> value, {
-    bool isNew = false,
+    this._isNew = false,
     this.onChanged,
-  }) : _isNew = isNew,
-       _data = _copy(value),
+  }) : _data = _copy(value),
        _baseline = jsonEncode(value);
   Map<String, dynamic> _data;
   String _baseline;

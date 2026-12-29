@@ -7,6 +7,7 @@ import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -17,12 +18,18 @@ void main() {
     const size = Size(400, 200);
 
     test('识别四边 25% 拆分区域与中心 50%x50% 合并区域', () {
-      expect(resolveSessionDropZone(const Offset(40, 100), size), SessionDrop.left);
+      expect(
+        resolveSessionDropZone(const Offset(40, 100), size),
+        SessionDrop.left,
+      );
       expect(
         resolveSessionDropZone(const Offset(360, 100), size),
         SessionDrop.right,
       );
-      expect(resolveSessionDropZone(const Offset(200, 20), size), SessionDrop.top);
+      expect(
+        resolveSessionDropZone(const Offset(200, 20), size),
+        SessionDrop.top,
+      );
       expect(
         resolveSessionDropZone(const Offset(200, 180), size),
         SessionDrop.bottom,
@@ -39,9 +46,15 @@ void main() {
 
     test('四角按相对归一化距离最近边判定并钳位越界坐标', () {
       // x=0.05, y=0.10 -> left 更近
-      expect(resolveSessionDropZone(const Offset(20, 20), size), SessionDrop.left);
+      expect(
+        resolveSessionDropZone(const Offset(20, 20), size),
+        SessionDrop.left,
+      );
       // x=0.10, y=0.05 -> top 更近
-      expect(resolveSessionDropZone(const Offset(40, 10), size), SessionDrop.top);
+      expect(
+        resolveSessionDropZone(const Offset(40, 10), size),
+        SessionDrop.top,
+      );
       // 1-x=0.05, 1-y=0.10 -> right 更近
       expect(
         resolveSessionDropZone(const Offset(380, 180), size),
@@ -60,8 +73,14 @@ void main() {
 
     test('零或负尺寸返回 null', () {
       expect(resolveSessionDropZone(Offset.zero, Size.zero), isNull);
-      expect(resolveSessionDropZone(const Offset(10, 10), const Size(0, 100)), isNull);
-      expect(resolveSessionDropZone(const Offset(10, 10), const Size(100, -1)), isNull);
+      expect(
+        resolveSessionDropZone(const Offset(10, 10), const Size(0, 100)),
+        isNull,
+      );
+      expect(
+        resolveSessionDropZone(const Offset(10, 10), const Size(100, -1)),
+        isNull,
+      );
     });
 
     test('边缘被拒绝时，角落吸附到邻近有效边缘，中段回退到合并区，合并也被拒则返回 null', () {
@@ -101,8 +120,14 @@ void main() {
       final com10 = SessionGroup(['com10']);
       final layout = SessionSplit(com9, com10, horizontal: false);
 
-      expect(layout.isAdjacentInDirection(com9, com10, SessionDrop.top), isTrue);
-      expect(layout.isAdjacentInDirection(com10, com9, SessionDrop.bottom), isTrue);
+      expect(
+        layout.isAdjacentInDirection(com9, com10, SessionDrop.top),
+        isTrue,
+      );
+      expect(
+        layout.isAdjacentInDirection(com10, com9, SessionDrop.bottom),
+        isTrue,
+      );
       for (final d in [
         SessionDrop.left,
         SessionDrop.right,
@@ -126,11 +151,26 @@ void main() {
       final com10 = SessionGroup(['com10']);
       final layout = SessionSplit(com9, com10, horizontal: true);
 
-      expect(layout.isAdjacentInDirection(com9, com10, SessionDrop.left), isTrue);
-      expect(layout.isAdjacentInDirection(com10, com9, SessionDrop.right), isTrue);
-      expect(layout.isAdjacentInDirection(com9, com10, SessionDrop.right), isFalse);
-      expect(layout.isAdjacentInDirection(com9, com10, SessionDrop.top), isFalse);
-      expect(layout.isAdjacentInDirection(com10, com9, SessionDrop.left), isFalse);
+      expect(
+        layout.isAdjacentInDirection(com9, com10, SessionDrop.left),
+        isTrue,
+      );
+      expect(
+        layout.isAdjacentInDirection(com10, com9, SessionDrop.right),
+        isTrue,
+      );
+      expect(
+        layout.isAdjacentInDirection(com9, com10, SessionDrop.right),
+        isFalse,
+      );
+      expect(
+        layout.isAdjacentInDirection(com9, com10, SessionDrop.top),
+        isFalse,
+      );
+      expect(
+        layout.isAdjacentInDirection(com10, com9, SessionDrop.left),
+        isFalse,
+      );
     });
 
     test('三窗格同向链中相邻窗格为 true，跨窗格为 false', () {
@@ -142,19 +182,40 @@ void main() {
         SessionSplit(g2, g3, horizontal: true),
         horizontal: true,
       );
-      expect(rightNested.isAdjacentInDirection(g1, g2, SessionDrop.left), isTrue);
-      expect(rightNested.isAdjacentInDirection(g2, g1, SessionDrop.right), isTrue);
-      expect(rightNested.isAdjacentInDirection(g2, g3, SessionDrop.left), isTrue);
-      expect(rightNested.isAdjacentInDirection(g1, g3, SessionDrop.left), isFalse);
+      expect(
+        rightNested.isAdjacentInDirection(g1, g2, SessionDrop.left),
+        isTrue,
+      );
+      expect(
+        rightNested.isAdjacentInDirection(g2, g1, SessionDrop.right),
+        isTrue,
+      );
+      expect(
+        rightNested.isAdjacentInDirection(g2, g3, SessionDrop.left),
+        isTrue,
+      );
+      expect(
+        rightNested.isAdjacentInDirection(g1, g3, SessionDrop.left),
+        isFalse,
+      );
 
       final leftNested = SessionSplit(
         SessionSplit(g1, g2, horizontal: true),
         g3,
         horizontal: true,
       );
-      expect(leftNested.isAdjacentInDirection(g2, g3, SessionDrop.left), isTrue);
-      expect(leftNested.isAdjacentInDirection(g3, g2, SessionDrop.right), isTrue);
-      expect(leftNested.isAdjacentInDirection(g1, g3, SessionDrop.left), isFalse);
+      expect(
+        leftNested.isAdjacentInDirection(g2, g3, SessionDrop.left),
+        isTrue,
+      );
+      expect(
+        leftNested.isAdjacentInDirection(g3, g2, SessionDrop.right),
+        isTrue,
+      );
+      expect(
+        leftNested.isAdjacentInDirection(g1, g3, SessionDrop.left),
+        isFalse,
+      );
     });
 
     test('三窗格 L 型布局异向相邻为 false，同向相邻为 true', () {
@@ -166,10 +227,22 @@ void main() {
         SessionSplit(com10, com7, horizontal: false),
         horizontal: true,
       );
-      expect(lShape.isAdjacentInDirection(com9, com10, SessionDrop.left), isFalse);
-      expect(lShape.isAdjacentInDirection(com9, com7, SessionDrop.left), isFalse);
-      expect(lShape.isAdjacentInDirection(com10, com7, SessionDrop.top), isTrue);
-      expect(lShape.isAdjacentInDirection(com7, com10, SessionDrop.bottom), isTrue);
+      expect(
+        lShape.isAdjacentInDirection(com9, com10, SessionDrop.left),
+        isFalse,
+      );
+      expect(
+        lShape.isAdjacentInDirection(com9, com7, SessionDrop.left),
+        isFalse,
+      );
+      expect(
+        lShape.isAdjacentInDirection(com10, com7, SessionDrop.top),
+        isTrue,
+      );
+      expect(
+        lShape.isAdjacentInDirection(com7, com10, SessionDrop.bottom),
+        isTrue,
+      );
     });
   });
 
@@ -200,7 +273,10 @@ void main() {
     });
 
     test('零尺寸返回 Rect.zero，极小窗格保护宽高恒为正', () {
-      expect(resolveSessionDropPreviewRect(SessionDrop.left, Size.zero), Rect.zero);
+      expect(
+        resolveSessionDropPreviewRect(SessionDrop.left, Size.zero),
+        Rect.zero,
+      );
       for (final drop in SessionDrop.values) {
         final rect = resolveSessionDropPreviewRect(drop, const Size(12, 10));
         expect(rect.width, greaterThan(0));
@@ -267,7 +343,7 @@ void main() {
           mountToastHost: false,
           home: CommunicationSessionWorkspace(
             sessions: sessions,
-            content: (context, session, connection, layoutMenu) => ColoredBox(
+            content: (context, session, connection) => ColoredBox(
               key: ValueKey('pane-body-${session.id}'),
               color: context.fluentTokens.bgPanel,
               child: const SizedBox.expand(),
@@ -277,6 +353,42 @@ void main() {
       );
       await tester.pumpAndSettle();
     }
+
+    testWidgets('鼠标跨标签与关闭按钮时，每个提示浮层都有对应的语义父节点', (tester) async {
+      await mountWorkspace(tester);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer();
+      addTearDown(mouse.removePointer);
+      for (final key in [
+        'session-tab-com9',
+        'session-close-com9',
+        'session-tab-com10',
+      ]) {
+        await mouse.moveTo(tester.getCenter(find.byKey(ValueKey(key))));
+        await tester.pump(const Duration(milliseconds: 550));
+        await tester.pump(const Duration(milliseconds: 120));
+        final parents = <Object>{};
+        final children = <Object>{};
+        bool visit(SemanticsNode node) {
+          if (node.traversalParentIdentifier case final id?) parents.add(id);
+          if (node.traversalChildIdentifier case final id?) children.add(id);
+          node.visitChildren(visit);
+          return true;
+        }
+
+        visit(
+          tester
+              .binding
+              .renderViews
+              .single
+              .owner!
+              .semanticsOwner!
+              .rootSemanticsNode!,
+        );
+        expect(children, isNotEmpty, reason: '应显示悬停提示 $key');
+        expect(children.difference(parents), isEmpty, reason: key);
+      }
+    }, semanticsEnabled: true);
 
     Rect groupBounds(WidgetTester tester, SessionGroup group) {
       return tester.getRect(
@@ -461,8 +573,9 @@ void main() {
 
       for (final drop in SessionDrop.values) {
         // left 方向在上下布局下测试（避免左右布局中紧邻冗余）；其余在左右布局下测试
-        final baseDrop =
-            drop == SessionDrop.left ? SessionDrop.bottom : SessionDrop.right;
+        final baseDrop = drop == SessionDrop.left
+            ? SessionDrop.bottom
+            : SessionDrop.right;
         if (sessions.layout.groups.length == 2) {
           sessions.merge(sessions.layout.groups.last);
           await tester.pumpAndSettle();
@@ -523,14 +636,8 @@ void main() {
             drop == SessionDrop.left || drop == SessionDrop.right,
           );
           final before = drop == SessionDrop.left || drop == SessionDrop.top;
-          expect(
-            split.first.groups.single.tabs,
-            [before ? 'com9' : 'com10'],
-          );
-          expect(
-            split.second.groups.single.tabs,
-            [before ? 'com10' : 'com9'],
-          );
+          expect(split.first.groups.single.tabs, [before ? 'com9' : 'com10']);
+          expect(split.second.groups.single.tabs, [before ? 'com10' : 'com9']);
         }
       }
     });
@@ -577,10 +684,7 @@ void main() {
       );
       await tester.pump();
       await lDrag.moveTo(
-        Offset(
-          lCom10Body.left + lCom10Body.width * 0.08,
-          lCom10Body.center.dy,
-        ),
+        Offset(lCom10Body.left + lCom10Body.width * 0.08, lCom10Body.center.dy),
       );
       await tester.pumpAndSettle();
       expect(previewFor(SessionDrop.left), findsOneWidget);
@@ -629,6 +733,32 @@ void main() {
       await tester.pumpAndSettle();
       expect(sessions.layout, isA<SessionSplit>());
       expect(sessions.layout.groups.length, 2);
+    });
+
+    testWidgets('标签只读，预览后目标被合并时松手不丢失会话也不通知', (tester) async {
+      await mountWorkspace(tester);
+      final group = sessions.layout.groups.single;
+      expect(() => group.tabs.add('invalid'), throwsUnsupportedError);
+      var changes = 0;
+      void changed() => changes++;
+      sessions.addListener(changed);
+      sessions.move('com9', group, SessionDrop.right);
+      expect(changes, 1);
+      final target = sessions.layout.groupOf('com9')!;
+      expect(sessions.canDrop('com10', target, SessionDrop.tabs), isTrue);
+      final split = sessions.layout as SessionSplit;
+      sessions.merge(target);
+      expect(changes, 2);
+      final before = sessions.layout.toJson();
+      sessions.move('com10', target, SessionDrop.tabs);
+      sessions.resize(split, 0.2);
+      expect(changes, 2);
+      expect(sessions.layout.toJson(), before);
+      expect(
+        sessions.layout.groups.single.tabs,
+        unorderedEquals(['com9', 'com10']),
+      );
+      sessions.removeListener(changed);
     });
 
     testWidgets('同组标签移动只激活，过期目标不改变布局', (tester) async {

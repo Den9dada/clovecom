@@ -22,10 +22,10 @@ class I2cRegisterBitField {
   /// 功能描述
   final String description;
 
-  /// 增益（从描述 <gain> 解析，用于物理值换算）
+  /// 增益（从描述 `<gain>` 解析，用于物理值换算）
   final double? gain;
 
-  /// 偏移（从描述 <offset> 解析，用于物理值换算）
+  /// 偏移（从描述 `<offset>` 解析，用于物理值换算）
   final int? offsetValue;
 
   /// 枚举值描述（如 {"00": "2.8V", "01": "3V"}）

@@ -20,6 +20,127 @@ const int _kRttCmdStop = 1;
 const int _kRttCmdGetNumBuf = 3;
 const int _kRttReadChunkSize = 16384;
 
+/// J-Link RTT 烧录后安全续接状态机单拍决策动作（纯逻辑，零 FFI 依赖）。
+enum JlinkHealthAction {
+  /// 无需干预，继续安静轮询。
+  none,
+
+  /// 第 1 阶段：原地重配搜索范围并执行 `RTT_STOP → RTT_START`。
+  rescanRtt,
+
+  /// 第 2 阶段：原地重扫仍无恢复，触发一次完整 `transientTarget` 重连重建 DLL 会话。
+  reconnectTarget,
+
+  /// 目标连续通信失败，主动断开并让出探针由生命周期礼让重连。
+  disconnectTarget,
+}
+
+/// 工具无关的 J-Link 烧录/复位后两阶段渐进恢复状态机。
+///
+/// - 烧录期间 Flash Loader 会反复在 Halt/Run 间切换，只有连续 3 拍（1.5s）稳定运行且无数据
+///   才判定外部烧录已结束，避免中途抢占 SWD 打断烧录；
+/// - 第 1 阶段零侵入原地重扫控制块；若再过 3 拍（1.5s）仍无任何接收，再进入第 2 阶段完整重连。
+class JlinkPostFlashRecovery {
+  JlinkPostFlashRecovery({bool initiallyAttached = false})
+    : _seenValidRtt = initiallyAttached;
+
+  static const int _kStableRunTicksForRescan = 3;
+  static const int _kPostRescanQuietTicksForReconnect = 3;
+  static const int _kConsecutiveErrorsForDisconnect = 2;
+  static const int _kDetachedCbCheckStride = 4;
+  static const int _kDetachedCbTicksThreshold = 2;
+
+  int _consecutiveTargetErrors = 0;
+  int _idleHealthTicks = 0;
+  bool _sawExternalHalt = false;
+  int _stableRunTicks = 0;
+  bool _rescanAttempted = false;
+  int _postRescanQuietTicks = 0;
+  int _detachedCbTicks = 0;
+  bool _seenValidRtt;
+
+  void onRxData() {
+    _consecutiveTargetErrors = 0;
+    _sawExternalHalt = false;
+    _stableRunTicks = 0;
+    _rescanAttempted = false;
+    _postRescanQuietTicks = 0;
+    _detachedCbTicks = 0;
+    _seenValidRtt = true;
+  }
+
+  void _markExternalInterruption() {
+    _sawExternalHalt = true;
+    _stableRunTicks = 0;
+    _rescanAttempted = false;
+    _postRescanQuietTicks = 0;
+  }
+
+  JlinkHealthAction onIdleTick({
+    required int haltState,
+    required bool userRequestedHalt,
+    required int Function() readNumUpBuffers,
+  }) {
+    _idleHealthTicks++;
+    if (haltState < 0) {
+      _consecutiveTargetErrors++;
+      return _consecutiveTargetErrors >= _kConsecutiveErrorsForDisconnect
+          ? JlinkHealthAction.disconnectTarget
+          : JlinkHealthAction.none;
+    }
+
+    final recoveredFromError = _consecutiveTargetErrors > 0;
+    _consecutiveTargetErrors = 0;
+
+    if (haltState > 0) {
+      if (!userRequestedHalt) _markExternalInterruption();
+      return JlinkHealthAction.none;
+    }
+
+    if (recoveredFromError && !userRequestedHalt) {
+      // 刚从瞬时 SWD 异常恢复到运行态（外部烧录器刚释放探针），纳入烧录后恢复流程。
+      _markExternalInterruption();
+      return JlinkHealthAction.none;
+    }
+
+    if (_sawExternalHalt) {
+      if (!_rescanAttempted) {
+        _stableRunTicks++;
+        if (_stableRunTicks >= _kStableRunTicksForRescan) {
+          _rescanAttempted = true;
+          _postRescanQuietTicks = 0;
+          return JlinkHealthAction.rescanRtt;
+        }
+        return JlinkHealthAction.none;
+      }
+      _postRescanQuietTicks++;
+      if (_postRescanQuietTicks >= _kPostRescanQuietTicksForReconnect) {
+        return JlinkHealthAction.reconnectTarget;
+      }
+      return JlinkHealthAction.none;
+    }
+
+    // 兜底：若快速烧录/硬件复位未命中 Halt 采样，每 4 拍（2s）读取一次本地 DLL 控制块状态。
+    if (_idleHealthTicks % _kDetachedCbCheckStride == 0) {
+      final numUp = readNumUpBuffers();
+      if (numUp > 0) {
+        _seenValidRtt = true;
+        _detachedCbTicks = 0;
+      } else if (_seenValidRtt) {
+        _detachedCbTicks++;
+        if (_detachedCbTicks >= _kDetachedCbTicksThreshold) {
+          _detachedCbTicks = 0;
+          _sawExternalHalt = true;
+          _stableRunTicks = _kStableRunTicksForRescan;
+          _rescanAttempted = false;
+          _postRescanQuietTicks = 0;
+        }
+      }
+    }
+    return JlinkHealthAction.none;
+  }
+}
+
 /// 通过运行时动态加载本机 `JLink_x64.dll` 实现的窄后端适配器（专用后台 Isolate）。
 ///
 /// 进程级串行化保护：`JLink_x64.dll` 内部维护进程全局 USB 驱动状态（非线程安全），
@@ -462,14 +583,38 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
     }
   }
 
-  int queryNumBuf(int direction) {
+  int queryNumBufRaw(int direction) {
     final dirPtr = calloc<Int32>();
     try {
       dirPtr.value = direction;
-      final n = rttControl(_kRttCmdGetNumBuf, dirPtr.cast());
-      return n > 0 ? n : 1;
+      return rttControl(_kRttCmdGetNumBuf, dirPtr.cast());
     } finally {
       calloc.free(dirPtr);
+    }
+  }
+
+  int queryNumBuf(int direction) {
+    final n = queryNumBufRaw(direction);
+    return n > 0 ? n : 1;
+  }
+
+  void configureRttSearch({bool checkResult = false}) {
+    if (params.controlBlockMode == RttControlBlockMode.exact) {
+      final addr = RttInterfaceParams.parseAddress(params.controlBlockAddress);
+      if (addr != null) {
+        execCmd(
+          'SetRTTAddr 0x${addr.toRadixString(16)}',
+          checkResult: checkResult,
+        );
+      }
+    } else if (params.controlBlockMode == RttControlBlockMode.range) {
+      final addr = RttInterfaceParams.parseAddress(params.controlBlockAddress);
+      final size = RttInterfaceParams.parseAddress(params.controlBlockRangeSize);
+      if (addr != null && size != null) {
+        execCmd(
+          'SetRTTSearchRanges 0x${addr.toRadixString(16)} 0x${size.toRadixString(16)}',
+        );
+      }
     }
   }
 
@@ -508,23 +653,7 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
       jlinkGo();
     }
 
-    if (params.controlBlockMode == RttControlBlockMode.exact) {
-      final addr = RttInterfaceParams.parseAddress(params.controlBlockAddress);
-      if (addr != null) {
-        execCmd(
-          'SetRTTAddr 0x${addr.toRadixString(16)}',
-          checkResult: true,
-        );
-      }
-    } else if (params.controlBlockMode == RttControlBlockMode.range) {
-      final addr = RttInterfaceParams.parseAddress(params.controlBlockAddress);
-      final size = RttInterfaceParams.parseAddress(params.controlBlockRangeSize);
-      if (addr != null && size != null) {
-        execCmd(
-          'SetRTTSearchRanges 0x${addr.toRadixString(16)} 0x${size.toRadixString(16)}',
-        );
-      }
-    }
+    configureRttSearch(checkResult: true);
 
     if (rttControl(_kRttCmdStart, nullptr) < 0) {
       throw StateError('启动 J-Link RTT 失败');
@@ -562,6 +691,7 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
   var upChannel = params.upChannel;
   var running = true;
   var usbDisconnected = false;
+  var userRequestedHalt = false;
   final readBuf = calloc<Uint8>(_kRttReadChunkSize);
 
   void reportError(String message, {required bool usbGone}) {
@@ -627,13 +757,17 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
     if (type == 'action') {
       final action = message['action'] as String?;
       if (action == 'reset') {
+        userRequestedHalt = false;
         jlinkReset();
         jlinkGo();
       } else if (action == 'halt') {
+        userRequestedHalt = true;
         jlinkHalt();
       } else if (action == 'go') {
+        userRequestedHalt = false;
         jlinkGo();
       } else if (action == 'rescanCb') {
+        configureRttSearch();
         rttControl(_kRttCmdStop, nullptr);
         rttControl(_kRttCmdStart, nullptr);
       }
@@ -649,13 +783,13 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
 
   try {
     final healthWatch = Stopwatch()..start();
-    var consecutiveTargetErrors = 0;
-    var wasHalted = false;
+    final recovery = JlinkPostFlashRecovery(
+      initiallyAttached: queryNumBufRaw(0) > 0,
+    );
     while (running) {
       final readCount = rttRead(upChannel, readBuf, _kRttReadChunkSize);
       if (readCount > 0) {
-        consecutiveTargetErrors = 0;
-        wasHalted = false;
+        recovery.onRxData();
         healthWatch.reset();
         final copy = Uint8List.fromList(readBuf.asTypedList(readCount));
         eventPort.send({
@@ -674,9 +808,7 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
         );
         break;
       } else {
-        // JLINK_RTTERMINAL_Read 在探针拔出、目标断电或烧录复位时往往持续返回 0：
-        // 空闲每 500ms 执行一次非侵入式健康检查；若检测到芯片从烧录/断点暂停恢复运行，
-        // 自动重扫 _SEGGER_RTT 控制块以原地续接新固件输出。
+        // 空闲每 500ms 执行一次非侵入式健康检查，交由 JlinkPostFlashRecovery 决策恢复阶段。
         if (healthWatch.elapsedMilliseconds >= 500) {
           healthWatch.reset();
           final immediateErr = checkLinkHealth(probeTarget: false);
@@ -688,10 +820,25 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
             break;
           }
           if (jlinkIsHalted != null) {
-            final haltState = jlinkIsHalted();
-            if (haltState < 0) {
-              consecutiveTargetErrors++;
-              if (consecutiveTargetErrors >= 2) {
+            final action = recovery.onIdleTick(
+              haltState: jlinkIsHalted(),
+              userRequestedHalt: userRequestedHalt,
+              readNumUpBuffers: () => queryNumBufRaw(0),
+            );
+            switch (action) {
+              case JlinkHealthAction.none:
+                break;
+              case JlinkHealthAction.rescanRtt:
+                configureRttSearch();
+                rttControl(_kRttCmdStop, nullptr);
+                rttControl(_kRttCmdStart, nullptr);
+              case JlinkHealthAction.reconnectTarget:
+                reportError(
+                  '烧录/复位后 RTT 无数据，正在自动重连…',
+                  usbGone: false,
+                );
+                break;
+              case JlinkHealthAction.disconnectTarget:
                 final usbGone = isUsbGone();
                 reportError(
                   usbGone
@@ -700,17 +847,8 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
                   usbGone: usbGone,
                 );
                 break;
-              }
-            } else {
-              consecutiveTargetErrors = 0;
-              if (haltState > 0) {
-                wasHalted = true;
-              } else if (wasHalted) {
-                wasHalted = false;
-                rttControl(_kRttCmdStop, nullptr);
-                rttControl(_kRttCmdStart, nullptr);
-              }
             }
+            if (!running) break;
           }
         }
         await Future<void>.delayed(const Duration(milliseconds: 2));

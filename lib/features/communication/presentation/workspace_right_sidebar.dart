@@ -95,9 +95,8 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
       final movedTab = source.activeTab;
       source.visibleTabs.remove(movedTab);
       source.activeTab = source.orderedVisibleTabs.first;
-      final nextWeights = List<double>.from(_weights.value);
-      final halfWeight = nextWeights[paneIndex] * 0.5;
-      nextWeights[paneIndex] = halfWeight;
+      final saved = widget.sessions.workspaceLayout.sidebarWeights;
+      final nextCount = _panes.length + 1;
       _panes.insert(
         paneIndex + 1,
         _SidebarPaneState(
@@ -106,9 +105,17 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
           activeTab: movedTab,
         ),
       );
-      nextWeights.insert(paneIndex + 1, halfWeight);
-      _weights.value = nextWeights;
+      if (saved.length == nextCount) {
+        _weights.value = List<double>.from(saved);
+      } else {
+        final nextWeights = List<double>.from(_weights.value);
+        final halfWeight = nextWeights[paneIndex] * 0.5;
+        nextWeights[paneIndex] = halfWeight;
+        nextWeights.insert(paneIndex + 1, halfWeight);
+        _weights.value = nextWeights;
+      }
     });
+    widget.sessions.saveSidebarLayout(weights: _weights.value);
   }
 
   void _closePane(int paneIndex) {
@@ -348,9 +355,17 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
                               current[i] + delta / totalAvail * totalWeight;
                           _setPaneWeight(i, upper.clamp(limit, pair - limit));
                         },
+                        onResizeEnd: () {
+                          widget.sessions.saveSidebarLayout(
+                            weights: _weights.value,
+                          );
+                        },
                         onReset: () {
                           final current = _weights.value;
                           _setPaneWeight(i, (current[i] + current[i + 1]) / 2);
+                          widget.sessions.saveSidebarLayout(
+                            weights: _weights.value,
+                          );
                         },
                       ),
                   ],

@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:clovecom/features/lua/lua.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import 'package:clovecom/features/communication/application/communication_sessions.dart';

@@ -59,15 +59,26 @@ void main() {
 
     transport.input.add(TransportInput(Uint8List.fromList([0x43])));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.textContaining('RX 3 B (2 B/s)'), findsOneWidget);
+    expect(find.textContaining('RX 3 B (1 B/s)'), findsOneWidget);
 
+    final before = session.latest.length;
+    transport.input.add(TransportInput(Uint8List(5)));
+    await tester.pump();
+    expect(sessions.pendingInputBytes, greaterThan(0));
     session.resetStatistics();
     await tester.pump(const Duration(milliseconds: 50));
+    expect(session.latest, hasLength(before + 1));
+    expect(session.trafficStats.hasData, isFalse);
     expect(session.receivedBytes, 0);
     expect(session.receivedPackets, 0);
     expect(session.sentBytes, 0);
     expect(session.sentPackets, 0);
     expect(find.text('RX 0 B · TX 0 B'), findsOneWidget);
+    transport.input.add(TransportInput(Uint8List(7)));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(session.receivedBytes, 7);
+    expect(session.trafficStats.totalRxBytes, 7);
+    expect(session.receivedPackets, 1);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -97,31 +108,31 @@ void main() {
     await tester.pumpWidget(
       FluentApp(
         home: SessionPaneShell(
-            session: session,
-            connection: runtime.connection('s1'),
-            saveDisplay: () => saveCount++,
-            bodyBuilder: (context, commands, onZoom, _) {
-              return ListenableBuilder(
-                listenable: commands,
-                builder: (context, _) {
-                  searchToggled = commands.searchTrigger;
-                  return Focus(
-                    focusNode: focusNode,
-                    autofocus: true,
-                    child: SizedBox.expand(
-                      child: Center(
-                        child: Text(
-                          'mode=${session.display.mode.name},size=${session.display.fontSize.round()}',
-                        ),
+          session: session,
+          connection: runtime.connection('s1'),
+          saveDisplay: () => saveCount++,
+          bodyBuilder: (context, commands, onZoom, _) {
+            return ListenableBuilder(
+              listenable: commands,
+              builder: (context, _) {
+                searchToggled = commands.searchTrigger;
+                return Focus(
+                  focusNode: focusNode,
+                  autofocus: true,
+                  child: SizedBox.expand(
+                    child: Center(
+                      child: Text(
+                        'mode=${session.display.mode.name},size=${session.display.fontSize.round()}',
                       ),
                     ),
-                  );
-                },
-              );
-            },
-          ),
+                  ),
+                );
+              },
+            );
+          },
         ),
-      );
+      ),
+    );
     await tester.pump();
 
     // 精简工具栏仅含连接按钮、模式切换、统计文本，不含暂停/回到最新/告警文本
@@ -221,9 +232,7 @@ void main() {
             includeDirectionMarks: true,
             onMutateGutter: (fn) => fn(),
             onZoomDelta: (d) => zoomDelta = d,
-            terminalExportItems: [
-              sessionMenuCommand('导出终端纯文本 (.txt)', () {}),
-            ],
+            terminalExportItems: [sessionMenuCommand('导出终端纯文本 (.txt)', () {})],
             onExportRawHistory: (_) {},
             clearItems: [sessionMenuCommand('清空会话历史', () {})],
             onRecoverHistory: () {},
@@ -296,9 +305,7 @@ void main() {
       find.byWidgetPredicate((w) => w is FluentTooltip && w.message == '下一处'),
     );
     await tester.tap(
-      find.byWidgetPredicate(
-        (w) => w is FluentTooltip && w.message == '关闭查找',
-      ),
+      find.byWidgetPredicate((w) => w is FluentTooltip && w.message == '关闭查找'),
     );
     expect(prev, 1);
     expect(next, 1);

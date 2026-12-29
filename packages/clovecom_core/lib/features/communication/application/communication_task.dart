@@ -62,6 +62,7 @@ class ProtocolTaskChannel implements ConnectionTaskScope {
   Future<void> get released => _released.future;
   bool _active = true;
   String? _reason;
+  @override
   bool get active => _active;
   String? get reason => _reason;
   final Queue<RawPacket> _input = Queue();

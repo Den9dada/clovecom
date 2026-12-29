@@ -3,7 +3,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
-import 'package:clovecom/features/lua/lua.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
 import 'package:clovecom_core/features/communication/application/communication_configuration_store.dart';
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';

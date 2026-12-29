@@ -15,18 +15,18 @@ import '../application/quick_command_runner.dart';
 import '../application/session_layout.dart';
 import 'communication_session_list.dart'
     show showSessionConfigureDialog, showSessionContextMenu;
-import 'session/session_focus_mode.dart';
+import 'session/session_pane_metrics.dart';
+import 'session/session_pane_scope.dart';
+import 'session/session_workspace_chrome.dart';
 import 'session/session_shortcuts.dart';
 import 'session_tag_picker.dart';
 import 'workspace_right_sidebar.dart';
 
-const Color _kTransparent = Color(0x00000000);
 
 typedef SessionContentBuilder = Widget Function(
   BuildContext context,
   OpenCommunicationSession session,
   ConnectionSnapshot connection,
-  List<FluentMenuEntry<void>> layoutMenu,
 );
 
 /// 通用会话分组布局。业务页提供每个会话中的具体操作区。
@@ -48,9 +48,6 @@ class CommunicationSessionWorkspace extends StatefulWidget {
   State<CommunicationSessionWorkspace> createState() =>
       _CommunicationSessionWorkspaceState();
 }
-
-const _kMinPaneWidth = 360.0;
-const _kMinPaneHeight = 180.0;
 
 class _CommunicationSessionWorkspaceState
     extends State<CommunicationSessionWorkspace> {
@@ -103,21 +100,7 @@ class _CommunicationSessionWorkspaceState
   }
 
   void _cycleSession(int step) {
-    final focusedGroup = FocusManager.instance.primaryFocus?.context
-        ?.findAncestorWidgetOfExactType<_GroupView>()
-        ?.group;
-    final groups = sessions.layout.groups;
-    final activeId = sessions.activeSession?.id;
-    final group = groups.contains(focusedGroup)
-        ? focusedGroup!
-        : groups.firstWhere(
-            (group) => group.tabs.contains(activeId),
-            orElse: () => groups.first,
-          );
-    if (group.tabs.length < 2) return;
-    final index = group.tabs.indexWhere((id) => id == group.active);
-    final target = index < 0 ? 0 : (index + step) % group.tabs.length;
-    sessions.activate(group, group.tabs[target]);
+    sessions.cycleInActiveGroup(reverse: step < 0);
   }
 
   void _toggleFocusMode() => setState(() => _focusMode = !_focusMode);
@@ -155,7 +138,9 @@ class _CommunicationSessionWorkspaceState
     final widthLimit = math
         .min(
           constraints.maxWidth * 0.38,
-          constraints.maxWidth - _kMinPaneWidth - 6,
+          constraints.maxWidth -
+              SessionLayout.minPaneWidth -
+              SessionLayout.dividerThickness,
         )
         .clamp(minWidth, maxWidth);
     final sidebar = RepaintBoundary(
@@ -174,8 +159,8 @@ class _CommunicationSessionWorkspaceState
     return ValueListenableBuilder<double?>(
       valueListenable: _sidebarDragWidth,
       child: RepaintBoundary(
-        child: SessionFocusMode(
-          enabled: _focusMode,
+        child: SessionPaneScope(
+          focusMode: _focusMode,
           child: _buildNode(
             sessions.layout,
             isTopEdge: true,
@@ -359,18 +344,12 @@ class _SessionSplitPaneState extends State<_SessionSplitPane> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = horizontal ? constraints.maxWidth : constraints.maxHeight;
-        final handle = size < 12 ? 0.0 : 6.0;
+        final handle = size < 12 ? 0.0 : SessionLayout.dividerThickness;
         final extent = size - handle;
-        final minPaneExtent = horizontal ? _kMinPaneWidth : _kMinPaneHeight;
-        final minFraction = extent > 0
-            ? (minPaneExtent / extent).clamp(0.1, 0.5).toDouble()
-            : 0.5;
         return ValueListenableBuilder<double?>(
           valueListenable: _dragRatio,
           builder: (context, dragRatio, _) {
-            final ratio = (dragRatio ?? split.ratio)
-                .clamp(minFraction, 1 - minFraction)
-                .toDouble();
+            final ratio = split.clampedRatioFor(extent, candidate: dragRatio);
             return Flex(
               direction: horizontal ? Axis.horizontal : Axis.vertical,
               children: [
@@ -387,14 +366,11 @@ class _SessionSplitPaneState extends State<_SessionSplitPane> {
                     thickness: handle,
                     onResize: (delta) {
                       if (extent <= 0) return;
-                      final base = _dragRatio.value ?? split.ratio;
-                      _dragRatio.value = (base.clamp(
-                                minFraction,
-                                1 - minFraction,
-                              ) +
-                              delta / extent)
-                          .clamp(minFraction, 1 - minFraction)
-                          .toDouble();
+                      _dragRatio.value = split.applyResizeDelta(
+                        extent,
+                        delta,
+                        currentRatio: _dragRatio.value,
+                      );
                     },
                     onResizeEnd: () {
                       final committed = _dragRatio.value;
@@ -405,7 +381,10 @@ class _SessionSplitPaneState extends State<_SessionSplitPane> {
                     },
                     onReset: () {
                       _dragRatio.value = null;
-                      widget.sessions.resize(split, 0.5);
+                      widget.sessions.resize(
+                        split,
+                        split.clampedRatioFor(extent, candidate: 0.5),
+                      );
                     },
                   ),
                 Expanded(child: widget.second),
@@ -663,9 +642,15 @@ class _GroupViewState extends State<_GroupView> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Offstage(
-                  offstage: widget.focusMode || constraints.maxHeight < 32,
+                  offstage: !SessionPaneMetrics.shouldShowTabBar(
+                    maxHeight: constraints.maxHeight,
+                    focusMode: widget.focusMode,
+                  ),
                   child: ExcludeFocus(
-                    excluding: widget.focusMode || constraints.maxHeight < 32,
+                    excluding: !SessionPaneMetrics.shouldShowTabBar(
+                      maxHeight: constraints.maxHeight,
+                      focusMode: widget.focusMode,
+                    ),
                     child: RepaintBoundary(
                       child: DragTarget<String>(
                         onWillAcceptWithDetails: (details) {
@@ -706,7 +691,7 @@ class _GroupViewState extends State<_GroupView> {
                             valueListenable: _tabBarHover,
                             child: tabStripChild,
                             builder: (context, hovered, child) => CustomPaint(
-                              painter: _TabBarBottomLinePainter(
+                              painter: SessionTabBarBottomLinePainter(
                                 backgroundColor: hovered
                                     ? tokens.accentSubtle
                                     : tokens.bgSidebar,
@@ -752,49 +737,38 @@ class _GroupViewState extends State<_GroupView> {
                           if (session != null && connection != null)
                             KeyedSubtree(
                               key: PageStorageKey('session-${session.id}'),
-                              child: widget.content(
-                                context,
-                                session,
-                                connection,
-                                [
-                                  FluentMenuItem<void>(
-                                    label: widget.focusMode
-                                        ? '退出专注模式 (F11)'
-                                        : '专注模式 (F11)',
-                                    onTap: widget.onToggleFocusMode,
-                                  ),
-                                  FluentMenuItem<void>(
-                                    label: '向右拆分',
-                                    enabled: group.tabs.length > 1,
-                                    onTap: group.tabs.length > 1
-                                        ? () => sessions.move(
-                                            session.id,
-                                            group,
-                                            SessionDrop.right,
-                                          )
-                                        : null,
-                                  ),
-                                  FluentMenuItem<void>(
-                                    label: '向下拆分',
-                                    enabled: group.tabs.length > 1,
-                                    onTap: group.tabs.length > 1
-                                        ? () => sessions.move(
-                                            session.id,
-                                            group,
-                                            SessionDrop.bottom,
-                                          )
-                                        : null,
-                                  ),
-                                  FluentMenuItem<void>(
-                                    label: '合并会话组',
-                                    enabled:
-                                        sessions.layout.neighbor(group) != null,
-                                    onTap:
-                                        sessions.layout.neighbor(group) != null
-                                        ? () => sessions.merge(group)
-                                        : null,
-                                  ),
-                                ],
+                              child: SessionPaneScope(
+                                focusMode: widget.focusMode,
+                                layoutActions: SessionLayoutActions(
+                                  focusMode: widget.focusMode,
+                                  onToggleFocusMode: widget.onToggleFocusMode,
+                                  canSplit: group.tabs.length > 1,
+                                  onSplitRight: group.tabs.length > 1
+                                      ? () => sessions.move(
+                                          session.id,
+                                          group,
+                                          SessionDrop.right,
+                                        )
+                                      : null,
+                                  onSplitDown: group.tabs.length > 1
+                                      ? () => sessions.move(
+                                          session.id,
+                                          group,
+                                          SessionDrop.bottom,
+                                        )
+                                      : null,
+                                  canMerge:
+                                      sessions.layout.neighbor(group) != null,
+                                  onMerge:
+                                      sessions.layout.neighbor(group) != null
+                                      ? () => sessions.merge(group)
+                                      : null,
+                                ),
+                                child: widget.content(
+                                  context,
+                                  session,
+                                  connection,
+                                ),
                               ),
                             )
                           else
@@ -815,9 +789,12 @@ class _GroupViewState extends State<_GroupView> {
               builder: (context, _) {
                 final drop = _activeDrop;
                 if (drop == null) return const SizedBox.shrink();
-                return _SessionDropPreviewOverlay(
+                return SessionDropPreviewOverlay(
                   drop: drop,
-                  paneSize: constraints.biggest,
+                  previewRect: resolveSessionDropPreviewRect(
+                    drop,
+                    constraints.biggest,
+                  ),
                 );
               },
             ),
@@ -907,7 +884,7 @@ class _GroupViewState extends State<_GroupView> {
           ),
         ),
       ),
-      child: _SessionTabStripItem(
+      child: SessionTabStripItem(
         stripeKey: ValueKey('session-tab-stripe-$id'),
         active: active,
         flushLeft: flushLeft,
@@ -983,333 +960,6 @@ class _GroupViewState extends State<_GroupView> {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _TabBarBottomLinePainter extends CustomPainter {
-  const _TabBarBottomLinePainter({
-    required this.backgroundColor,
-    required this.borderColor,
-  });
-
-  final Color backgroundColor;
-  final Color borderColor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()..color = backgroundColor,
-    );
-    final linePaint = Paint()
-      ..color = borderColor
-      ..strokeWidth = 1;
-    final y = size.height - 0.5;
-    canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
-  }
-
-  @override
-  bool shouldRepaint(_TabBarBottomLinePainter oldDelegate) =>
-      backgroundColor != oldDelegate.backgroundColor ||
-      borderColor != oldDelegate.borderColor;
-}
-
-class _Win11ActiveTabPainter extends CustomPainter {
-  const _Win11ActiveTabPainter({
-    required this.fillColor,
-    required this.borderColor,
-    required this.topGap,
-    required this.leftTopRadius,
-    required this.rightTopRadius,
-    required this.leftFootRadius,
-    required this.rightFootRadius,
-  });
-
-  final Color fillColor;
-  final Color borderColor;
-  final double topGap;
-  final double leftTopRadius;
-  final double rightTopRadius;
-  final double leftFootRadius;
-  final double rightFootRadius;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    final lf = leftFootRadius;
-    final rf = rightFootRadius;
-    final lr = leftTopRadius;
-    final rr = rightTopRadius;
-    final top = topGap;
-    final bottom = h;
-
-    // 完整填充路径（贴紧底边以自然遮盖顶栏底部的 1px 分割线）
-    final fillPath = Path()
-      ..moveTo(0, bottom)
-      ..quadraticBezierTo(lf, bottom, lf, bottom - lf)
-      ..lineTo(lf, top + lr)
-      ..quadraticBezierTo(lf, top, lf + lr, top)
-      ..lineTo(w - rf - rr, top)
-      ..quadraticBezierTo(w - rf, top, w - rf, top + rr)
-      ..lineTo(w - rf, bottom - rf)
-      ..quadraticBezierTo(w - rf, bottom, w, bottom)
-      ..close();
-
-    canvas.drawPath(
-      fillPath,
-      Paint()
-        ..color = fillColor
-        ..style = PaintingStyle.fill,
-    );
-
-    // 开放底边的 1px 外轮廓描边（对齐底栏 0.5px 水平分割线）
-    final strokeBottom = bottom - 0.5;
-    final strokePath = Path()
-      ..moveTo(0, strokeBottom)
-      ..quadraticBezierTo(lf - 0.5, strokeBottom, lf - 0.5, strokeBottom - lf)
-      ..lineTo(lf - 0.5, top + lr)
-      ..quadraticBezierTo(lf - 0.5, top + 0.5, lf + lr, top + 0.5)
-      ..lineTo(w - rf - rr, top + 0.5)
-      ..quadraticBezierTo(w - rf + 0.5, top + 0.5, w - rf + 0.5, top + rr)
-      ..lineTo(w - rf + 0.5, strokeBottom - rf)
-      ..quadraticBezierTo(w - rf + 0.5, strokeBottom, w, strokeBottom);
-
-    canvas.drawPath(
-      strokePath,
-      Paint()
-        ..color = borderColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_Win11ActiveTabPainter oldDelegate) =>
-      fillColor != oldDelegate.fillColor ||
-      borderColor != oldDelegate.borderColor ||
-      topGap != oldDelegate.topGap ||
-      leftTopRadius != oldDelegate.leftTopRadius ||
-      rightTopRadius != oldDelegate.rightTopRadius ||
-      leftFootRadius != oldDelegate.leftFootRadius ||
-      rightFootRadius != oldDelegate.rightFootRadius;
-}
-
-class _SessionTabStripItem extends StatefulWidget {
-  const _SessionTabStripItem({
-    required this.stripeKey,
-    required this.active,
-    required this.flushLeft,
-    required this.showTrailingDivider,
-    required this.onTap,
-    this.onSecondaryTapUp,
-    required this.child,
-  });
-
-  final Key stripeKey;
-  final bool active;
-  final bool flushLeft;
-  final bool showTrailingDivider;
-  final VoidCallback onTap;
-  final GestureTapUpCallback? onSecondaryTapUp;
-  final Widget child;
-
-  @override
-  State<_SessionTabStripItem> createState() => _SessionTabStripItemState();
-}
-
-class _SessionTabStripItemState extends State<_SessionTabStripItem> {
-  static const double _kTopGap = 4;
-  static const double _kTopRadius = 7;
-  static const double _kFirstLeftTopRadius = 6;
-  static const double _kFootRadius = 6;
-  static const double _kFirstLeftFootRadius = 4;
-
-  bool _hovered = false;
-  bool _pressed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.fluentTokens;
-    final leftFoot = widget.flushLeft ? _kFirstLeftFootRadius : _kFootRadius;
-    const rightFoot = _kFootRadius;
-    final inactiveBg = _pressed
-        ? tokens.bgActive
-        : _hovered
-        ? tokens.bgHover
-        : _kTransparent;
-
-    // 激活态与未激活态使用完全一致的内容内边距，切换时图标与文本零移位。
-    final paddedChild = Padding(
-      padding: EdgeInsets.fromLTRB(
-        leftFoot + 10,
-        _kTopGap,
-        rightFoot + 4,
-        0,
-      ),
-      child: Center(widthFactor: 1.0, child: widget.child),
-    );
-
-    final content = Stack(
-      alignment: Alignment.center,
-      children: [
-        if (widget.active)
-          Positioned.fill(
-            child: CustomPaint(
-              key: widget.stripeKey,
-              painter: _Win11ActiveTabPainter(
-                fillColor: tokens.tabFill,
-                borderColor: tokens.tabEdge,
-                topGap: _kTopGap,
-                leftTopRadius: widget.flushLeft
-                    ? _kFirstLeftTopRadius
-                    : _kTopRadius,
-                rightTopRadius: _kTopRadius,
-                leftFootRadius: leftFoot,
-                rightFootRadius: rightFoot,
-              ),
-            ),
-          )
-        else ...[
-          Positioned.fill(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(leftFoot, _kTopGap, rightFoot, 4),
-              child: DecoratedBox(
-                key: widget.stripeKey,
-                decoration: BoxDecoration(
-                  color: inactiveBg,
-                  borderRadius: FluentRadius.mdBorder,
-                ),
-              ),
-            ),
-          ),
-          if (widget.showTrailingDivider)
-            Positioned(
-              right: 0,
-              top: _kTopGap + 8,
-              bottom: 10,
-              width: 1,
-              child: ColoredBox(color: tokens.borderSubtle),
-            ),
-        ],
-        paddedChild,
-      ],
-    );
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() {
-        _hovered = false;
-        _pressed = false;
-      }),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => setState(() => _pressed = true),
-        onTapUp: (_) => setState(() => _pressed = false),
-        onTapCancel: () => setState(() => _pressed = false),
-        onTap: widget.onTap,
-        onSecondaryTapUp: widget.onSecondaryTapUp,
-        child: content,
-      ),
-    );
-  }
-}
-
-class _SessionDropPreviewOverlay extends StatelessWidget {
-  const _SessionDropPreviewOverlay({
-    required this.drop,
-    required this.paneSize,
-  });
-
-  final SessionDrop drop;
-  final Size paneSize;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.fluentTokens;
-    final rect = resolveSessionDropPreviewRect(drop, paneSize);
-    final (icon, label) = switch (drop) {
-      SessionDrop.left => (FluentAppIcons.arrowLeft, '拆分到左侧'),
-      SessionDrop.right => (FluentAppIcons.arrowRight, '拆分到右侧'),
-      SessionDrop.top => (FluentAppIcons.arrowUp, '拆分到上方'),
-      SessionDrop.bottom => (FluentAppIcons.arrowDown, '拆分到下方'),
-      SessionDrop.tabs => (FluentAppIcons.layers, '合并到标签页'),
-    };
-    final showBadge = rect.width >= 104 && rect.height >= 44;
-
-    return IgnorePointer(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          AnimatedPositioned(
-            key: const ValueKey('session-drop-preview-frame'),
-            duration: const Duration(milliseconds: 110),
-            curve: Curves.easeOutCubic,
-            left: rect.left,
-            top: rect.top,
-            width: rect.width,
-            height: rect.height,
-            child: DecoratedBox(
-              key: ValueKey('session-drop-preview-${drop.name}'),
-              decoration: BoxDecoration(
-                color: tokens.accentPrimary.withValues(
-                  alpha: tokens.isDark ? 0.18 : 0.12,
-                ),
-                borderRadius: FluentRadius.mdBorder,
-                border: Border.all(
-                  color: tokens.accentPrimary,
-                  width: 2,
-                ),
-              ),
-              child: showBadge
-                  ? Center(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: tokens.bgElevated.withValues(alpha: 0.94),
-                          borderRadius: FluentRadius.controlBorder,
-                          border: Border.all(color: tokens.accentBorder),
-                          boxShadow: [
-                            BoxShadow(
-                              color: tokens.shadowColor,
-                              blurRadius: 8,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                icon,
-                                size: 14,
-                                color: tokens.accentPrimary,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                label,
-                                style: fluentText(
-                                  size: FluentFontSizes.bodySm,
-                                  weight: FontWeight.w600,
-                                  color: tokens.textPrimary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    )
-                  : const SizedBox.shrink(),
-            ),
-          ),
-        ],
       ),
     );
   }

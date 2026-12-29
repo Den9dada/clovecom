@@ -5,7 +5,6 @@ import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:clovecom/shared/platform/core_listenable_bridge.dart';
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import 'package:clovecom_core/features/communication/application/network/interface_scan.dart';
-import 'package:clovecom_core/features/communication/application/network/nic_scanner.dart';
 import 'package:clovecom_core/features/communication/domain/interface_params.dart';
 import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
 import 'package:flutter/gestures.dart';

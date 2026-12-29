@@ -52,6 +52,7 @@ import 'session/debug_session_selection.dart';
 import 'session/session_hex_ascii_row.dart';
 import 'session/session_gutter_kernel.dart';
 import 'session/session_menu_anchor.dart';
+import 'session/session_pane_scope.dart';
 import 'session/session_pane_shell.dart';
 import 'session/session_search_bar.dart';
 
@@ -64,7 +65,7 @@ class CommunicationSessionDataView extends StatefulWidget {
     super.key,
     required this.session,
     required this.saveDisplay,
-    required this.layoutMenu,
+    this.layoutMenu = const [],
     this.commands,
     this.onZoomDelta,
   });
@@ -262,6 +263,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
       widget.commands?.addListener(_onShellCommand);
     }
     if (oldWidget.session == session) return;
+    _cancelDrag();
     oldWidget.session.removeListener(_refresh);
     _debug.removeListener(_onDebugControllerChanged);
     _debug = DebugSessionController.of(session);
@@ -358,7 +360,10 @@ class _DataViewState extends State<CommunicationSessionDataView>
     final protocols = library?.savedProtocols ?? const <ProtocolDefinition>[];
     if (protocols.isEmpty) {
       if (mounted) {
-        showFluentToast('协议库中暂无已保存的解析协议，请先在协议编辑页保存', kind: FluentToastKind.warning);
+        showFluentToast(
+          '协议库中暂无已保存的解析协议，请先在协议编辑页保存',
+          kind: FluentToastKind.warning,
+        );
       }
       return;
     }
@@ -384,10 +389,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
           ),
         ),
         actions: [
-          FluentButton(
-            label: '取消',
-            onPressed: () => Navigator.pop(context),
-          ),
+          FluentButton(label: '取消', onPressed: () => Navigator.pop(context)),
         ],
       ),
     );
@@ -398,8 +400,17 @@ class _DataViewState extends State<CommunicationSessionDataView>
     _chromeChanges.value++;
   }
 
+  void _cancelDrag() {
+    _pendingLocalSeekFraction = null;
+    if (!_draggingScrollbar) return;
+    _debug.endHistoryDrag(atTail: false);
+    _historyThumbModel.endDrag();
+    _scrollbarPreview.value = null;
+  }
+
   @override
   void dispose() {
+    _cancelDrag();
     _debug.clearPendingSeek();
     widget.commands?.removeListener(_onShellCommand);
     _debug.removeListener(_onDebugControllerChanged);
@@ -616,7 +627,8 @@ class _DataViewState extends State<CommunicationSessionDataView>
   void _syncTailLayout(ScrollMetrics metrics) {
     if (_tailSyncScheduled) return;
     // 历史定位后，窗口放大或行高缩小时，中心行以下可能不再铺满视口。
-    final checkGap = !_following && _center != null && metrics.extentAfter < 0.5;
+    final checkGap =
+        !_following && _center != null && metrics.extentAfter < 0.5;
     final action = _anchorModel.evaluateTailTransition(
       tailLayout: _tailLayout,
       following: _following,
@@ -907,9 +919,11 @@ class _DataViewState extends State<CommunicationSessionDataView>
         return true;
       case DebugTailAction.follow:
         if (dragEnded) _towardsOlder = false;
+        final controller = _debug;
         final generation = _generation;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted ||
+              controller != _debug ||
               _draggingScrollbar ||
               _scrollbarPreview.value != null ||
               _towardsOlder != false ||
@@ -1022,17 +1036,10 @@ class _DataViewState extends State<CommunicationSessionDataView>
   ({int first, int last})? get _historyRange => _debug.windowRange;
 
   void _seekFraction(double fraction, int first, int last) {
-    final plan = _debug.beginSeekToFraction(
-      fraction,
-      first: first,
-      last: last,
-    );
+    final plan = _debug.beginSeekToFraction(fraction, first: first, last: last);
     if (plan.returnToLatest) {
       _scrollbarPreview.value = 1;
-      // 拖拽中途滑到底部绝不重建视口壳，等松手 _endHistoryDrag 时再切回跟底。
-      if (!_draggingScrollbar && !_following) {
-        _returnToLatest();
-      }
+      // 点击与拖动都交由松手路径统一处理。
       return;
     }
     _scrollbarPreview.value = fraction;
@@ -1083,7 +1090,10 @@ class _DataViewState extends State<CommunicationSessionDataView>
     }
     final row = _mountedRows[rowId]?.findRenderObject();
     final viewport = _viewportKey.currentContext?.findRenderObject();
-    if (row is! RenderBox || !row.attached || !row.hasSize || viewport is! RenderBox) {
+    if (row is! RenderBox ||
+        !row.attached ||
+        !row.hasSize ||
+        viewport is! RenderBox) {
       return false;
     }
     final leadingEdge = row.localToGlobal(Offset.zero, ancestor: viewport).dy;
@@ -1145,9 +1155,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
         if (!mounted || generation != _generation) return;
         if (landed) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted &&
-                generation == _generation &&
-                !_draggingScrollbar) {
+            if (mounted && generation == _generation && !_draggingScrollbar) {
               _scrollbarPreview.value = null;
               _checkEdges();
             }
@@ -1166,7 +1174,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
     _requestHistorySeek();
   }
 
-  bool _draggingScrollbar = false;
+  bool get _draggingScrollbar => _debug.draggingHistory;
   bool _hoveringScrollbar = false;
   final StableScrollbarThumbModel _historyThumbModel =
       StableScrollbarThumbModel();
@@ -1214,10 +1222,10 @@ class _DataViewState extends State<CommunicationSessionDataView>
     if (pendingLocal != null) {
       _applyLocalSeek(pendingLocal);
     }
-    _draggingScrollbar = false;
+    final action = _debug.endHistoryDrag(atTail: endedAtTail);
     _historyThumbModel.endDrag();
     _chromeChanges.value++;
-    if (endedAtTail && _debug.canResumeFollow) {
+    if (action == DebugTailAction.follow) {
       _scrollbarPreview.value = null;
       _returnToLatest();
       return;
@@ -1439,9 +1447,8 @@ class _DataViewState extends State<CommunicationSessionDataView>
                   _endHistoryDrag();
                 },
                 onVerticalDragStart: (event) {
-                  _scroll.cancelPendingWheel();
-                  _wheelRemainder = 0;
-                  _draggingScrollbar = true;
+                  _debug.beginHistoryDrag();
+                  _prepareScrollForSeek();
                   _historyThumbModel.beginDrag(fallbackThumbLength: thumb);
                   _scrollbarPreview.value = fraction;
                   _chromeChanges.value++;
@@ -1478,8 +1485,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
                         duration: const Duration(milliseconds: 140),
                         curve: Curves.easeOutCubic,
                         padding: EdgeInsets.symmetric(
-                          horizontal:
-                              (_hoveringScrollbar || _draggingScrollbar)
+                          horizontal: (_hoveringScrollbar || _draggingScrollbar)
                               ? 2.0
                               : 3.5,
                         ),
@@ -1747,7 +1753,9 @@ class _DataViewState extends State<CommunicationSessionDataView>
         _returnToLatest(preserveSelection: false, follow: display.follow);
       }
     } catch (error) {
-      if (mounted) showFluentToast('清空历史失败：$error', kind: FluentToastKind.error);
+      if (mounted) {
+        showFluentToast('清空历史失败：$error', kind: FluentToastKind.error);
+      }
     }
   }
 
@@ -1859,6 +1867,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
       updateFrameGap: _updateFrameGapInline,
       clearHistory: _clear,
       isMounted: () => mounted,
+      layoutActions: SessionPaneScope.layoutActionsOf(context),
       layoutMenu: widget.layoutMenu,
       onModeChanged: (mode) {
         if (widget.commands != null) {
@@ -2132,7 +2141,9 @@ class _DataViewState extends State<CommunicationSessionDataView>
       padding: gutterMetrics.pad,
       timestampWidth: display.timestamps ? gutterMetrics.timestampWidth : null,
       numberWidth: display.lineNumbers ? gutterMetrics.lineNumberWidth : null,
-      directionWidth: display.directionMarks ? gutterMetrics.directionWidth : null,
+      directionWidth: display.directionMarks
+          ? gutterMetrics.directionWidth
+          : null,
       timestampMillis: display.timestampMillis,
       arrows: display.directionArrows,
       hex: display.hex,
@@ -2332,10 +2343,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
     return terminalPlainText(data);
   }
 
-  Widget _dataRow(
-    SessionDisplayRow row,
-    _SessionRowStyle style,
-  ) {
+  Widget _dataRow(SessionDisplayRow row, _SessionRowStyle style) {
     final cells = _gutterCells(row, style);
     final data = _projection.textFor(
       row,
@@ -2715,7 +2723,10 @@ class _SessionSelectionDelegate
     if (currentSelectionStartIndex == -1 || currentSelectionEndIndex == -1) {
       return;
     }
-    final start = math.min(currentSelectionStartIndex, currentSelectionEndIndex);
+    final start = math.min(
+      currentSelectionStartIndex,
+      currentSelectionEndIndex,
+    );
     final end = math.max(currentSelectionStartIndex, currentSelectionEndIndex);
     for (var i = start; i <= end; i++) {
       _hasReceivedStartEvent.add(selectables[i]);

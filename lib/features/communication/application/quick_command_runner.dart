@@ -38,10 +38,9 @@ class QuickCommandRunner extends ChangeNotifier {
   QuickCommandRunner({
     required this.catalog,
     required this.sessions,
-    TerminalInputWriter? terminalInputWriter,
+    this._terminalInputWriter,
     Future<bool> Function(String path)? fileExists,
-  }) : _terminalInputWriter = terminalInputWriter,
-       _fileExists = fileExists ?? ((path) => File(path).exists());
+  }) : _fileExists = fileExists ?? ((path) => File(path).exists());
 
   final QuickCommandCatalog catalog;
   final CommunicationSessions sessions;

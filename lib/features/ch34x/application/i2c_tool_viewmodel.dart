@@ -418,7 +418,9 @@ class I2cToolViewModel extends ChangeNotifier {
   void selectRegister(int regIndex) {
     if (_registerMap == null ||
         regIndex < 0 ||
-        regIndex >= _registerMap!.registers.length) return;
+        regIndex >= _registerMap!.registers.length) {
+      return;
+    }
     _selectedRegisterIndex = regIndex;
     notifyListeners();
   }

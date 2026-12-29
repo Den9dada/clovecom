@@ -281,12 +281,18 @@ class _ConnectionLifecycle {
         .driver(c.definition.driverId)
         .reconnectMaxDelay(c.definition)
         .inMilliseconds;
-    final delay = Duration(
-      milliseconds:
-          (retryBase.inMilliseconds *
+    // 烧录/复位引起的瞬时断连首次重连礼让至 maxMs（生产默认 2s），
+    // 为任意外部烧录工具留出完整下载窗口，避免中途抢占探针。
+    final politeFirstTransient =
+        lifecycle.transientReconnecting &&
+        lifecycle.retryAttempt == 0 &&
+        retryBase.inMilliseconds >= 200;
+    final delayMs = politeFirstTransient
+        ? maxMs
+        : (retryBase.inMilliseconds *
                   (1 << lifecycle.retryAttempt.clamp(0, 16)))
-              .clamp(retryBase.inMilliseconds, maxMs),
-    );
+              .clamp(retryBase.inMilliseconds, maxMs);
+    final delay = Duration(milliseconds: delayMs);
     lifecycle.retryAttempt++;
     lifecycle.retry?.cancel();
     lifecycle.retry = Timer(delay, () {

@@ -16,10 +16,9 @@ class SerialPortScan {
 /// 纯 Dart Win32 串口接口扫描器（零 Flutter SDK 依赖），供 CLI 与 GUI 共用。
 class SerialPortScanner {
   const SerialPortScanner({
-    Future<List<PortDetailInfo>> Function() scanNative = _scanWin32,
-    Future<List<PortDetailInfo>> Function() scanBackup = _scanFallback,
-  }) : _scanNative = scanNative,
-       _scanBackup = scanBackup;
+    this._scanNative = _scanWin32,
+    this._scanBackup = _scanFallback,
+  });
 
   final Future<List<PortDetailInfo>> Function() _scanNative;
   final Future<List<PortDetailInfo>> Function() _scanBackup;

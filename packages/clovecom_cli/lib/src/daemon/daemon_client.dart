@@ -196,9 +196,9 @@ class DaemonClient {
     'session': session,
     if (target != null && target.isNotEmpty) 'target': target,
     'bytesBase64': base64Encode(bytes),
-    if (periodMs != null) 'periodMs': periodMs,
-    if (count != null) 'count': count,
-    if (durationMs != null) 'durationMs': durationMs,
+    'periodMs': ?periodMs,
+    'count': ?count,
+    'durationMs': ?durationMs,
     'waitMs': waitMs,
     if (expectBytes != null) 'expectBase64': base64Encode(expectBytes),
   });

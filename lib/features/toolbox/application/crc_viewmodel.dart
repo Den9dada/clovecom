@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -355,8 +354,9 @@ class CrcViewModel extends ChangeNotifier {
 
   static List<int>? _decode(_CrcSource source) {
     if (source.hex case final text?) return _parseHex(text);
-    if (source.ascii case final text?)
+    if (source.ascii case final text?) {
       return text.isEmpty ? null : text.codeUnits;
+    }
     return null;
   }
 

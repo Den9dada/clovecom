@@ -104,7 +104,7 @@ class I2cRegisterWriter {
     sheet.writeln('<sheetData>');
     for (final entry in cells.entries) {
       final row = entry.key;
-      final rowCells = entry.value as List<_CellData>;
+      final rowCells = entry.value;
       sheet.writeln('<row r="$row">');
       for (final cell in rowCells) {
         if (cell.isString) {
@@ -122,7 +122,7 @@ class I2cRegisterWriter {
 
     // ─── 7. Zip 压缩 ─────────────────────────────
     final encoded = ZipEncoder().encode(archive);
-    return Uint8List.fromList(encoded!);
+    return Uint8List.fromList(encoded);
   }
 
   // ─── 构建单元格数据 ──────────────────────────────────────
@@ -245,11 +245,6 @@ class I2cRegisterWriter {
     final file = ArchiveFile(path, data.length, data);
     // xlsx 文件内容必须使用 UTF-8 且在 zip 中标记
     return file;
-  }
-
-  String _dateString() {
-    final now = DateTime.now();
-    return '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
   }
 
   String _xmlEscape(String s) {

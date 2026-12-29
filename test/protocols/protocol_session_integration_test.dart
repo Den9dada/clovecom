@@ -8,7 +8,6 @@ import 'package:clovecom/features/communication/application/communication_sessio
 import 'package:clovecom/features/communication/application/session_history.dart';
 import 'package:clovecom/features/communication/application/session_send_controller.dart';
 import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
-import 'package:clovecom/features/lua/lua.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
 import 'package:clovecom_core/shared/transport/recording.dart';
 import 'package:flutter_test/flutter_test.dart';

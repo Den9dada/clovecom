@@ -12,6 +12,7 @@ import '../../../../shared/platform/file_dialogs.dart';
 import '../../application/communication_sessions.dart';
 import '../../application/terminal/terminal_engine.dart';
 import '../session/session_context_menu.dart';
+import '../session/session_pane_scope.dart';
 import '../session/session_menu_anchor.dart';
 import '../session/session_pane_shell.dart';
 import '../session/session_search_bar.dart';
@@ -34,7 +35,7 @@ class TerminalSessionView extends StatefulWidget {
     required this.session,
     required this.connection,
     required this.saveDisplay,
-    required this.layoutMenu,
+    this.layoutMenu = const [],
     this.commands,
     this.onZoomDelta,
     this.engineFactory,
@@ -1178,6 +1179,7 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
       ),
     ],
     onRecoverHistory: () => unawaited(widget.session.history.recover()),
+    layoutActions: SessionPaneScope.layoutActionsOf(context),
     layoutMenu: widget.layoutMenu,
   );
 }

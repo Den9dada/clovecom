@@ -4,9 +4,7 @@ import 'dart:typed_data';
 
 import '../../../shared/platform/observable.dart';
 
-import '../../../shared/transport/connection_definition.dart';
 import '../../../shared/transport/recording.dart';
-import 'communication_send.dart';
 import 'communication_transport.dart';
 
 /// 可绑定到 [ConnectionChannel] 的独占任务作用域（如协议任务）。

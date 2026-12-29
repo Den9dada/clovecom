@@ -362,6 +362,10 @@ Future<void> _generateGhosttyVt(Uri root, Uri? libclang) {
     visitors: [
       Visitor(
         func: (node) => node.isIncluded = functions.contains(node.originalName),
+        // 保留原生联合体的 ABI 填充，仅调整 Dart 字段名。
+        field: (node) {
+          if (node.originalName == '_padding') node.name = 'abiPadding';
+        },
         struct: (node) => node.isIncluded = structs.contains(node.originalName),
         enumClass: (node) => node.isIncluded = enums.contains(node.originalName),
         macroConstant: (node) =>

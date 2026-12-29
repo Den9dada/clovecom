@@ -10,7 +10,6 @@ import 'package:clovecom_core/features/communication/application/communication_t
 import 'package:clovecom_core/features/communication/application/network/interface_scan.dart';
 import 'package:clovecom_core/features/communication/domain/interface_params.dart';
 import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
-import 'package:clovecom/features/lua/lua.dart';
 import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
 import 'package:flutter_test/flutter_test.dart';
 

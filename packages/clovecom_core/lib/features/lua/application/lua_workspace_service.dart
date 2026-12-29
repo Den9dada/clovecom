@@ -31,13 +31,11 @@ class LuaWorkspaceService extends CoreChangeNotifier {
     required this.scriptStore,
     required this.runtime,
     this.activeInteractionLeaseHolders,
-    bool Function(String id)? isInteractionReferenced,
-    CoreListenable? interactionLeaseChanges,
+    this._isInteractionReferenced,
+    this._interactionLeaseChanges,
     Future<List<ScriptDiagnostic>> Function(InteractionProtocol protocol)?
     validateInteractionProtocol,
-  }) : _isInteractionReferenced = isInteractionReferenced,
-       _interactionLeaseChanges = interactionLeaseChanges,
-       _validateInteractionProtocol =
+  }) : _validateInteractionProtocol =
            validateInteractionProtocol ?? runtime.validate {
     _interactionLeaseChanges?.addListener(_notify);
     scriptStore.addListener(_syncFromStore);

@@ -6,16 +6,20 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
+
 import '../../protocol_editor/protocol_editor.dart';
+
 import 'package:clovecom_core/features/communication/application/serial/serial_write_result.dart';
 import 'package:clovecom_core/shared/platform/configuration_file.dart';
 import 'package:clovecom_core/shared/transport/recording.dart';
 import 'package:clovecom_core/features/communication/application/communication_configuration_store.dart';
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
+
 import 'debug_session_controller.dart';
 import 'session_history.dart';
 import 'session_layout.dart';
 import 'session_send_controller.dart';
+import 'session_traffic_stats.dart';
 
 export 'quick_command_catalog.dart'
     show QuickCommandSortMode, SessionQuickCommand;
@@ -362,10 +366,16 @@ class OpenCommunicationSession extends ChangeNotifier {
   List<SessionRecord>? _latestSnapshot;
   int _latestBytes = 0;
   int _cursor;
-  int receivedBytes = 0, sentBytes = 0;
-  int receivedPackets = 0, sentPackets = 0;
+  // 归零前入队的报文仍写历史，统计从此序号开始。
+  int _statisticsStart = 0;
+  int get receivedBytes => _traffic.totalRxBytes;
+  int get sentBytes => _traffic.totalTxBytes;
+  int get receivedPackets => _traffic.totalRxPackets;
+  int get sentPackets => _traffic.totalTxPackets;
   int missedInputPackets = 0;
   int serialReceiveOverruns = 0;
+  final _traffic = SessionTrafficStats();
+  SessionTrafficView get trafficStats => _traffic;
   bool _closed = false;
   bool get closed => _closed;
   ConnectionSnapshot? get connection => runtime.connectionFor(id);
@@ -484,8 +494,7 @@ class OpenCommunicationSession extends ChangeNotifier {
 
   void _onWritten(Uint8List bytes, int epoch, DateTime timestamp) {
     if (_closed) return;
-    sentPackets++;
-    sentBytes += bytes.length;
+    _traffic.recordTx(bytes.length, timestamp);
     _recordAtReceiveBoundary(
       sentPacket: RawPacket.fromInput(
         TransportInput.takeOwned(bytes),
@@ -545,7 +554,7 @@ class OpenCommunicationSession extends ChangeNotifier {
         final lostUntil = through < _input.first ? through : _input.first;
         final count = lostUntil - _cursor;
         _cursor = lostUntil;
-        missedInputPackets += count;
+        missedInputPackets += (lostUntil - _statisticsStart).clamp(0, count);
         _record(SessionRecord(null, notice: '历史缺口：页内缓冲覆盖了 $count 条记录'));
       } else {
         // 同一发送回执或缺口之前连续消费，批次内无需重复检查边界。
@@ -562,9 +571,10 @@ class OpenCommunicationSession extends ChangeNotifier {
   }
 
   void _acceptReceived(RawPacket packet) {
+    if (_cursor >= _statisticsStart) {
+      _traffic.recordRx(packet.bytes.length, packet.receivedAt);
+    }
     _cursor++;
-    receivedPackets++;
-    receivedBytes += packet.bytes.length;
     _remember(history.appendPacket(packet));
   }
 
@@ -587,14 +597,16 @@ class OpenCommunicationSession extends ChangeNotifier {
   /// 通知观察该会话的视图刷新显示配置投影（例如外部协议删除触发回退时）。
   void notifyDisplayChanged() => _changed();
 
-  /// 复位本会话的收发字节、包数及异常丢包计数。
-  void resetStatistics() {
-    receivedBytes = 0;
-    sentBytes = 0;
-    receivedPackets = 0;
-    sentPackets = 0;
+  void _resetStatistics() {
+    _statisticsStart = _input.next;
     missedInputPackets = 0;
     serialReceiveOverruns = 0;
+    _traffic.clear();
+  }
+
+  /// 复位本会话的收发字节、包数及异常丢包计数。
+  void resetStatistics() {
+    _resetStatistics();
     _changed();
   }
 
@@ -603,12 +615,7 @@ class OpenCommunicationSession extends ChangeNotifier {
     _input.clear();
     _recordBoundaries.clear();
     _boundaryBytes = 0;
-    receivedBytes = 0;
-    sentBytes = 0;
-    receivedPackets = 0;
-    sentPackets = 0;
-    missedInputPackets = 0;
-    serialReceiveOverruns = 0;
+    _resetStatistics();
     _latest.clear();
     _latestSnapshot = null;
     _latestBytes = 0;
@@ -641,6 +648,7 @@ class OpenCommunicationSession extends ChangeNotifier {
     }
     _latest.clear();
     _latestSnapshot = null;
+    _traffic.clear();
     draft = '';
     dispose();
     await history.close();
@@ -684,10 +692,7 @@ class CommunicationSessions extends ChangeNotifier {
   StreamSubscription<ProtocolDeletedEvent>? _protocolDeletedSub;
   ProtocolLibrary? get protocolLibrary => _protocolLibrary;
 
-  void emitNotice(
-    String message, {
-    required CommunicationNoticeKind kind,
-  }) {
+  void emitNotice(String message, {required CommunicationNoticeKind kind}) {
     if (_disposed || _notices.isClosed) return;
     _notices.add(CommunicationNotice(message, kind: kind));
   }
@@ -774,6 +779,7 @@ class CommunicationSessions extends ChangeNotifier {
       );
     }
   }
+
   late final Future<void> ready;
   late final StreamSubscription<RawPacket> _receive;
   late final VoidCallback _detachReceiver;
@@ -793,7 +799,8 @@ class CommunicationSessions extends ChangeNotifier {
   bool get initialized => _ready;
   String? outputError;
   bool _layoutWritable = true;
-  SessionLayout layout = SessionGroup();
+  final _groups = SessionGroupLayout();
+  SessionLayout get layout => _groups.root;
   SessionWorkspaceLayout _workspaceLayout = const SessionWorkspaceLayout();
   SessionWorkspaceLayout get workspaceLayout => _workspaceLayout;
   Map<String, ConnectionSnapshot> connections = {};
@@ -876,7 +883,7 @@ class CommunicationSessions extends ChangeNotifier {
             throw FormatException('会话布局中的 $key 必须是 JSON 对象');
           }
         }
-        layout = SessionLayout.fromJson(json['layout']) ?? SessionGroup();
+        _groups.restore(json['layout']);
         _workspaceLayout = SessionWorkspaceLayout.fromJson(json['workspace']);
         if (json['tagColors'] case final Map<String, dynamic> colors) {
           for (final entry in colors.entries) {
@@ -895,6 +902,7 @@ class CommunicationSessions extends ChangeNotifier {
         }
         if (json['display'] case final Map<String, dynamic> settings) {
           for (final entry in settings.entries) {
+            if (_opened.containsKey(entry.key)) continue;
             if (entry.value case final Map<String, dynamic> display) {
               _display[entry.key] = SessionDisplay(defaults())
                 ..restore(display);
@@ -909,17 +917,17 @@ class CommunicationSessions extends ChangeNotifier {
     if (_disposed) return;
     _ready = true;
     _refreshConnections();
-    final restored = <String>{};
-    for (final group in layout.groups.toList()) {
-      for (final id in group.tabs.toList()) {
-        if (!connections.containsKey(id) || !restored.add(id)) {
-          group.remove(id);
-        } else {
-          _create(id);
-        }
+    final restored = _groups.retainConnections(connections.containsKey);
+    // 布局读取期间已经打开的会话保留其记录器、待处理输入和统计。
+    for (final id in _opened.keys) {
+      if (connections.containsKey(id) && !restored.contains(id)) {
+        _groups.attach(layout.groups.first, id);
       }
     }
-    _normalize();
+    for (final id in restored) {
+      if (!_opened.containsKey(id)) _create(id);
+    }
+    _syncActiveSession(preferSessionId: _activeSessionId);
     _sync();
     unawaited(
       _historyRoot().then<void>((_) {}, onError: (Object _, StackTrace _) {}),
@@ -1071,26 +1079,63 @@ class CommunicationSessions extends ChangeNotifier {
     );
   }
 
-  void _normalize() => layout = layout.pruneEmpty() ?? SessionGroup();
+  /// 统一维护 `_activeSessionId` 与所属会话组 `active` 的单一真相源不变量。
+  void _syncActiveSession({
+    String? preferSessionId,
+    SessionGroup? preferGroup,
+  }) {
+    if (preferSessionId != null && _opened.containsKey(preferSessionId)) {
+      final owner = layout.groupOf(preferSessionId);
+      if (owner != null) {
+        _groups.activate(owner, preferSessionId);
+        _activeSessionId = preferSessionId;
+        return;
+      }
+    }
+    if (preferGroup != null && layout.groups.contains(preferGroup)) {
+      final candidate = preferGroup.active;
+      if (candidate != null && _opened.containsKey(candidate)) {
+        _activeSessionId = candidate;
+        return;
+      }
+    }
+    final current = _activeSessionId;
+    if (current != null &&
+        _opened.containsKey(current) &&
+        layout.groupOf(current) != null) {
+      return;
+    }
+    for (final group in layout.groups) {
+      final id = group.active;
+      if (id != null && _opened.containsKey(id)) {
+        _activeSessionId = id;
+        return;
+      }
+    }
+    _activeSessionId = null;
+  }
 
   void open(String id, SessionGroup group) {
     if (_disposed || !layout.groups.contains(group)) return;
     final connection = runtime.connectionFor(id);
     if (connection == null) return;
     if (_opened.containsKey(id)) {
-      activate(
-        layout.groups.firstWhere((element) => element.tabs.contains(id)),
-        id,
-      );
+      final owner = layout.groupOf(id);
+      if (owner != null) activate(owner, id);
       return;
     }
+    final previousActive = group.active;
+    if (!_groups.attach(group, id)) return;
     connections[id] = connection;
     _create(id);
-    group.add(id);
+    _syncActiveSession(preferSessionId: id);
+    if (previousActive != null && previousActive != id) {
+      _opened[previousActive]?.trimBackgroundMemory();
+    }
     _changed();
   }
 
-  /// 当前激活的已打开通信会话（优先返回最近激活的标签，否则取首个非空会话组）。
+  /// 当前激活的已打开通信会话（与当前聚焦会话组保持严格一致）。
   OpenCommunicationSession? get activeSession {
     final preferred = _activeSessionId;
     if (preferred != null && _opened.containsKey(preferred)) {
@@ -1103,11 +1148,34 @@ class CommunicationSessions extends ChangeNotifier {
     return null;
   }
 
+  /// 当前聚焦的会话组（单一真相源）。
+  SessionGroup? get activeGroup {
+    final activeId = activeSession?.id;
+    if (activeId != null) {
+      final owner = layout.groupOf(activeId);
+      if (owner != null) return owner;
+    }
+    return layout.groups.firstOrNull;
+  }
+
+  /// 在当前聚焦的会话组内循环切换标签（供 Ctrl+Tab / Ctrl+Shift+Tab 调用）。
+  bool cycleInActiveGroup({bool reverse = false}) {
+    final group = activeGroup;
+    if (group == null || group.tabs.length <= 1) return false;
+    final current = group.active == null
+        ? 0
+        : group.tabs.indexOf(group.active!);
+    final base = current < 0 ? 0 : current;
+    final next =
+        (base + (reverse ? -1 : 1) + group.tabs.length) % group.tabs.length;
+    activate(group, group.tabs[next]);
+    return true;
+  }
+
   void activate(SessionGroup group, String id) {
-    if (!group.tabs.contains(id)) return;
     final previousActive = group.active;
+    if (!_groups.activate(group, id)) return;
     final changed = previousActive != id || _activeSessionId != id;
-    group.active = id;
     _activeSessionId = id;
     if (previousActive != null && previousActive != id) {
       _opened[previousActive]?.trimBackgroundMemory();
@@ -1149,10 +1217,8 @@ class CommunicationSessions extends ChangeNotifier {
     final session = _opened.remove(id);
     if (session == null) return;
     _pendingInput.remove(id);
-    for (final group in layout.groups) {
-      group.remove(id);
-    }
-    _normalize();
+    final owner = _groups.detach(id);
+    _syncActiveSession(preferGroup: owner);
     final released = _release(session, stopTasks: true);
     _changed();
     await released;
@@ -1174,79 +1240,37 @@ class CommunicationSessions extends ChangeNotifier {
 
   /// 未指定方向时仅判断目标组是否存在可用落点。
   bool canDrop(String id, SessionGroup target, [SessionDrop? drop]) =>
-      _resolveMove(id, target, drop)?.activateOnly == false;
-
-  ({SessionGroup source, bool activateOnly})? _resolveMove(
-    String id,
-    SessionGroup target,
-    SessionDrop? drop,
-  ) {
-    if (!_opened.containsKey(id) || !layout.groups.contains(target)) {
-      return null;
-    }
-    final source = layout.groups.where((g) => g.tabs.contains(id)).firstOrNull;
-    if (source == null) return null;
-    if (identical(source, target)) {
-      // 同组激活不改变布局，不显示拖放预测框。
-      if (drop == SessionDrop.tabs) return (source: source, activateOnly: true);
-      if (source.tabs.length <= 1) return null;
-    }
-    if (drop != null &&
-        source.tabs.length == 1 &&
-        layout.isAdjacentInDirection(source, target, drop)) {
-      return null;
-    }
-    return (source: source, activateOnly: false);
-  }
+      _opened.containsKey(id) && _groups.canDrop(id, target, drop);
 
   void move(String id, SessionGroup target, SessionDrop drop) {
-    // 拖放期间布局可能变化，提交时以当前布局重新判断。
-    final move = _resolveMove(id, target, drop);
-    if (move == null) return;
-    if (move.activateOnly) {
-      activate(target, id);
-      return;
+    if (!_opened.containsKey(id)) return;
+    switch (_groups.move(id, target, drop)) {
+      case SessionMove.rejected:
+        return;
+      case SessionMove.activate:
+        activate(target, id);
+      case SessionMove.moved:
+        _syncActiveSession(preferSessionId: id);
+        _changed();
     }
-    move.source.remove(id);
-    if (drop == SessionDrop.tabs) {
-      target.add(id);
-    } else {
-      final newGroup = SessionGroup([id]);
-      final before = drop == SessionDrop.left || drop == SessionDrop.top;
-      layout = layout.replace(
-        target,
-        SessionSplit(
-          before ? newGroup : target,
-          before ? target : newGroup,
-          horizontal: drop == SessionDrop.left || drop == SessionDrop.right,
-        ),
-      );
-    }
-    _normalize();
-    _changed();
   }
 
   void merge(SessionGroup group) {
-    final target = layout.neighbor(group);
+    final target = _groups.merge(group);
     if (target == null) return;
-    final active = group.active;
-    for (final id in group.tabs.toList()) {
-      target.add(id);
-      group.remove(id);
-    }
-    target.active = active ?? target.active;
-    _normalize();
+    _syncActiveSession(preferSessionId: target.active, preferGroup: target);
     _changed();
   }
 
   void resize(SessionSplit split, double ratio) {
-    final next = ratio.clamp(0.1, 0.9);
-    if (split.ratio == next) return;
-    split.ratio = next;
-    _changed();
+    if (_groups.resize(split, ratio)) _changed();
   }
 
-  void saveSidebarLayout({double? width, bool? expanded}) {
+  void saveSidebarLayout({
+    double? width,
+    bool? expanded,
+    List<double>? weights,
+  }) {
     final previous = _workspaceLayout;
     final nextWidth = width != null && width.isFinite
         ? width.clamp(
@@ -1255,13 +1279,19 @@ class CommunicationSessions extends ChangeNotifier {
           )
         : previous.sidebarWidth;
     final nextExpanded = expanded ?? previous.sidebarExpanded;
+    final nextWeights = weights == null
+        ? previous.sidebarWeights
+        : List<double>.unmodifiable(weights.where((w) => w.isFinite && w > 0));
+    final weightsSame = listEquals(nextWeights, previous.sidebarWeights);
     if (nextWidth == previous.sidebarWidth &&
-        nextExpanded == previous.sidebarExpanded) {
+        nextExpanded == previous.sidebarExpanded &&
+        weightsSame) {
       return;
     }
     _workspaceLayout = SessionWorkspaceLayout(
       sidebarWidth: nextWidth,
       sidebarExpanded: nextExpanded,
+      sidebarWeights: nextWeights,
     );
     _changed();
   }

@@ -10,7 +10,6 @@ import 'package:clovecom_core/features/communication/application/communication_r
 import 'package:clovecom/features/communication/application/communication_sessions.dart';
 import 'package:clovecom_core/features/communication/application/communication_transport.dart';
 import 'package:clovecom/features/communication/application/quick_command_catalog.dart';
-import 'package:clovecom/features/communication/application/quick_command_catalog.dart';
 import 'package:clovecom/app/platform/app_update_preferences.dart';
 import 'package:clovecom_core/shared/platform/configuration_file.dart';
 import 'package:clovecom/shared/fluent/fluent.dart';

@@ -65,7 +65,7 @@ class CliOutput {
           'error': {
             'code': code ?? 'error',
             'message': message,
-            if (details != null) 'details': details,
+            'details': ?details,
           },
         }),
       );

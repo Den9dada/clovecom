@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:clovecom_core/clovecom_core.dart';
+import 'package:clovecom_core/features/communication/application/rtt/jlink_rtt_transport.dart';
 import 'package:clovecom_core/features/communication/application/rtt/rtt_tcp_bridge_server.dart';
 import 'package:clovecom_core/features/communication/application/rtt/rtt_virtual_terminal_parser.dart';
 import 'package:clovecom_core/features/communication/application/rtt/win32_job_object.dart';
@@ -429,6 +430,161 @@ void main() {
         expect(driver.autoReconnect(offDef), isFalse, reason: backend.name);
         expect(driver.reconnectMaxDelay(onDef), const Duration(seconds: 2));
       }
+    });
+
+    test('JlinkPostFlashRecovery 在 Flash Loader 交替暂停期间不抢连，稳定运行后两阶段渐进恢复', () {
+      final recovery = JlinkPostFlashRecovery(initiallyAttached: true);
+      int readNumUp() => 3;
+
+      // 模拟外部烧录期间 Flash Loader 交替 Halt(1) / Run(0)（不足 3 拍）
+      for (final halt in [1, 0, 0, 1, 0, 1, 0, 0, 1]) {
+        expect(
+          recovery.onIdleTick(
+            haltState: halt,
+            userRequestedHalt: false,
+            readNumUpBuffers: readNumUp,
+          ),
+          JlinkHealthAction.none,
+        );
+      }
+
+      // 烧录结束、应用连续稳定运行：前 2 拍静默等待，第 3 拍触发第 1 阶段原地重扫
+      expect(
+        recovery.onIdleTick(
+          haltState: 0,
+          userRequestedHalt: false,
+          readNumUpBuffers: readNumUp,
+        ),
+        JlinkHealthAction.none,
+      );
+      expect(
+        recovery.onIdleTick(
+          haltState: 0,
+          userRequestedHalt: false,
+          readNumUpBuffers: readNumUp,
+        ),
+        JlinkHealthAction.none,
+      );
+      expect(
+        recovery.onIdleTick(
+          haltState: 0,
+          userRequestedHalt: false,
+          readNumUpBuffers: readNumUp,
+        ),
+        JlinkHealthAction.rescanRtt,
+      );
+
+      // 若重扫后继续无数据 3 拍，即使本地缓存 numUp 仍为 3，也触发第 2 阶段完整重连
+      expect(
+        recovery.onIdleTick(
+          haltState: 0,
+          userRequestedHalt: false,
+          readNumUpBuffers: readNumUp,
+        ),
+        JlinkHealthAction.none,
+      );
+      expect(
+        recovery.onIdleTick(
+          haltState: 0,
+          userRequestedHalt: false,
+          readNumUpBuffers: readNumUp,
+        ),
+        JlinkHealthAction.none,
+      );
+      expect(
+        recovery.onIdleTick(
+          haltState: 0,
+          userRequestedHalt: false,
+          readNumUpBuffers: readNumUp,
+        ),
+        JlinkHealthAction.reconnectTarget,
+      );
+    });
+
+    test('JlinkPostFlashRecovery 排除用户主动暂停，且支持单次瞬时 SWD 异常恢复与连续错误断开', () {
+      final recovery = JlinkPostFlashRecovery(initiallyAttached: true);
+      int readNumUp() => 1;
+
+      // 用户在 CloveCOM 内手动点击暂停后恢复，不触发任何重扫/重连
+      expect(
+        recovery.onIdleTick(
+          haltState: 1,
+          userRequestedHalt: true,
+          readNumUpBuffers: readNumUp,
+        ),
+        JlinkHealthAction.none,
+      );
+      for (var i = 0; i < 6; i++) {
+        expect(
+          recovery.onIdleTick(
+            haltState: 0,
+            userRequestedHalt: false,
+            readNumUpBuffers: readNumUp,
+          ),
+          JlinkHealthAction.none,
+        );
+      }
+
+      // 单次瞬时 haltState < 0 后恢复为 0，应记入烧录恢复并在 3 拍后原地重扫
+      expect(
+        recovery.onIdleTick(
+          haltState: -1,
+          userRequestedHalt: false,
+          readNumUpBuffers: readNumUp,
+        ),
+        JlinkHealthAction.none,
+      );
+      expect(
+        recovery.onIdleTick(
+          haltState: 0,
+          userRequestedHalt: false,
+          readNumUpBuffers: readNumUp,
+        ),
+        JlinkHealthAction.none,
+      );
+      expect(
+        recovery.onIdleTick(
+          haltState: 0,
+          userRequestedHalt: false,
+          readNumUpBuffers: readNumUp,
+        ),
+        JlinkHealthAction.none,
+      );
+      expect(
+        recovery.onIdleTick(
+          haltState: 0,
+          userRequestedHalt: false,
+          readNumUpBuffers: readNumUp,
+        ),
+        JlinkHealthAction.none,
+      );
+      expect(
+        recovery.onIdleTick(
+          haltState: 0,
+          userRequestedHalt: false,
+          readNumUpBuffers: readNumUp,
+        ),
+        JlinkHealthAction.rescanRtt,
+      );
+
+      // 一旦收到新数据，恢复状态清零；连续 2 次 haltState < 0 则主动断开让出探针
+      recovery.onRxData();
+      expect(
+        recovery.onIdleTick(
+          haltState: -1,
+          userRequestedHalt: false,
+          readNumUpBuffers: readNumUp,
+        ),
+        JlinkHealthAction.none,
+      );
+      expect(
+        recovery.onIdleTick(
+          haltState: -1,
+          userRequestedHalt: false,
+          readNumUpBuffers: readNumUp,
+        ),
+        JlinkHealthAction.disconnectTarget,
+      );
     });
   });
 }

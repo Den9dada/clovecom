@@ -7,6 +7,7 @@ import '../../../../shared/fluent/fluent.dart';
 import '../../application/communication_sessions.dart';
 import '../../application/debug_session_controller.dart';
 import 'session_context_menu.dart';
+import 'session_pane_scope.dart';
 import 'session_shortcuts.dart';
 
 enum DebugDisplayToggle { wrap, hideReceive, follow }
@@ -27,7 +28,8 @@ List<FluentMenuEntry<void>> buildDebugSessionMenu({
   required String? Function(String raw) updateFrameGap,
   required Future<void> Function() clearHistory,
   required bool Function() isMounted,
-  required List<FluentMenuEntry<void>> layoutMenu,
+  SessionLayoutActions? layoutActions,
+  List<FluentMenuEntry<void>> layoutMenu = const [],
   ValueChanged<SessionViewMode>? onModeChanged,
 }) {
   final display = session.display;
@@ -146,6 +148,7 @@ List<FluentMenuEntry<void>> buildDebugSessionMenu({
     ],
     onRecoverHistory: () => unawaited(session.history.recover()),
     onModeChanged: onModeChanged,
+    layoutActions: layoutActions,
     layoutMenu: layoutMenu,
   );
 }

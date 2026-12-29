@@ -10,15 +10,14 @@ import 'session_history.dart';
 import 'session_history_search.dart';
 
 /// 调试模式历史搜索执行器签名（默认使用 `searchSessionHistory`，测试可注入假实现）。
-typedef DebugHistorySearchRunner =
-    Future<List<SessionSearchHit>> Function(
-      OpenCommunicationSession session, {
-      required String query,
-      required SessionSearchKind kind,
-      required SessionSearchDirection direction,
-      required SessionTextEncoding encoding,
-      bool Function()? isCancelled,
-    });
+typedef DebugHistorySearchRunner = Future<List<SessionSearchHit>> Function(
+  OpenCommunicationSession session, {
+  required String query,
+  required SessionSearchKind kind,
+  required SessionSearchDirection direction,
+  required SessionTextEncoding encoding,
+  bool Function()? isCancelled,
+});
 
 /// 磁盘检索落点信息。
 typedef HistorySeekLanding = ({int sequence, bool fromDisk});
@@ -31,7 +30,7 @@ typedef HistoryRestoreOutcome = ({
 });
 
 /// 调试模式视口导航状态。
-enum DebugViewportMode { liveTail, browsing, seeking, restoring }
+enum DebugViewportMode { liveTail, browsing, dragging, seeking, restoring }
 
 /// 会话数据变更后控制器返回给展示层的粗粒度视口动作。
 enum DebugSessionEventAction {
@@ -45,10 +44,9 @@ enum DebugSessionEventAction {
 /// 跨多会话视图的实时刷新帧节流调度器（可注入帧回调，便于脱离 Widget 树单测）。
 class DebugLiveFramePacer {
   DebugLiveFramePacer({
-    required void Function(VoidCallback) scheduleFrame,
-    required void Function(VoidCallback) schedulePostFrame,
-  }) : _scheduleFrame = scheduleFrame,
-       _schedulePostFrame = schedulePostFrame;
+    required this._scheduleFrame,
+    required this._schedulePostFrame,
+  });
 
   final void Function(VoidCallback) _scheduleFrame;
   final void Function(VoidCallback) _schedulePostFrame;
@@ -286,6 +284,8 @@ class DebugSessionController extends ChangeNotifier {
   bool _preloading = false;
 
   bool _following = false;
+  bool _dragging = false;
+  bool get draggingHistory => _dragging;
   int? _seekTarget;
   (int, int)? _activeSeekTarget;
   bool _seeking = false;
@@ -295,16 +295,19 @@ class DebugSessionController extends ChangeNotifier {
   int? get seekTarget => _seekTarget;
   bool get isSeeking => _seeking;
   DebugViewportMode get viewportMode {
+    if (_dragging) return DebugViewportMode.dragging;
     if (_seeking || _seekTarget != null) return DebugViewportMode.seeking;
     if (_restoring) return DebugViewportMode.restoring;
     return _following ? DebugViewportMode.liveTail : DebugViewportMode.browsing;
   }
+
   int get windowRevision => _revision;
   List<SessionRecord> get windowRecords => _window.records;
   bool get skippedReceive => _skippedReceive;
   bool get historyChanged => _historyGeneration != session.history.generation;
 
-  bool isCurrentWindow(int revision) => _revision == revision && !historyChanged;
+  bool isCurrentWindow(int revision) =>
+      _revision == revision && !historyChanged;
 
   ({int first, int last})? get windowRange {
     final diskFirst = session.history.oldestPublishedSequence;
@@ -342,12 +345,31 @@ class DebugSessionController extends ChangeNotifier {
     return _atLatest ? DebugTailAction.follow : DebugTailAction.checkEdges;
   }
 
-  bool get _atLatest => windowRecords.lastOrNull?.sequence == session.latestSequence;
+  bool get _atLatest =>
+      windowRecords.lastOrNull?.sequence == session.latestSequence;
 
   /// 滚动条明确到达末端时无需检查历史覆盖，但仍须尊重自动跟随开关。
   bool get _autoFollowEnabled => !_disposed && session.display.follow;
 
-  bool get canResumeFollow => _autoFollowEnabled && !_following;
+  bool get canResumeFollow => _autoFollowEnabled && !_following && !_dragging;
+
+  /// 新手势取代旧的跳转、补页与帧后恢复。拖动时冻结实时窗口。
+  void beginHistoryDrag() {
+    if (_disposed) return;
+    _dragging = true;
+    _following = false;
+    _restoring = false;
+    _seekTarget = null;
+    invalidateHistoryReads();
+  }
+
+  /// 明确拖至末端与滚到分页末尾不同，前者无需先补齐历史。
+  DebugTailAction endHistoryDrag({required bool atTail}) {
+    _dragging = false;
+    return atTail && canResumeFollow
+        ? DebugTailAction.follow
+        : DebugTailAction.none;
+  }
 
   /// 帧后重新核对易变状态，防止旧窗口的回调覆盖新的跳转。
   DebugTailAction recheckTail(int revision) {
@@ -387,7 +409,9 @@ class DebugSessionController extends ChangeNotifier {
 
   /// 当前窗口为空而会话已有最新记录时载入最新记录。
   bool seedLatestIfEmpty() {
-    if (_disposed || _window.records.isNotEmpty || session.latestSequence == null) {
+    if (_disposed ||
+        _window.records.isNotEmpty ||
+        session.latestSequence == null) {
       return false;
     }
     _replaceWindowInternal(session.latest);
@@ -432,7 +456,8 @@ class DebugSessionController extends ChangeNotifier {
         _activeSeekTarget = (target, generation);
         try {
           var landed =
-              isCurrentWindow(generation) && tryJumpInMemory(target, generation);
+              isCurrentWindow(generation) &&
+              tryJumpInMemory(target, generation);
           if (!landed && isCurrentWindow(generation)) {
             final page = await _seekOnDisk(
               target,
@@ -490,7 +515,10 @@ class DebugSessionController extends ChangeNotifier {
   }
 
   /// 打开或切换会话视口时统一初始化状态机，返回是否需要恢复历史锚点。
-  ({bool shouldRestore, ({int sequence, int byteOffset, double offset})? anchor})
+  ({
+    bool shouldRestore,
+    ({int sequence, int byteOffset, double offset})? anchor,
+  })
   prepareOpenView() {
     resetWindow();
     if (session.historyAnchor case final anchor?) {
@@ -509,9 +537,7 @@ class DebugSessionController extends ChangeNotifier {
   }
 
   /// 统一裁决会话数据/发布事件对应的视口动作，收敛状态迁移不变量。
-  DebugSessionEventAction onSessionEvent({
-    required bool isLoading,
-  }) {
+  DebugSessionEventAction onSessionEvent({required bool isLoading}) {
     if (_disposed) return DebugSessionEventAction.none;
     if (historyChanged) {
       resume();
@@ -539,6 +565,7 @@ class DebugSessionController extends ChangeNotifier {
   void resetWindow({bool? follow}) {
     if (_disposed) return;
     _seekTarget = null;
+    _dragging = false;
     _restoring = false;
     _following = follow ?? session.display.follow;
     _resetHistoryState();
@@ -548,6 +575,8 @@ class DebugSessionController extends ChangeNotifier {
   void enterLiveFollow() {
     if (_disposed) return;
     _paused = false;
+    _dragging = false;
+    _seekTarget = null;
     _following = true;
     invalidateHistoryReads();
     _replaceWindowInternal(session.latest);
@@ -561,9 +590,7 @@ class DebugSessionController extends ChangeNotifier {
   }
 
   /// 实时跟随态刷新窗口；返回 `true` 表示视口需要重建。
-  bool refreshLiveWindow({
-    required int hexAsciiStride,
-  }) {
+  bool refreshLiveWindow({required int hexAsciiStride}) {
     if (_disposed ||
         _paused ||
         !_following ||

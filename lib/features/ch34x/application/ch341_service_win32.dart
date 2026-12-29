@@ -209,7 +209,7 @@ class Ch341ServiceWin32 extends Ch341ServiceBase {
     final pStatus = calloc<Uint32>(1);
     try {
       final ok = _dll.getStatus(deviceIndex, pStatus);
-      if (ok != 0) {
+      if (ok) {
         // bit 0 = I2C_NACK, bit 1 = I2C_BUSY
         // 正常应答时 bit 0 为 0 且 bit 1 为 0
         return (pStatus[0] & 0x01) == 0;

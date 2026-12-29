@@ -6,13 +6,12 @@ class LuaGeneralDraft {
   LuaGeneralDraft(
     LuaScriptRecord saved, {
     required this.onChanged,
-    bool isNew = false,
+    this._isNew = false,
   }) : id = saved.id,
        _savedName = saved.name,
        _savedSource = saved.source,
        _name = saved.name,
-       _source = saved.source,
-       _isNew = isNew;
+       _source = saved.source;
 
   final String id;
   final void Function() onChanged;

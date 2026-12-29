@@ -31,7 +31,7 @@ class FluentTooltip extends StatelessWidget {
   Widget build(BuildContext context) {
     if (message.isEmpty) return child;
     final tokens = context.fluentTokens;
-    return RawTooltip(
+    final tooltip = RawTooltip(
       semanticsTooltip: excludeFromSemantics ? null : message,
       hoverDelay: waitDuration,
       animationStyle: const AnimationStyle(
@@ -73,6 +73,9 @@ class FluentTooltip extends StatelessWidget {
       ),
       child: child,
     );
+    // RawTooltip 的浮层通过 OverlayPortal 标识查找语义父节点。
+    // 一行内多个提示合并时只会保留首个标识，Windows AXTree 会拒绝其余浮层。
+    return Semantics(container: true, child: tooltip);
   }
 
   static Offset _positionBelowOrAbove(
@@ -87,8 +90,10 @@ class FluentTooltip extends StatelessWidget {
     );
     final x = (ctx.target.dx - halfW).clamp(6.0, maxX);
     final belowY = ctx.target.dy + ctx.targetSize.height / 2 + 6;
-    final aboveY = ctx.target.dy - ctx.targetSize.height / 2 - ctx.tooltipSize.height - 6;
-    final fitsBelow = belowY + ctx.tooltipSize.height <= ctx.overlaySize.height - 6;
+    final aboveY =
+        ctx.target.dy - ctx.targetSize.height / 2 - ctx.tooltipSize.height - 6;
+    final fitsBelow =
+        belowY + ctx.tooltipSize.height <= ctx.overlaySize.height - 6;
     final fitsAbove = aboveY >= 6;
     if (preferBelow) {
       return Offset(x, fitsBelow || !fitsAbove ? belowY : aboveY);

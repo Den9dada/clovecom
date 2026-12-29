@@ -8,7 +8,6 @@ import 'package:clovecom/shared/fluent/fluent.dart';
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import 'package:clovecom_core/features/communication/application/communication_transport.dart';
 import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
-import 'package:clovecom_core/shared/transport/connection_definition.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -224,7 +223,7 @@ void main() {
               height: 500,
               child: CommunicationSessionWorkspace(
                 sessions: sessions,
-                content: (_, _, _, _) => const SizedBox.expand(),
+                content: (_, _, _) => const SizedBox.expand(),
               ),
             ),
           ),

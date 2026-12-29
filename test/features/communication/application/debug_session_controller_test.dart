@@ -9,24 +9,29 @@ import 'package:clovecom_core/features/protocol_editor/protocol_editor.dart';
 import 'package:clovecom_core/shared/transport/recording.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../../../src/application/communication_runtime_test.dart' show eventually;
+import '../../../src/application/communication_runtime_test.dart'
+    show eventually;
 import '../../../support/communication_transports.dart'
     show add, RecordingTransport;
 
 void main() {
   late Directory root;
   setUp(
-    () async => root = await Directory.systemTemp.createTemp('debug-ctrl-test-'),
+    () async =>
+        root = await Directory.systemTemp.createTemp('debug-ctrl-test-'),
   );
   tearDown(() async => root.delete(recursive: true));
 
-  Future<({
-    RecordingTransport transport,
-    CommunicationRuntime runtime,
-    CommunicationSessions sessions,
-    OpenCommunicationSession session,
-    DebugSessionController controller,
-  })> openSession({ProtocolLibrary? protocolLibrary}) async {
+  Future<
+    ({
+      RecordingTransport transport,
+      CommunicationRuntime runtime,
+      CommunicationSessions sessions,
+      OpenCommunicationSession session,
+      DebugSessionController controller,
+    })
+  >
+  openSession({ProtocolLibrary? protocolLibrary}) async {
     final transport = RecordingTransport()..finish();
     final runtime = CommunicationRuntime(
       transportFactory: (_) async => transport,
@@ -86,11 +91,7 @@ void main() {
     ctrl.enterLiveFollow();
     ctrl.enterBrowseMode();
     DebugTailAction action({bool drag = false}) =>
-        ctrl.tailAction(
-          extentAfter: 0,
-          towardsLatest: false,
-          dragEnded: drag,
-        );
+        ctrl.tailAction(extentAfter: 0, towardsLatest: false, dragEnded: drag);
     expect(action(), DebugTailAction.none);
     expect(action(drag: true), DebugTailAction.follow);
     final revision = ctrl.windowRevision;
@@ -104,6 +105,27 @@ void main() {
     expect(ctrl.recheckTail(revision), DebugTailAction.checkEdges);
     ctrl.resetWindow(follow: false);
     expect(ctrl.recheckTail(revision), DebugTailAction.none);
+  });
+
+  test('拖动使旧跟底和跳转失效，明确拖到末端仅在松手时恢复', () async {
+    final env = await openSession();
+    final ctrl = env.controller;
+    ctrl.enterLiveFollow();
+    ctrl.requestSeek(1);
+    final old = ctrl.windowRevision;
+    ctrl.beginHistoryDrag();
+    expect(ctrl.seekTarget, isNull);
+    expect(ctrl.viewportMode, DebugViewportMode.dragging);
+    expect(ctrl.recheckTail(old), DebugTailAction.none);
+    expect(
+      ctrl.tailAction(extentAfter: 0, towardsLatest: true),
+      DebugTailAction.none,
+    );
+    expect(ctrl.endHistoryDrag(atTail: true), DebugTailAction.follow);
+    expect(ctrl.recheckTail(old), DebugTailAction.none);
+    env.session.display.follow = false;
+    ctrl.beginHistoryDrag();
+    expect(ctrl.endHistoryDrag(atTail: true), DebugTailAction.none);
   });
 
   test('跨磁盘历史翻页、检索与代际重置守卫在控制器接口上工作正常', () async {
@@ -126,11 +148,7 @@ void main() {
     ctrl.enterBrowseMode();
     for (final drag in [true, false]) {
       expect(
-        ctrl.tailAction(
-          extentAfter: 0,
-          towardsLatest: true,
-          dragEnded: drag,
-        ),
+        ctrl.tailAction(extentAfter: 0, towardsLatest: true, dragEnded: drag),
         drag ? DebugTailAction.none : DebugTailAction.follow,
       );
     }
@@ -237,10 +255,7 @@ void main() {
 
     // 暂停态下发起按序号跳转自动恢复并进入 seeking 状态
     ctrl.pause();
-    expect(
-      ctrl.onSessionEvent(isLoading: false),
-      DebugSessionEventAction.none,
-    );
+    expect(ctrl.onSessionEvent(isLoading: false), DebugSessionEventAction.none);
     expect(ctrl.beginSeekToSequence(5), isTrue);
     expect(ctrl.paused, isFalse);
     expect(ctrl.viewportMode, DebugViewportMode.seeking);
@@ -278,8 +293,16 @@ void main() {
     final log = <String>[];
     final v1 = Object();
     final v2 = Object();
-    pacer.register(v1, isActiveSplitFollower: () => true, onFlush: () => log.add('v1'));
-    pacer.register(v2, isActiveSplitFollower: () => true, onFlush: () => log.add('v2'));
+    pacer.register(
+      v1,
+      isActiveSplitFollower: () => true,
+      onFlush: () => log.add('v1'),
+    );
+    pacer.register(
+      v2,
+      isActiveSplitFollower: () => true,
+      onFlush: () => log.add('v2'),
+    );
 
     expect(pacer.hasOtherActiveSplitFollower(v1), isTrue);
 

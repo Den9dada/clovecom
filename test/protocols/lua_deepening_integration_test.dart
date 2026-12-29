@@ -6,7 +6,6 @@ import 'package:clovecom_core/features/communication/application/serial/serial_b
 import 'package:clovecom_core/features/communication/application/serial/serial_native_driver.dart';
 import 'package:clovecom_core/shared/transport/connection_definition.dart';
 import 'package:clovecom_core/features/lua/lua.dart';
-import 'package:clovecom/features/protocol_editor/protocol_editor.dart';
 import 'package:clovecom_core/shared/transport/connections.dart';
 import 'package:clovecom_core/shared/transport/recording.dart';
 import 'package:flutter_test/flutter_test.dart';

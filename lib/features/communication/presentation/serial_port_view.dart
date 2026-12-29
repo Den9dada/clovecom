@@ -16,10 +16,12 @@ import '../application/quick_command_runner.dart';
 import '../application/session_history_search.dart';
 import 'communication_session_data_view.dart';
 import 'communication_session_workspace.dart';
-import 'session/session_focus_mode.dart';
+import 'session/session_pane_metrics.dart';
+import 'session/session_pane_scope.dart';
 import 'session/session_pane_shell.dart';
 import 'session/session_protocol_log_overlay.dart';
 import 'session/session_send_bar.dart';
+import 'session/session_traffic_chart_overlay.dart';
 import 'terminal/terminal_session_controller.dart';
 import 'terminal/terminal_session_view.dart';
 
@@ -144,14 +146,12 @@ class _SerialPortViewState extends State<SerialPortView> {
             sessions: _sessions,
             quickCommands: _quickCommands,
             quickCommandRunner: _quickCommandRunner,
-            content: (context, session, connection, layoutMenu) =>
-                _InterfaceSessionPane(
-                  key: ObjectKey(session),
-                  session: session,
-                  connection: connection,
-                  saveDisplay: _sessions.saveDisplay,
-                  layoutMenu: layoutMenu,
-                ),
+            content: (context, session, connection) => _InterfaceSessionPane(
+              key: ObjectKey(session),
+              session: session,
+              connection: connection,
+              saveDisplay: _sessions.saveDisplay,
+            ),
           ),
         ),
       ],
@@ -165,13 +165,11 @@ class _InterfaceSessionPane extends StatefulWidget {
     required this.session,
     required this.connection,
     required this.saveDisplay,
-    required this.layoutMenu,
   });
 
   final OpenCommunicationSession session;
   final ConnectionSnapshot connection;
   final VoidCallback saveDisplay;
-  final List<FluentMenuEntry<void>> layoutMenu;
 
   @override
   State<_InterfaceSessionPane> createState() => _InterfaceSessionPaneState();
@@ -181,6 +179,7 @@ class _InterfaceSessionPaneState extends State<_InterfaceSessionPane> {
   final _sendBar = GlobalKey<SessionSendBarState>();
   final ValueNotifier<double?> _sendBarDragHeight = ValueNotifier(null);
   bool _protocolLogOpen = false;
+  bool _trafficChartOpen = false;
   OpenCommunicationSession get session => widget.session;
   ConnectionSnapshot get connection => widget.connection;
 
@@ -189,6 +188,7 @@ class _InterfaceSessionPaneState extends State<_InterfaceSessionPane> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.session.id != widget.session.id) {
       _sendBarDragHeight.value = null;
+      _trafficChartOpen = false;
     }
   }
 
@@ -226,11 +226,13 @@ class _InterfaceSessionPaneState extends State<_InterfaceSessionPane> {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.fluentTokens;
     return SessionPaneShell(
       session: session,
       connection: connection,
       saveDisplay: widget.saveDisplay,
+      trafficChartOpen: _trafficChartOpen,
+      onToggleTrafficChart: () =>
+          setState(() => _trafficChartOpen = !_trafficChartOpen),
       onSend: () {
         final sendBar = _sendBar.currentState;
         if (sendBar != null && sendBar.widget.visible) {
@@ -241,27 +243,25 @@ class _InterfaceSessionPaneState extends State<_InterfaceSessionPane> {
         final isTerminal = session.display.mode == SessionViewMode.terminal;
         return LayoutBuilder(
           builder: (context, constraints) {
-            final hideSend =
-                SessionFocusMode.isEnabled(context) ||
-                constraints.maxHeight < 115;
             final collapsed = isTerminal
                 ? session.display.terminalSendBarCollapsed
                 : session.display.sendBarCollapsed;
+            final metrics = SessionPaneMetrics.resolve(
+              width: constraints.maxWidth,
+              height: constraints.maxHeight,
+              focusMode: SessionPaneScope.isFocusMode(context),
+              sendMode: session.display.sendMode,
+              sendBarCollapsed: collapsed,
+              preferredSendHeight: session.display.sendBarHeight,
+            );
+            final hideSend = !metrics.showSendBar;
             final isFileTransfer =
                 session.display.sendMode == SessionSendMode.fileTransfer;
             final showProtocolLog =
                 _protocolLogOpen && !hideSend && !collapsed && isFileTransfer;
-            final maxSendHeight = (constraints.maxHeight * 0.55).clamp(
-              64.0,
-              320.0,
-            );
-            final minSendHeight = SessionSendBar.minHeightFor(
-              session.display.sendMode,
-            ).clamp(64.0, maxSendHeight);
-            final sendHeight = session.display.sendBarHeight.clamp(
-              minSendHeight,
-              maxSendHeight,
-            );
+            final minSendHeight = metrics.minSendHeight;
+            final maxSendHeight = metrics.maxSendHeight;
+            final sendHeight = metrics.sendBarHeight;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -274,7 +274,6 @@ class _InterfaceSessionPaneState extends State<_InterfaceSessionPane> {
                               session: session,
                               connection: connection,
                               saveDisplay: widget.saveDisplay,
-                              layoutMenu: widget.layoutMenu,
                               commands: commands,
                               onZoomDelta: onZoomDelta,
                               onSwitchToDebug: onSwitchToDebug,
@@ -282,7 +281,6 @@ class _InterfaceSessionPaneState extends State<_InterfaceSessionPane> {
                           : CommunicationSessionDataView(
                               session: session,
                               saveDisplay: widget.saveDisplay,
-                              layoutMenu: widget.layoutMenu,
                               commands: commands,
                               onZoomDelta: onZoomDelta,
                             ),
@@ -297,40 +295,52 @@ class _InterfaceSessionPaneState extends State<_InterfaceSessionPane> {
                             ),
                           ),
                         ),
+                      if (_trafficChartOpen)
+                        Positioned.fill(
+                          child: SessionTrafficChartOverlay(
+                            session: session,
+                            sessionLabel: connection.name,
+                            onClose: () =>
+                                setState(() => _trafficChartOpen = false),
+                          ),
+                        ),
                     ],
                   ),
                 ),
                 if (!hideSend && !collapsed)
-                  MouseRegion(
-                    cursor: SystemMouseCursors.resizeRow,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onVerticalDragUpdate: (details) {
-                        final next =
-                            ((_sendBarDragHeight.value ??
-                                        session.display.sendBarHeight) -
-                                    details.delta.dy)
-                                .clamp(minSendHeight, maxSendHeight);
-                        session.display.sendBarHeight = next;
-                        _sendBarDragHeight.value = next;
-                      },
-                      onVerticalDragEnd: (_) {
-                        _sendBarDragHeight.value = null;
+                  ResizableDivider(
+                    key: ValueKey('session-send-resize-${session.id}'),
+                    axis: Axis.vertical,
+                    label: '调整发送区高度，双击复位',
+                    thickness: 4,
+                    onResize: (delta) {
+                      final base = _sendBarDragHeight.value ?? sendHeight;
+                      _sendBarDragHeight.value = (base - delta)
+                          .clamp(minSendHeight, maxSendHeight)
+                          .toDouble();
+                    },
+                    onResizeEnd: () {
+                      final committed = _sendBarDragHeight.value;
+                      _sendBarDragHeight.value = null;
+                      if (committed != null &&
+                          committed != session.display.sendBarHeight) {
+                        session.display.sendBarHeight = committed;
                         widget.saveDisplay();
-                      },
-                      onVerticalDragCancel: () {
-                        _sendBarDragHeight.value = null;
-                      },
-                      child: SizedBox(
-                        height: 4,
-                        child: Center(
-                          child: Container(
-                            height: 1,
-                            color: tokens.borderSubtle,
-                          ),
-                        ),
-                      ),
-                    ),
+                      }
+                    },
+                    onResizeCancel: () {
+                      _sendBarDragHeight.value = null;
+                    },
+                    onReset: () {
+                      _sendBarDragHeight.value = null;
+                      final resetHeight =
+                          SessionPaneMetrics.defaultSendBarHeight(
+                            session.display.sendMode,
+                          ).clamp(minSendHeight, maxSendHeight).toDouble();
+                      session.display.sendBarHeight = resetHeight;
+                      widget.saveDisplay();
+                      setState(() {});
+                    },
                   ),
                 Offstage(
                   key: const ValueKey('session-send-panel'),
@@ -348,7 +358,7 @@ class _InterfaceSessionPaneState extends State<_InterfaceSessionPane> {
                             if (mounted) setState(() {});
                             widget.saveDisplay();
                           },
-                          compact: constraints.maxWidth < 245,
+                          compact: metrics.compactSendBar,
                           visible: !hideSend,
                           collapsed: collapsed,
                           protocolLogOpen: showProtocolLog,
@@ -370,7 +380,7 @@ class _InterfaceSessionPaneState extends State<_InterfaceSessionPane> {
                         ),
                         builder: (context, dragHeight, child) => SizedBox(
                           height: collapsed
-                              ? 24
+                              ? SessionPaneMetrics.collapsedSendBarHeight
                               : (dragHeight ?? sendHeight).clamp(
                                   minSendHeight,
                                   maxSendHeight,

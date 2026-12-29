@@ -11,6 +11,7 @@ class ResizableDivider extends StatelessWidget {
     required this.onResize,
     required this.onReset,
     this.onResizeEnd,
+    this.onResizeCancel,
     this.thickness = 6,
   });
 
@@ -19,6 +20,7 @@ class ResizableDivider extends StatelessWidget {
   final ValueChanged<double> onResize;
   final VoidCallback onReset;
   final VoidCallback? onResizeEnd;
+  final VoidCallback? onResizeCancel;
   final double thickness;
 
   @override
@@ -45,8 +47,12 @@ class ResizableDivider extends StatelessWidget {
               : (event) => onResize(event.delta.dy),
           onHorizontalDragEnd: horizontal ? (_) => onResizeEnd?.call() : null,
           onVerticalDragEnd: horizontal ? null : (_) => onResizeEnd?.call(),
-          onHorizontalDragCancel: horizontal ? onResizeEnd : null,
-          onVerticalDragCancel: horizontal ? null : onResizeEnd,
+          onHorizontalDragCancel: horizontal
+              ? (onResizeCancel ?? onResizeEnd)
+              : null,
+          onVerticalDragCancel: horizontal
+              ? null
+              : (onResizeCancel ?? onResizeEnd),
           child: SizedBox(
             width: horizontal ? thickness : double.infinity,
             height: horizontal ? double.infinity : thickness,

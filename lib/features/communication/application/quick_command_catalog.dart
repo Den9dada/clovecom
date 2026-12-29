@@ -8,7 +8,6 @@ import 'package:flutter/foundation.dart';
 import '../../protocol_editor/protocol_editor.dart';
 import 'communication_sessions.dart'
     show CommunicationNoticeKind, QuickCommandKind, SessionSendChecksum;
-import 'session_send_codec.dart';
 
 /// 快捷指令排序方式。
 enum QuickCommandSortMode { nameAsc, nameDesc, kind }
@@ -149,9 +148,8 @@ class QuickCommandCatalog extends ChangeNotifier {
   QuickCommandCatalog({
     this.store,
     ProtocolLibrary? protocolLibrary,
-    void Function(String message, {required CommunicationNoticeKind kind})?
-    onNotice,
-  }) : _onNotice = onNotice {
+    this._onNotice,
+  }) {
     if (protocolLibrary != null) {
       attachProtocolLibrary(protocolLibrary);
     }

@@ -4,10 +4,9 @@ class _EphemeralCommLinkLease implements CommLinkLease {
   _EphemeralCommLinkLease({
     required this.connectionId,
     required this.holder,
-    required CommunicationTransport transport,
-    required void Function() onRelease,
-  }) : _transport = transport,
-       _onRelease = onRelease {
+    required this._transport,
+    required this._onRelease,
+  }) {
     _sub = _transport.incoming.listen(
       (input) {
         if (!_inbound.isClosed) {
