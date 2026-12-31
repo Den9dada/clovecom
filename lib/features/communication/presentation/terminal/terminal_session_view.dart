@@ -8,7 +8,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 import '../../../../shared/platform/file_dialogs.dart';
+import '../../../../shared/workbench/rectangular_border_painter.dart';
 import '../../application/communication_sessions.dart';
 import '../../application/terminal/terminal_engine.dart';
 import '../session/session_context_menu.dart';
@@ -341,12 +343,19 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
     bool clearSelectionOnSend = true,
   }) async {
     if (bytes.isEmpty) return;
+    final l10n = context.l10n;
     if (_hasActiveTask) {
-      showFluentToast('当前有协议传输任务独占发送通道，终端暂为只读', kind: FluentToastKind.warning);
+      showFluentToast(
+        l10n.termReadOnlyTransferToast,
+        kind: FluentToastKind.warning,
+      );
       return;
     }
     if (!widget.connection.connected) {
-      showFluentToast('通信连接未打开，请先点击连接', kind: FluentToastKind.warning);
+      showFluentToast(
+        l10n.termDisconnectedToast,
+        kind: FluentToastKind.warning,
+      );
       return;
     }
     if (clearSelectionOnSend && _controller.engine.hasSelection) {
@@ -357,7 +366,10 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
       allowLocalEcho: allowLocalEcho,
     );
     if (!result.succeeded && mounted) {
-      showFluentToast(result.reason ?? '发送失败', kind: FluentToastKind.error);
+      showFluentToast(
+        result.reason ?? l10n.termSendFailed,
+        kind: FluentToastKind.error,
+      );
     }
   }
 
@@ -710,7 +722,10 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
     if (text.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: text));
     if (mounted) {
-      showFluentToast('已复制 ${text.length} 字符', kind: FluentToastKind.success);
+      showFluentToast(
+        context.l10n.termCopiedCharsToast(text.length),
+        kind: FluentToastKind.success,
+      );
     }
   }
 
@@ -722,21 +737,20 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
     // 非括号粘贴模式下若含换行，二次确认防误执行多行命令
     if (!_controller.effectiveBracketedPaste && !_controller.isPasteSafe(text)) {
       if (!mounted) return;
+      final l10n = context.l10n;
       final confirmed = await showFluentDialog<bool>(
         context: context,
         builder: (context) => FluentDialog(
           maxWidth: 420,
-          title: const Text('确认多行粘贴'),
-          content: Text(
-            '剪贴板包含换行符（共 ${text.length} 字符），在非括号粘贴模式下可能立即执行多条命令，是否继续粘贴？',
-          ),
+          title: Text(l10n.termMultilinePasteTitle),
+          content: Text(l10n.termMultilinePasteContent(text.length)),
           actions: [
             FluentButton(
-              label: '取消',
+              label: l10n.commonCancel,
               onPressed: () => Navigator.of(context).pop(false),
             ),
             FluentButton(
-              label: '继续粘贴',
+              label: l10n.termContinuePaste,
               variant: FluentButtonVariant.accent,
               onPressed: () => Navigator.of(context).pop(true),
             ),
@@ -751,16 +765,20 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
   }
 
   Future<void> _exportTerminal(TerminalExportFormat format) async {
+    final l10n = context.l10n;
     final (ext, label) = switch (format) {
-      TerminalExportFormat.plain => ('txt', '纯文本'),
-      TerminalExportFormat.vt => ('log', 'ANSI/VT 日志'),
-      TerminalExportFormat.html => ('html', 'HTML 文档'),
+      TerminalExportFormat.plain => ('txt', l10n.termExportPlainLabel),
+      TerminalExportFormat.vt => ('log', l10n.termExportVtLabel),
+      TerminalExportFormat.html => ('html', l10n.termExportHtmlLabel),
     };
 
     final content = _controller.formatTerminal(format);
     if (content.isEmpty) {
       if (mounted) {
-        showFluentToast('当前终端无可导出内容', kind: FluentToastKind.warning);
+        showFluentToast(
+          l10n.termExportEmptyToast,
+          kind: FluentToastKind.warning,
+        );
       }
       return;
     }
@@ -773,11 +791,17 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
     try {
       await File(path).writeAsString(content);
       if (mounted) {
-        showFluentToast('已导出至 $path', kind: FluentToastKind.success);
+        showFluentToast(
+          l10n.termExportedToToast(path),
+          kind: FluentToastKind.success,
+        );
       }
     } catch (e) {
       if (mounted) {
-        showFluentToast('导出失败：$e', kind: FluentToastKind.error);
+        showFluentToast(
+          l10n.commExportFailedToast('$e'),
+          kind: FluentToastKind.error,
+        );
       }
     }
   }
@@ -806,6 +830,7 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
     final scheme = context.terminalScheme;
 
@@ -815,6 +840,7 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
       return ColoredBox(
         key: ValueKey('terminal-fallback-${widget.session.id}'),
         color: bg,
+        isAntiAlias: false,
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
@@ -830,7 +856,7 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    '终端引擎初始化失败',
+                    l10n.termInitFailedTitle,
                     style: fluentText(
                       size: FluentFontSizes.headingSm,
                       weight: FontWeight.w600,
@@ -839,7 +865,7 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '${_initError ?? '未知错误'}',
+                    '${_initError ?? l10n.termUnknownError}',
                     textAlign: TextAlign.center,
                     style: fluentText(
                       size: FluentFontSizes.bodySm,
@@ -848,7 +874,7 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
                   ),
                   const SizedBox(height: 16),
                   FluentButton(
-                    label: '切换回调试模式',
+                    label: l10n.termSwitchToDebug,
                     icon: FluentAppIcons.bug,
                     variant: FluentButtonVariant.accent,
                     onPressed: () {
@@ -869,10 +895,6 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
       );
     }
 
-    final dynamicColors = _controller.colors;
-    final bg = dynamicColors != null
-        ? Color(0xFF000000 | dynamicColors.backgroundRgb)
-        : (scheme.background ?? tokens.bgCanvas);
     final scrollbar = _controller.scrollbar;
     final searchSnap = _controller.searchSnapshot;
     final cursor = GhosttyMouseMapper.toFlutterCursor(_controller.mouseShape);
@@ -881,8 +903,8 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
         ? (searchSnap.complete ? '0/0' : '...')
         : '${searchSnap.selectedIndex >= 0 ? searchSnap.selectedIndex + 1 : 0}/${searchSnap.totalMatches}${searchSnap.complete ? '' : '+'}';
 
-    return ColoredBox(
-      color: bg,
+    // RenderTerminal 已按终端动态配色覆盖整个视窗。
+    return SizedBox.expand(
       child: Stack(
         children: [
           Focus(
@@ -947,13 +969,11 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
           if (_bellFlash)
             Positioned.fill(
               child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    border: Border.all(
-                      color: (scheme.warning ?? tokens.statusWarning)
-                          .withValues(alpha: 0.7),
-                      width: 2,
-                    ),
+                child: CustomPaint(
+                  painter: RectangularBorderPainter(
+                    color: (scheme.warning ?? tokens.statusWarning)
+                        .withValues(alpha: 0.7),
+                    width: 2,
                   ),
                 ),
               ),
@@ -967,7 +987,7 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
               child: SessionSearchBar(
                 controller: _searchController,
                 focusNode: _searchFocus,
-                hintText: '查找终端历史...',
+                hintText: l10n.termSearchPlaceholder,
                 counterText: searchCounter,
                 onChanged: _runSearch,
                 onSubmitted: (_) => _controller.selectNextMatch(),
@@ -975,8 +995,8 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
                 onNext: _controller.selectPrevMatch,
                 onClose: _closeSearch,
                 canStep: searchSnap.totalMatches > 0,
-                previousTooltip: '上一处（向历史方向）',
-                nextTooltip: '下一处（向最新方向）',
+                previousTooltip: l10n.termSearchPrevTooltip,
+                nextTooltip: l10n.termSearchNextTooltip,
                 inputWidth: 180,
               ),
             ),
@@ -1018,7 +1038,7 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
                         right: showBar ? 22 : 16,
                         bottom: 14,
                         child: FluentButton(
-                          label: '回到最新 (下方 ${bar.linesBelow} 行)',
+                          label: l10n.termJumpToLatestBelow(bar.linesBelow),
                           icon: FluentAppIcons.arrowDown,
                           variant: FluentButtonVariant.accent,
                           onPressed: _controller.scrollToBottom,
@@ -1041,7 +1061,12 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
     try {
       await widget.session.clear();
     } catch (error) {
-      if (mounted) showFluentToast('清空历史失败：$error', kind: FluentToastKind.error);
+      if (mounted) {
+        showFluentToast(
+          context.l10n.commClearHistoryFailed('$error'),
+          kind: FluentToastKind.error,
+        );
+      }
     }
   }
 
@@ -1054,134 +1079,168 @@ class _TerminalSessionViewState extends State<TerminalSessionView>
     _setFontSize((display.fontSize + delta).clamp(8.0, 32.0));
   }
 
-  List<FluentMenuEntry<void>> _contextMenuItems() => buildSessionContextMenu(
-    session: widget.session,
-    onModeChanged: (mode) {
-      if (widget.commands != null) {
-        widget.commands!.requestMode(mode);
-      } else if (mode == SessionViewMode.debug &&
-          widget.onSwitchToDebug != null) {
-        widget.onSwitchToDebug!();
-      } else if (display.mode != mode) {
-        display.mode = mode;
-        widget.saveDisplay();
-      }
-    },
-    clipboardAndSearchItems: [
-      sessionMenuCommand(
-        '复制选区 (Ctrl+Shift+C)',
-        _controller.hasSelection ? () => unawaited(_copySelection()) : null,
-      ),
-      sessionMenuCommand(
-        '粘贴 (Ctrl+Shift+V)',
-        () => unawaited(_pasteClipboard()),
-      ),
-      sessionMenuCommand('全选', _controller.selectAll),
-      sessionMenuCommand(
-        _searchVisible ? '关闭查找' : '查找 (Ctrl+Shift+F)',
-        _searchVisible ? _closeSearch : _openSearch,
-      ),
-    ],
-    modeSpecificItems: [
-      sessionSubmenu('终端开关', [
-        sessionMenuCheck('本地回显', display.terminalLocalEcho, () {
-          display.terminalLocalEcho = !display.terminalLocalEcho;
+  List<FluentMenuEntry<void>> _contextMenuItems() {
+    final l10n = context.l10n;
+    return buildSessionContextMenu(
+      l10n: l10n,
+      session: widget.session,
+      onModeChanged: (mode) {
+        if (widget.commands != null) {
+          widget.commands!.requestMode(mode);
+        } else if (mode == SessionViewMode.debug &&
+            widget.onSwitchToDebug != null) {
+          widget.onSwitchToDebug!();
+        } else if (display.mode != mode) {
+          display.mode = mode;
           widget.saveDisplay();
-          setState(() {});
-        }),
-        sessionMenuCheck('接收 LF 自动补 CR', display.terminalImplicitCrOnLf, () {
-          display.terminalImplicitCrOnLf = !display.terminalImplicitCrOnLf;
-          widget.saveDisplay();
-          setState(() {});
-        }),
-        sessionMenuCheck(
-          '强制开启括号粘贴 (DEC 2004)',
-          display.terminalBracketedPaste,
-          () {
-            display.terminalBracketedPaste = !display.terminalBracketedPaste;
-            widget.saveDisplay();
-            setState(() {});
-          },
+        }
+      },
+      clipboardAndSearchItems: [
+        sessionMenuCommand(
+          l10n.termMenuCopySelection,
+          _controller.hasSelection ? () => unawaited(_copySelection()) : null,
         ),
-        sessionMenuCheck('语义关键词高亮', display.terminalSemanticHighlight, () {
-          display.terminalSemanticHighlight =
-              !display.terminalSemanticHighlight;
-          widget.saveDisplay();
-          setState(() {});
-        }),
-        const FluentMenuDivider(),
-        sessionSubmenu('Enter 行尾', [
-          for (final seq in TerminalEnterSequence.values)
-            sessionMenuCheck(
-              seq.label,
-              display.terminalEnterSequence == seq,
-              () {
-                if (display.terminalEnterSequence == seq) return;
-                display.terminalEnterSequence = seq;
-                widget.saveDisplay();
-                setState(() {});
-              },
-            ),
+        sessionMenuCommand(
+          l10n.termMenuPaste,
+          () => unawaited(_pasteClipboard()),
+        ),
+        sessionMenuCommand(l10n.commonSelectAll, _controller.selectAll),
+        sessionMenuCommand(
+          _searchVisible
+              ? l10n.commSearchCloseTooltip
+              : l10n.commMenuFindShortcut,
+          _searchVisible ? _closeSearch : _openSearch,
+        ),
+      ],
+      modeSpecificItems: [
+        sessionSubmenu(l10n.termMenuOptions, [
+          sessionMenuCheck(
+            l10n.termMenuLocalEcho,
+            display.terminalLocalEcho,
+            () {
+              display.terminalLocalEcho = !display.terminalLocalEcho;
+              widget.saveDisplay();
+              setState(() {});
+            },
+          ),
+          sessionMenuCheck(
+            l10n.termMenuImplicitCrOnLf,
+            display.terminalImplicitCrOnLf,
+            () {
+              display.terminalImplicitCrOnLf = !display.terminalImplicitCrOnLf;
+              widget.saveDisplay();
+              setState(() {});
+            },
+          ),
+          sessionMenuCheck(
+            l10n.termMenuForceBracketedPaste,
+            display.terminalBracketedPaste,
+            () {
+              display.terminalBracketedPaste = !display.terminalBracketedPaste;
+              widget.saveDisplay();
+              setState(() {});
+            },
+          ),
+          sessionMenuCheck(
+            l10n.termMenuSemanticHighlight,
+            display.terminalSemanticHighlight,
+            () {
+              display.terminalSemanticHighlight =
+                  !display.terminalSemanticHighlight;
+              widget.saveDisplay();
+              setState(() {});
+            },
+          ),
+          const FluentMenuDivider(),
+          sessionSubmenu(l10n.termMenuEnterEol, [
+            for (final seq in TerminalEnterSequence.values)
+              sessionMenuCheck(
+                seq.label,
+                display.terminalEnterSequence == seq,
+                () {
+                  if (display.terminalEnterSequence == seq) return;
+                  display.terminalEnterSequence = seq;
+                  widget.saveDisplay();
+                  setState(() {});
+                },
+              ),
+          ]),
         ]),
-      ]),
-      sessionSubmenu('终端列宽', [
-        sessionMenuCheck('自适应窗口', display.terminalFixedCols == null, () {
-          display.terminalFixedCols = null;
-          widget.saveDisplay();
-          setState(() {});
-        }),
-        sessionMenuCheck('固定 80 列', display.terminalFixedCols == 80, () {
-          display.terminalFixedCols = 80;
-          widget.saveDisplay();
-          setState(() {});
-        }),
-        sessionMenuCheck('固定 120 列', display.terminalFixedCols == 120, () {
-          display.terminalFixedCols = 120;
-          widget.saveDisplay();
-          setState(() {});
-        }),
-      ]),
-    ],
-    includeDirectionMarks: false,
-    onMutateGutter: (mutate) {
-      setState(mutate);
-      widget.saveDisplay();
-    },
-    onZoomDelta: _zoomDelta,
-    terminalExportItems: [
-      sessionMenuCommand(
-        '导出终端纯文本 (.txt)',
-        () => unawaited(_exportTerminal(TerminalExportFormat.plain)),
+        sessionSubmenu(l10n.termMenuColumns, [
+          sessionMenuCheck(
+            l10n.termMenuColsAuto,
+            display.terminalFixedCols == null,
+            () {
+              display.terminalFixedCols = null;
+              widget.saveDisplay();
+              setState(() {});
+            },
+          ),
+          sessionMenuCheck(
+            l10n.termMenuCols80,
+            display.terminalFixedCols == 80,
+            () {
+              display.terminalFixedCols = 80;
+              widget.saveDisplay();
+              setState(() {});
+            },
+          ),
+          sessionMenuCheck(
+            l10n.termMenuCols120,
+            display.terminalFixedCols == 120,
+            () {
+              display.terminalFixedCols = 120;
+              widget.saveDisplay();
+              setState(() {});
+            },
+          ),
+        ]),
+      ],
+      includeDirectionMarks: false,
+      onMutateGutter: (mutate) {
+        setState(mutate);
+        widget.saveDisplay();
+      },
+      onZoomDelta: _zoomDelta,
+      terminalExportItems: [
+        sessionMenuCommand(
+          l10n.termMenuExportPlain,
+          () => unawaited(_exportTerminal(TerminalExportFormat.plain)),
+        ),
+        sessionMenuCommand(
+          l10n.termMenuExportVt,
+          () => unawaited(_exportTerminal(TerminalExportFormat.vt)),
+        ),
+        sessionMenuCommand(
+          l10n.termMenuExportHtml,
+          () => unawaited(_exportTerminal(TerminalExportFormat.html)),
+        ),
+      ],
+      onExportRawHistory: (fmt) => unawaited(
+        exportSessionRawHistory(
+          session: widget.session,
+          format: fmt,
+          isMounted: () => mounted,
+          l10n: l10n,
+        ),
       ),
-      sessionMenuCommand(
-        '导出终端 ANSI/VT 日志 (.log)',
-        () => unawaited(_exportTerminal(TerminalExportFormat.vt)),
-      ),
-      sessionMenuCommand(
-        '导出终端 HTML (.html)',
-        () => unawaited(_exportTerminal(TerminalExportFormat.html)),
-      ),
-    ],
-    onExportRawHistory: (fmt) => unawaited(
-      exportSessionRawHistory(
-        session: widget.session,
-        format: fmt,
-        isMounted: () => mounted,
-      ),
-    ),
-    clearItems: [
-      sessionMenuCommand('清屏（保留回滚历史）', _controller.clearScreen),
-      sessionMenuCommand('重置终端（清空屏幕与回滚）', _controller.resetTerminal),
-      sessionMenuCommand(
-        '清空会话历史',
-        () => unawaited(_clearRawHistory()),
-        shortcut: widget.commands == null ? null : SessionShortcuts.clear,
-      ),
-    ],
-    onRecoverHistory: () => unawaited(widget.session.history.recover()),
-    layoutActions: SessionPaneScope.layoutActionsOf(context),
-    layoutMenu: widget.layoutMenu,
-  );
+      clearItems: [
+        sessionMenuCommand(l10n.termMenuClearScreen, _controller.clearScreen),
+        sessionMenuCommand(
+          l10n.termMenuResetTerminal,
+          _controller.resetTerminal,
+        ),
+        sessionMenuCommand(
+          l10n.commMenuClearSession,
+          () => unawaited(_clearRawHistory()),
+          shortcut: widget.commands == null ? null : SessionShortcuts.clear,
+        ),
+      ],
+      onRecoverHistory: () => unawaited(widget.session.history.recover()),
+      layoutActions: SessionPaneScope.layoutActionsOf(context),
+      layoutMenu: widget.layoutMenu,
+    );
+  }
 }
 
 class _SessionImeClient with TextInputClient, DeltaTextInputClient {

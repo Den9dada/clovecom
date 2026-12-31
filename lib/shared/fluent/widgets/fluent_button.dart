@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/widgets.dart';
 
+import '../../l10n/l10n.dart';
 import '../theme/fluent_tokens.dart';
 import 'fluent_controls.dart';
 import 'fluent_interaction.dart';
@@ -117,7 +118,7 @@ class FluentButton extends StatelessWidget {
     final hint =
         tooltip ??
         (busy && label.isNotEmpty
-            ? '$label：正在处理'
+            ? (AppL10n.isZh ? '$label：正在处理' : '$label: Processing')
             : (_iconOnly && label.isNotEmpty ? label : null));
     if (hint != null && hint.isNotEmpty) {
       button = FluentTooltip(message: hint, child: button);
@@ -164,7 +165,9 @@ class FluentAction extends StatelessWidget {
       ? FluentButton.icon(
           icon: icon,
           label: label,
-          tooltip: busy ? '$label：正在处理' : label,
+          tooltip: busy
+              ? (AppL10n.isZh ? '$label：正在处理' : '$label: Processing')
+              : label,
           onPressed: onPressed,
           variant: variant,
           size: inline ? FluentButtonSize.sm : FluentButtonSize.md,
@@ -174,7 +177,9 @@ class FluentAction extends StatelessWidget {
       : FluentButton(
           label: label,
           icon: icon,
-          tooltip: busy ? '$label：正在处理' : label,
+          tooltip: busy
+              ? (AppL10n.isZh ? '$label：正在处理' : '$label: Processing')
+              : label,
           onPressed: onPressed,
           variant: variant,
           size: inline ? FluentButtonSize.sm : FluentButtonSize.md,

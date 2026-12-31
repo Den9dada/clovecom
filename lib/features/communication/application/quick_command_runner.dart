@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import '../../protocol_editor/protocol_editor.dart';
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
+import '../../../shared/l10n/l10n.dart';
 import 'communication_sessions.dart';
 import 'quick_command_catalog.dart';
 import 'package:clovecom_core/features/communication/application/serial/serial_write_result.dart';
@@ -123,13 +124,20 @@ class QuickCommandRunner extends ChangeNotifier {
       return;
     }
     if (selectedTargets.isEmpty) {
-      sessions.emitNotice('请先选择至少一个可用接口', kind: CommunicationNoticeKind.warning);
+      sessions.emitNotice(
+        AppL10n.isZh
+            ? '请先选择至少一个可用接口'
+            : 'Select at least one active interface first',
+        kind: CommunicationNoticeKind.warning,
+      );
       return;
     }
     final hasEnabled = catalog.commands.any((cmd) => cmd.enabled);
     if (!hasEnabled) {
       sessions.emitNotice(
-        '请先勾选至少一条启用的快捷指令',
+        AppL10n.isZh
+            ? '请先勾选至少一条启用的快捷指令'
+            : 'Enable at least one quick command first',
         kind: CommunicationNoticeKind.warning,
       );
       return;
@@ -181,7 +189,12 @@ class QuickCommandRunner extends ChangeNotifier {
   Future<bool> sendCommand(SessionQuickCommand cmd) async {
     final targets = selectedTargets;
     if (targets.isEmpty) {
-      sessions.emitNotice('请先选择至少一个可用接口', kind: CommunicationNoticeKind.warning);
+      sessions.emitNotice(
+        AppL10n.isZh
+            ? '请先选择至少一个可用接口'
+            : 'Select at least one active interface first',
+        kind: CommunicationNoticeKind.warning,
+      );
       return false;
     }
 
@@ -192,7 +205,9 @@ class QuickCommandRunner extends ChangeNotifier {
         if (session == null || !conn.connected) continue;
         if (sessions.runtime.taskFor(conn.id) != null) {
           sessions.emitNotice(
-            '接口「${conn.name}」有协议传输任务独占发送通道，已跳过',
+            AppL10n.isZh
+                ? '接口「${conn.name}」有协议传输任务独占发送通道，已跳过'
+                : 'Interface "${conn.name}" is busy with a protocol transfer, skipped',
             kind: CommunicationNoticeKind.warning,
           );
           continue;
@@ -223,7 +238,9 @@ class QuickCommandRunner extends ChangeNotifier {
       if (session == null || !conn.connected) continue;
       if (sessions.runtime.taskFor(conn.id) != null) {
         sessions.emitNotice(
-          '接口「${conn.name}」有协议传输任务独占发送通道，已跳过',
+          AppL10n.isZh
+              ? '接口「${conn.name}」有协议传输任务独占发送通道，已跳过'
+              : 'Interface "${conn.name}" is busy with a protocol transfer, skipped',
           kind: CommunicationNoticeKind.warning,
         );
         continue;
@@ -238,7 +255,9 @@ class QuickCommandRunner extends ChangeNotifier {
         }
         if (!res.succeeded) {
           sessions.emitNotice(
-            '${conn.name}：${res.reason ?? '发送失败'}',
+            AppL10n.isZh
+                ? '${conn.name}：${res.reason ?? '发送失败'}'
+                : '${conn.name}: ${res.reason ?? 'Send failed'}',
             kind: CommunicationNoticeKind.error,
           );
         } else {
@@ -246,7 +265,9 @@ class QuickCommandRunner extends ChangeNotifier {
         }
       } catch (e) {
         sessions.emitNotice(
-          '${conn.name} 发送失败：$e',
+          AppL10n.isZh
+              ? '${conn.name} 发送失败：$e'
+              : '${conn.name} send failed: $e',
           kind: CommunicationNoticeKind.error,
         );
       }
@@ -261,14 +282,16 @@ class QuickCommandRunner extends ChangeNotifier {
     final filePath = (cmd.filePath ?? cmd.payload).trim();
     if (filePath.isEmpty) {
       sessions.emitNotice(
-        '请先为该快捷指令配置文件路径',
+        AppL10n.isZh
+            ? '请先为该快捷指令配置文件路径'
+            : 'Configure a file path for this quick command first',
         kind: CommunicationNoticeKind.warning,
       );
       return false;
     }
     if (!await _fileExists(filePath)) {
       sessions.emitNotice(
-        '文件不存在：$filePath',
+        AppL10n.isZh ? '文件不存在：$filePath' : 'File not found: $filePath',
         kind: CommunicationNoticeKind.error,
       );
       return false;
@@ -276,15 +299,22 @@ class QuickCommandRunner extends ChangeNotifier {
     final fileName = p.basename(filePath);
     final library = sessions.protocolLibrary;
     if (library == null) {
-      sessions.emitNotice('协议库尚未就绪', kind: CommunicationNoticeKind.error);
+      sessions.emitNotice(
+        AppL10n.isZh ? '协议库尚未就绪' : 'Protocol library is not ready',
+        kind: CommunicationNoticeKind.error,
+      );
       return false;
     }
     final protocol = resolveProtocol(cmd);
     if (protocol == null) {
       sessions.emitNotice(
         cmd.protocolId == null
-            ? '该文件指令未选择发送协议（原协议可能已删除），请编辑后重新选择'
-            : '所选协议不存在或尚未保存，请重新选择',
+            ? (AppL10n.isZh
+                  ? '该文件指令未选择发送协议（原协议可能已删除），请编辑后重新选择'
+                  : 'No send protocol selected for this file command; edit and select one')
+            : (AppL10n.isZh
+                  ? '所选协议不存在或尚未保存，请重新选择'
+                  : 'Selected protocol does not exist or is unsaved; please reselect'),
         kind: CommunicationNoticeKind.warning,
       );
       return false;
@@ -292,7 +322,9 @@ class QuickCommandRunner extends ChangeNotifier {
 
     try {
       sessions.emitNotice(
-        '已使用「${protocol.name}」开始发送 $fileName',
+        AppL10n.isZh
+            ? '已使用「${protocol.name}」开始发送 $fileName'
+            : 'Started sending $fileName via "${protocol.name}"',
         kind: CommunicationNoticeKind.success,
       );
       final result = await sessions.runtime.protocolTasks.run(
@@ -305,14 +337,19 @@ class QuickCommandRunner extends ChangeNotifier {
       );
       if (result != null && result.phase == ProtocolTaskPhase.failed) {
         sessions.emitNotice(
-          '文件发送失败：${result.reason ?? '未知错误'}',
+          AppL10n.isZh
+              ? '文件发送失败：${result.reason ?? '未知错误'}'
+              : 'File send failed: ${result.reason ?? 'Unknown error'}',
           kind: CommunicationNoticeKind.error,
         );
         return false;
       }
       return result?.phase == ProtocolTaskPhase.succeeded;
     } catch (e) {
-      sessions.emitNotice('文件发送失败：$e', kind: CommunicationNoticeKind.error);
+      sessions.emitNotice(
+        AppL10n.isZh ? '文件发送失败：$e' : 'File send failed: $e',
+        kind: CommunicationNoticeKind.error,
+      );
       return false;
     }
   }

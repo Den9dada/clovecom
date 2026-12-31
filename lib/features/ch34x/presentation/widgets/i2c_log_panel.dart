@@ -5,6 +5,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 import '../../domain/ch341_operation_result.dart';
 
 class I2cLogPanel extends StatelessWidget {
@@ -18,7 +19,7 @@ class I2cLogPanel extends StatelessWidget {
     final tokens = context.fluentTokens;
 
     final okCount = logs.where((l) => l.success).length;
-    final failCount = logs.where((l) => !l.success).length;
+    final failCount = logs.length - okCount;
 
     return Container(
       decoration: BoxDecoration(
@@ -44,7 +45,7 @@ class I2cLogPanel extends StatelessWidget {
                 ),
                 const SizedBox(width: 6),
                 Text(
-                  '操作日志',
+                  context.l10n.ch34xOpLogTitle,
                   style: fluentText(
                     size: FluentFontSizes.bodyMd,
                     weight: FontWeight.w600,
@@ -76,7 +77,7 @@ class I2cLogPanel extends StatelessWidget {
                   FluentButton.icon(
                     icon: FluentAppIcons.deleteSweep,
                     size: FluentButtonSize.sm,
-                    tooltip: '清除日志',
+                    tooltip: context.l10n.ch34xClearLogTooltip,
                     onPressed: onClear,
                   ),
                 ],
@@ -86,13 +87,13 @@ class I2cLogPanel extends StatelessWidget {
           // 日志列表
           Expanded(
             child: logs.isEmpty
-                ? const Center(
+                ? Center(
                     child: SingleChildScrollView(
                       primary: false,
                       child: FluentEmptyState(
                         icon: FluentAppIcons.receipt,
-                        title: '暂无操作日志',
-                        description: '执行读取或写入寄存器后将在此记录',
+                        title: context.l10n.ch34xOpLogEmptyTitle,
+                        description: context.l10n.ch34xOpLogEmptyDesc,
                       ),
                     ),
                   )

@@ -108,6 +108,26 @@ class FakeCh341Service implements Ch341ServiceBase {
 }
 
 void main() {
+  test('操作日志复用只读快照，追加、裁剪和清空不修改旧快照', () {
+    final vm = I2cToolViewModel(service: FakeCh341Service());
+    addTearDown(vm.dispose);
+    vm.addLogMessage('首条', true);
+    final first = vm.operationLog;
+    expect(vm.operationLog, same(first));
+    expect(first.clear, throwsUnsupportedError);
+    for (var i = 1; i <= 500; i++) {
+      vm.addLogMessage('记录$i', i.isEven);
+    }
+    final recent = vm.operationLog;
+    expect(first.single.description, '首条');
+    expect(recent, hasLength(400));
+    expect(recent.first.description, '记录500');
+    expect(recent.last.description, '记录101');
+    vm.clearLog();
+    expect(vm.operationLog, isEmpty);
+    expect(recent, hasLength(400));
+  });
+
   Future<I2cToolViewModel> createConnectedVm(FakeCh341Service fake) async {
     final vm = I2cToolViewModel(service: fake);
     vm.loadDriver();

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
 
 /// 与开发文档共用接口正文，避免应用内说明与实际接口清单分别维护。
 class LuaApiPanel extends StatefulWidget {
@@ -17,18 +18,33 @@ class LuaApiPanel extends StatefulWidget {
 class _LuaApiPanelState extends State<LuaApiPanel> {
   final _scroll = ScrollController();
   final _selectionFocus = FocusNode();
-  late final _documents = Future.wait([
-    rootBundle.loadString('docs/development/lua-host-api.md'),
-    rootBundle.loadString('docs/development/lua-script-guide.md'),
-    rootBundle.loadString('docs/development/lua-ai-prompt.md'),
-    rootBundle.loadString('docs/development/lua-general-ai-prompt.md'),
-  ]);
+  Future<List<String>>? _documents;
+  String? _loadedLanguageCode;
   int _tab = 0;
   int _promptKind = 0; // 0=交互协议 1=通用脚本
   String _chapter = '';
   double _transparency = 0;
   double? _lastResizeGlobalY;
   static const double _maxTransparency = 0.85;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final languageCode = Localizations.localeOf(context).languageCode;
+    if (_loadedLanguageCode != languageCode) {
+      _loadedLanguageCode = languageCode;
+      _chapter = '';
+      final prefix = languageCode == 'zh'
+          ? 'docs/development'
+          : 'docs/development/en';
+      _documents = Future.wait([
+        rootBundle.loadString('$prefix/lua-host-api.md'),
+        rootBundle.loadString('$prefix/lua-script-guide.md'),
+        rootBundle.loadString('$prefix/lua-ai-prompt.md'),
+        rootBundle.loadString('$prefix/lua-general-ai-prompt.md'),
+      ]);
+    }
+  }
 
   @override
   void dispose() {
@@ -39,6 +55,7 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.tokens;
     return DecoratedBox(
       key: const ValueKey('lua-api-panel'),
@@ -72,7 +89,7 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Lua说明',
+                        l10n.luaDocsTitle,
                         style: fluentText(
                           weight: FontWeight.w600,
                           color: tokens.textPrimary,
@@ -81,7 +98,7 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
                     ),
                     FluentButton(
                       key: const ValueKey('lua-api-tab'),
-                      label: 'API说明',
+                      label: l10n.luaDocsTabApi,
                       active: _tab == 0,
                       size: FluentButtonSize.sm,
                       onPressed: () => _selectTab(0),
@@ -89,7 +106,7 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
                     const SizedBox(width: 6),
                     FluentButton(
                       key: const ValueKey('lua-usage-tab'),
-                      label: '使用说明',
+                      label: l10n.luaDocsTabGuide,
                       active: _tab == 1,
                       size: FluentButtonSize.sm,
                       onPressed: () => _selectTab(1),
@@ -97,7 +114,7 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
                     const SizedBox(width: 6),
                     FluentButton(
                       key: const ValueKey('lua-ai-prompt-tab'),
-                      label: 'Lua编辑提示词',
+                      label: l10n.luaDocsTabPrompts,
                       active: _tab == 2,
                       size: FluentButtonSize.sm,
                       onPressed: () => _selectTab(2),
@@ -106,7 +123,7 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
                     FluentButton.icon(
                       key: const ValueKey('lua-api-close'),
                       icon: FluentAppIcons.close,
-                      tooltip: '关闭面板',
+                      tooltip: l10n.luaDocsCloseTooltip,
                       size: FluentButtonSize.sm,
                       onPressed: widget.onClose,
                     ),
@@ -120,14 +137,14 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
                 future: _documents,
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
-                    return const Center(child: Text('Lua说明载入失败，请重新打开面板'));
+                    return Center(child: Text(l10n.luaDocsLoadFailed));
                   }
                   if (!snapshot.hasData) {
                     return const Center(child: FluentProgressRing());
                   }
                   final docIndex = _tab == 2 ? (2 + _promptKind) : _tab;
                   final currentDocument = snapshot.data![docIndex];
-                  final chapters = _chapters(currentDocument);
+                  final chapters = _chapters(currentDocument, l10n);
                   return Column(
                     children: [
                       Padding(
@@ -143,7 +160,7 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
                                   items: [
                                     FluentComboItem(
                                       value: '',
-                                      label: _allChapterLabel,
+                                      label: _allChapterLabel(l10n),
                                     ),
                                     for (final chapter in chapters)
                                       FluentComboItem(
@@ -161,7 +178,7 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
                                 const SizedBox(width: 8),
                                 FluentButton(
                                   key: const ValueKey('lua-prompt-interaction'),
-                                  label: '交互协议',
+                                  label: l10n.luaCategoryInteraction,
                                   active: _promptKind == 0,
                                   size: FluentButtonSize.sm,
                                   onPressed: () => _selectPromptKind(0),
@@ -169,7 +186,7 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
                                 const SizedBox(width: 4),
                                 FluentButton(
                                   key: const ValueKey('lua-prompt-general'),
-                                  label: '通用脚本',
+                                  label: l10n.luaCategoryGeneral,
                                   active: _promptKind == 1,
                                   size: FluentButtonSize.sm,
                                   onPressed: () => _selectPromptKind(1),
@@ -177,10 +194,10 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
                                 const SizedBox(width: 8),
                                 FluentButton(
                                   key: const ValueKey('lua-ai-prompt-copy'),
-                                  label: '复制',
+                                  label: l10n.commonCopy,
                                   tooltip: _promptKind == 0
-                                      ? '复制交互协议 Lua 编辑提示词'
-                                      : '复制通用脚本 Lua 编辑提示词',
+                                      ? l10n.luaDocsCopyInteractionPromptTooltip
+                                      : l10n.luaDocsCopyGeneralPromptTooltip,
                                   icon: FluentAppIcons.copy,
                                   size: FluentButtonSize.md,
                                   onPressed: () => _copyPrompt(currentDocument),
@@ -188,7 +205,7 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
                               ],
                               if (bounds.maxWidth >= 420) ...[
                                 const SizedBox(width: 8),
-                                _buildTransparencyControl(tokens),
+                                _buildTransparencyControl(tokens, l10n),
                               ],
                             ],
                           ),
@@ -285,16 +302,16 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
     );
   }
 
-  String get _allChapterLabel => switch (_tab) {
-    0 => '全部API说明',
-    1 => '全部使用说明',
-    _ => '全部提示词',
+  String _allChapterLabel(AppLocalizations l10n) => switch (_tab) {
+    0 => l10n.luaDocsAllApi,
+    1 => l10n.luaDocsAllGuide,
+    _ => l10n.luaDocsAllPrompts,
   };
 
-  String get _introChapterTitle => switch (_tab) {
-    0 => 'API约定',
-    1 => '使用概览',
-    _ => '提示词说明',
+  String _introChapterTitle(AppLocalizations l10n) => switch (_tab) {
+    0 => l10n.luaDocsIntroApi,
+    1 => l10n.luaDocsIntroGuide,
+    _ => l10n.luaDocsIntroPrompts,
   };
 
   void _selectPromptKind(int kind) {
@@ -309,8 +326,14 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
   Future<void> _copyPrompt(String prompt) async {
     await Clipboard.setData(ClipboardData(text: prompt));
     if (mounted) {
-      final label = _promptKind == 0 ? '交互协议' : '通用脚本';
-      showFluentToast('已复制$label Lua 编辑提示词', kind: FluentToastKind.success);
+      final l10n = context.l10n;
+      final label = _promptKind == 0
+          ? l10n.luaCategoryInteraction
+          : l10n.luaCategoryGeneral;
+      showFluentToast(
+        l10n.luaDocsCopiedPrompt(label),
+        kind: FluentToastKind.success,
+      );
     }
   }
 
@@ -320,7 +343,10 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
     setState(() => _transparency = clamped);
   }
 
-  Widget _buildTransparencyControl(FluentDesignTokens tokens) {
+  Widget _buildTransparencyControl(
+    FluentDesignTokens tokens,
+    AppLocalizations l10n,
+  ) {
     final percent = (_transparency * 100).round();
     return Listener(
       onPointerSignal: (event) {
@@ -330,7 +356,7 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
         }
       },
       child: FluentTooltip(
-        message: '拖动或滚轮调节面板透明度，点击“透明度”归零',
+        message: l10n.luaDocsTransparencyTooltip,
         child: Container(
           key: const ValueKey('lua-api-transparency'),
           height: FluentControlHeight.md,
@@ -351,7 +377,7 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
                   key: const ValueKey('lua-api-transparency-reset'),
                   onTap: _transparency > 0 ? () => _setTransparency(0) : null,
                   child: Text(
-                    '透明度',
+                    l10n.luaDocsTransparencyLabel,
                     style: fluentText(
                       size: FluentFontSizes.bodySm,
                       color: tokens.textSecondary,
@@ -396,20 +422,21 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
     BuildContext context,
     SelectableRegionState selectableRegionState,
   ) {
+    final l10n = context.l10n;
     final entries =
         <({IconData icon, String label, String shortcut, VoidCallback? onTap})>[
           for (final item in selectableRegionState.contextMenuButtonItems)
             if (item.type == ContextMenuButtonType.copy)
               (
                 icon: FluentAppIcons.copy,
-                label: '复制',
+                label: l10n.commonCopy,
                 shortcut: 'Ctrl+C',
                 onTap: item.onPressed,
               )
             else if (item.type == ContextMenuButtonType.selectAll)
               (
                 icon: FluentAppIcons.selectAll,
-                label: '全选',
+                label: l10n.commonSelectAll,
                 shortcut: 'Ctrl+A',
                 onTap: item.onPressed,
               ),
@@ -489,9 +516,12 @@ class _LuaApiPanelState extends State<LuaApiPanel> {
     );
   }
 
-  List<({String title, List<String> lines})> _chapters(String document) {
+  List<({String title, List<String> lines})> _chapters(
+    String document,
+    AppLocalizations l10n,
+  ) {
     final result = <({String title, List<String> lines})>[
-      (title: _introChapterTitle, lines: <String>[]),
+      (title: _introChapterTitle(l10n), lines: <String>[]),
     ];
     for (final line in document.split('\n')) {
       if (line.startsWith('## ')) {

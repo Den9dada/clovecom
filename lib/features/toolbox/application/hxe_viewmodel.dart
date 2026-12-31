@@ -1,20 +1,32 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:clovecom/shared/l10n/l10n.dart';
 import 'package:clovecom/shared/platform/file_dialogs.dart';
+import 'package:clovecom_core/shared/binary/bin_fill_pattern.dart';
+import 'package:clovecom_core/shared/binary/byte_source.dart';
+import 'package:clovecom_core/shared/binary/hex_lookup_tables.dart';
+import 'package:clovecom_core/shared/binary/hex_parser.dart';
+import 'package:clovecom_core/shared/binary/hex_text_parser.dart';
 import 'package:flutter/foundation.dart';
 
 import '../domain/bin_edit_operation.dart';
 import '../domain/bin_file_entry.dart';
-import 'package:clovecom_core/shared/binary/hex_parser.dart';
-import 'package:clovecom_core/shared/binary/hex_text_parser.dart';
-import 'package:clovecom_core/shared/binary/hex_writer.dart';
+import 'hxe_export.dart';
+
+export 'hxe_export.dart' show HxeExportReport, HxeExportItem, HxeExportStatus, DecideExistingFiles, ExistingFilesChoice;
+
+typedef HxeSelectionRange = ({int start, int end});
 
 /// HxE（十六进制编辑器）状态与命令模型：
-/// 统一支持 HEX / BIN 文件导入、多标签页切换、字节/选区编辑撤销以及单文件/批量 HEX/BIN 导出。
+/// 统一支持 HEX / BIN 文件导入、多标签页切换、按文档持久化的光标与字节选区、
+/// 原子化剪贴/粘贴/填充/撤销命令以及单文件/批量 HEX/BIN 导出。
 class HxeViewModel extends ChangeNotifier {
   final List<BinFileEntry> _files = [];
   final Set<String> _pendingPaths = <String>{};
+  final Expando<({int cursor, HxeSelectionRange? selection})> _cursorStates =
+      Expando<({int cursor, HxeSelectionRange? selection})>('hxeCursorStates');
   int? _activeFileIndex;
   String? _lastError;
   bool _disposed = false;
@@ -28,18 +40,210 @@ class HxeViewModel extends ChangeNotifier {
     return _files[i];
   }
 
+  /// 当前活动文档的光标字节偏移（-1 表示无光标）。
+  int get cursorOffset {
+    final file = activeFile;
+    if (file == null) return -1;
+    return _cursorStates[file]?.cursor ?? -1;
+  }
+
+  /// 当前活动文档的闭区间字节选区 `[start, end]`。
+  HxeSelectionRange? get selection {
+    final file = activeFile;
+    if (file == null) return null;
+    return _cursorStates[file]?.selection;
+  }
+
+  bool get hasSelection => selection != null;
+
+  void _storeCursorState(int cursor, HxeSelectionRange? sel) {
+    final file = activeFile;
+    if (file == null) return;
+    _cursorStates[file] = (cursor: cursor, selection: sel);
+  }
+
+  /// 从视口控制器同步用户点击或拖拽产生的光标与字节选区（不触发额外重建）。
+  void syncSelectionFromViewer({
+    required int cursorOffset,
+    HxeSelectionRange? selection,
+  }) {
+    _storeCursorState(cursorOffset, selection);
+  }
+
+  void setCursor(int offset) {
+    final len = bytes.length;
+    final clamped = (offset < 0 || len == 0) ? -1 : offset.clamp(0, len - 1);
+    _storeCursorState(clamped, null);
+    notifyListeners();
+  }
+
+  void selectRange(int start, int end) {
+    final len = bytes.length;
+    if (len == 0) {
+      _storeCursorState(-1, null);
+    } else {
+      final s = start.clamp(0, len - 1);
+      final e = end.clamp(s, len - 1);
+      _storeCursorState(e, (start: s, end: e));
+    }
+    notifyListeners();
+  }
+
+  void selectAll() {
+    if (bytes.isEmpty) return;
+    selectRange(0, bytes.length - 1);
+  }
+
+  void _clampActiveCursorToLength() {
+    final len = bytes.length;
+    if (len == 0) {
+      _storeCursorState(-1, null);
+      return;
+    }
+    final cur = cursorOffset;
+    final sel = selection;
+    final nextCursor = cur < 0 ? -1 : cur.clamp(0, len - 1);
+    final nextSel = sel == null
+        ? null
+        : (
+            start: sel.start.clamp(0, len - 1),
+            end: sel.end.clamp(sel.start.clamp(0, len - 1), len - 1),
+          );
+    _storeCursorState(nextCursor, nextSel);
+  }
+
+  /// 将字节列表格式化为空格分隔的大写十六进制文本（如 `0A FF 10`）。
+  static String formatHexBytes(List<int> bytes, [int start = 0, int? end]) =>
+      HexLookupTables.hexLine(bytes, start, end ?? bytes.length);
+
+  /// 解析剪贴板文本为字节序列：优先按十六进制解析，格式不符时回退为 UTF-8 字节。
+  static List<int> parseClipboardBytes(String text) {
+    if (text.isEmpty) return const [];
+    try {
+      final parsed = HexTextParser.parseBytes(text);
+      if (parsed.isNotEmpty) return parsed;
+    } on FormatException {
+      // 非十六进制文本，回退为 UTF-8 原始字节。
+    }
+    return utf8.encode(text);
+  }
+
+  /// 将字节偏移格式化为与地址列一致的大写十六进制字符串（至少 8 位）。
+  static String formatOffset(int offset) {
+    final safe = offset < 0 ? 0 : offset;
+    final raw = safe.toRadixString(16).toUpperCase();
+    return raw.length < 8 ? raw.padLeft(8, '0') : raw;
+  }
+
+  /// 返回当前选区格式化后的十六进制文本（无选区返回 `null`）。
+  String? copySelectionHex() {
+    final range = selection;
+    if (range == null || bytes.isEmpty) return null;
+    return formatHexBytes(bytes, range.start, range.end + 1);
+  }
+
+  /// 原子执行剪切：返回剪贴板文本、删除选区并将光标定位至删除起点。
+  String? cutSelectionHex() {
+    final range = selection;
+    if (range == null || !hasFile || bytes.isEmpty) return null;
+    final text = formatHexBytes(bytes, range.start, range.end + 1);
+    deleteSelection(range.start, range.end);
+    if (_lastError == null) {
+      _storeCursorState(
+        bytes.isEmpty ? -1 : range.start.clamp(0, bytes.length - 1),
+        null,
+      );
+      notifyListeners();
+    }
+    return text;
+  }
+
+  /// 原子删除当前选区并将光标定位至删除起点。
+  bool deleteActiveSelection() {
+    final range = selection;
+    if (range == null || !hasFile) return false;
+    deleteSelection(range.start, range.end);
+    if (_lastError == null) {
+      _storeCursorState(
+        bytes.isEmpty ? -1 : range.start.clamp(0, bytes.length - 1),
+        null,
+      );
+      notifyListeners();
+    }
+    return true;
+  }
+
+  /// 原子执行剪贴板粘贴（支持覆盖式/插入式），并自动选中新写入字节区间。
+  bool pasteHexText(String rawText, {required bool overwrite}) {
+    if (!hasFile) return false;
+    final data = parseClipboardBytes(rawText);
+    if (data.isEmpty) return false;
+    final range = selection;
+    final int targetStart;
+    if (overwrite) {
+      targetStart =
+          range?.start ??
+          (cursorOffset >= 0 ? cursorOffset.clamp(0, bytes.length) : 0);
+      overwriteBytesAt(targetStart, data);
+    } else if (range != null) {
+      targetStart = range.start;
+      replaceSelectionWithInsert(range.start, range.end, data);
+    } else {
+      targetStart = cursorOffset >= 0
+          ? cursorOffset.clamp(0, bytes.length)
+          : bytes.length;
+      insertBytesAt(targetStart, data);
+    }
+    if (_lastError == null) {
+      final end = (targetStart + data.length - 1).clamp(
+        targetStart,
+        bytes.isEmpty ? targetStart : bytes.length - 1,
+      );
+      _storeCursorState(end, (start: targetStart, end: end));
+      notifyListeners();
+    }
+    return true;
+  }
+
+  /// 原子填充当前选区并保持选区高亮。
+  bool fillActiveSelection(List<BinFillPass> passes) {
+    final range = selection;
+    if (range == null || !hasFile) return false;
+    final length = range.end - range.start + 1;
+    final replacement = BinFillPattern.forSelection(
+      length: length,
+      passes: passes,
+      sparse: bytes is SparseBytes,
+    );
+    fillSelection(range.start, range.end, replacement);
+    if (_lastError == null) {
+      _storeCursorState(range.end, range);
+      notifyListeners();
+    }
+    return true;
+  }
+
+  /// 返回当前选区起点或光标处对应的格式化地址文本。
+  String? formatCurrentOffset() {
+    if (bytes.isEmpty) return null;
+    final offset = selection?.start ?? (cursorOffset >= 0 ? cursorOffset : 0);
+    return formatOffset(baseAddress + offset);
+  }
+
   // 空态返回规范化 const 空列表，供查看器域的 Selector 做廉价身份判定。
   List<int> get bytes => activeFile?.currentBytes ?? const <int>[];
   int get baseAddress => activeFile?.baseAddress ?? 0;
   List<BinEditOperation> get history =>
       activeFile?.history ?? const <BinEditOperation>[];
-  String get fileName => activeFile?.name ?? '未导入文件';
+  String get fileName =>
+      activeFile?.name ?? (AppL10n.isZh ? '未导入文件' : 'No file imported');
   String? get lastError => _lastError;
   bool get hasFile => activeFile != null;
   bool get canUndo => activeFile?.history.isNotEmpty ?? false;
   bool get hasUnsavedChanges => activeFile?.hasUnsavedChanges ?? false;
-  bool get canExportCurrent => hasFile;
-  bool get canExportBatch => _files.isNotEmpty;
+  bool _exporting = false;
+  bool get canExportCurrent => !_exporting && hasFile;
+  bool get canExportBatch => !_exporting && _files.isNotEmpty;
 
   void clearError() {
     if (_lastError == null) return;
@@ -76,7 +280,7 @@ class HxeViewModel extends ChangeNotifier {
     bool notify = true,
   }) {
     if (_isDuplicatePath(path)) {
-      _lastError = '文件已导入: $name';
+      _lastError = AppL10n.isZh ? '文件已导入：$name' : 'File already imported: $name';
       if (notify) notifyListeners();
       return;
     }
@@ -94,7 +298,9 @@ class HxeViewModel extends ChangeNotifier {
       _activeFileIndex = _files.length - 1;
       _lastError = null;
     } catch (error) {
-      _lastError = '解析 $name 失败: $error';
+      _lastError = AppL10n.isZh
+          ? '解析 $name 失败：$error'
+          : 'Failed to parse $name: $error';
     }
     if (notify) notifyListeners();
   }
@@ -107,7 +313,7 @@ class HxeViewModel extends ChangeNotifier {
     bool notify = true,
   }) {
     if (_isDuplicatePath(path)) {
-      _lastError = '文件已导入: $name';
+      _lastError = AppL10n.isZh ? '文件已导入：$name' : 'File already imported: $name';
       if (notify) notifyListeners();
       return;
     }
@@ -125,7 +331,33 @@ class HxeViewModel extends ChangeNotifier {
     if (notify) notifyListeners();
   }
 
-  /// 异步导入一个或多个 `.hex` / `.bin` 文件（HEX 在后台 Isolate 解析）。
+  // 文件内容与初始保存基线在同一个后台任务中构建，直接移交独占缓冲。
+  static Future<BinFileEntry> _readDocument(String path, String name, String ext) =>
+      Isolate.run(() async {
+        final file = File(path);
+        final parsed = ext == 'hex'
+            ? IntelHexParser.parse(await file.readAsString())
+            : null;
+        final bytes = parsed?.bytes ?? await file.readAsBytes();
+        if (bytes is Uint8List) {
+          return BinFileEntry.takeOwned(
+            name: name,
+            path: path,
+            extension: ext,
+            baseAddress: parsed?.baseAddress ?? 0,
+            bytes: bytes,
+          );
+        }
+        return BinFileEntry(
+          name: name,
+          path: path,
+          extension: ext,
+          baseAddress: parsed!.baseAddress,
+          bytes: bytes,
+        );
+      });
+
+  /// 异步导入一个或多个 `.hex` / `.bin` 文件。
   Future<void> importPaths(List<String> paths) async {
     for (final path in paths) {
       if (_disposed) return;
@@ -133,41 +365,34 @@ class HxeViewModel extends ChangeNotifier {
       final ext = _extensionOf(path);
       final key = path.toLowerCase();
       if (_isDuplicatePath(path) || !_pendingPaths.add(key)) {
-        _lastError = '文件已导入: $name';
+        _lastError = AppL10n.isZh
+            ? '文件已导入：$name'
+            : 'File already imported: $name';
         continue;
       }
       try {
-        if (ext == 'hex') {
-          final parsed = await Isolate.run(() async {
-            final content = await File(path).readAsString();
-            return IntelHexParser.parse(content);
-          });
+        if (ext == 'hex' || ext == 'bin') {
+          final document = await _readDocument(path, name, ext);
           if (_disposed) return;
           if (_isDuplicatePath(path)) {
-            _lastError = '文件已导入: $name';
+            _lastError = AppL10n.isZh
+                ? '文件已导入：$name'
+                : 'File already imported: $name';
           } else {
-            _files.add(
-              BinFileEntry(
-                name: name,
-                path: path,
-                extension: 'hex',
-                baseAddress: parsed.baseAddress,
-                bytes: parsed.bytes,
-              ),
-            );
+            _files.add(document);
             _activeFileIndex = _files.length - 1;
             _lastError = null;
           }
-        } else if (ext == 'bin') {
-          final raw = await File(path).readAsBytes();
-          if (_disposed) return;
-          loadBinBytes(name: name, path: path, bytes: raw, notify: false);
         } else {
-          _lastError = '不支持的文件类型: $name';
+          _lastError = AppL10n.isZh
+              ? '不支持的文件类型：$name'
+              : 'Unsupported file type: $name';
         }
       } catch (error) {
         if (_disposed) return;
-        _lastError = '读取 $name 失败: $error';
+        _lastError = AppL10n.isZh
+            ? '读取 $name 失败：$error'
+            : 'Failed to read $name: $error';
       } finally {
         _pendingPaths.remove(key);
       }
@@ -178,7 +403,11 @@ class HxeViewModel extends ChangeNotifier {
   void replaceByte(int index, String hexText) {
     _applyEdit(() {
       final data = HexTextParser.parseBytes(hexText);
-      if (data.length != 1) throw const FormatException('请输入 1 个字节');
+      if (data.length != 1) {
+        throw FormatException(
+          AppL10n.isZh ? '请输入 1 个字节' : 'Enter exactly 1 byte',
+        );
+      }
       activeFile!.replace(index, data);
     });
   }
@@ -242,7 +471,11 @@ class HxeViewModel extends ChangeNotifier {
       final e = end.clamp(s, len - 1);
       final count = e - s + 1;
       if (replacement.length != count) {
-        throw const FormatException('填充字节长度与选区不一致');
+        throw FormatException(
+          AppL10n.isZh
+              ? '填充字节长度与选区不一致'
+              : 'Fill byte length does not match selection',
+        );
       }
       activeFile!.replace(s, replacement);
     });
@@ -250,111 +483,81 @@ class HxeViewModel extends ChangeNotifier {
 
   void undoLast() {
     if (activeFile == null || activeFile!.history.isEmpty) return;
-    _applyEdit(() => activeFile!.undo());
-  }
-
-  /// 导出当前文件为 BIN。
-  Future<void> exportCurrentBin() async {
-    final f = activeFile;
-    if (f == null) {
-      _lastError = '请先导入 HEX/BIN 文件';
-      notifyListeners();
-      return;
-    }
-    final suggested = f.hasUnsavedChanges && f.extension == 'bin'
-        ? '${_baseName(f.name)}_edited.bin'
-        : '${_baseName(f.name)}.bin';
-    final path = await FileDialogs.savePath(
-      confirmButtonText: '导出BIN文件',
-      suggestedName: suggested,
-      filter: const FileDialogFilter('BIN 文件', ['bin']),
-    );
-    if (path == null) return;
-    final snapshot = f.takeExportSnapshot();
-    await File(path).writeAsBytes(snapshot);
-    f.markSaved(snapshot);
-    _lastError = null;
-    notifyListeners();
-  }
-
-  /// 导出当前文件为 Intel HEX。
-  Future<void> exportCurrentHex({int? baseAddress}) async {
-    final f = activeFile;
-    if (f == null) {
-      _lastError = '请先导入 HEX/BIN 文件';
-      notifyListeners();
-      return;
-    }
-    final suggested = f.hasUnsavedChanges && f.extension == 'hex'
-        ? '${_baseName(f.name)}_edited.hex'
-        : '${_baseName(f.name)}.hex';
-    final path = await FileDialogs.savePath(
-      confirmButtonText: '导出HEX文件',
-      suggestedName: suggested,
-      filter: const FileDialogFilter('HEX 文件', ['hex']),
-    );
-    if (path == null) return;
-    final snapshot = f.takeExportSnapshot();
-    final resolvedBase = baseAddress ?? f.baseAddress;
-    final transferable = TransferableTypedData.fromList([snapshot]);
-    await Isolate.run(() async {
-      final bytes = transferable.materialize().asUint8List();
-      await HexWriter.writeToFile(bytes, path, baseAddress: resolvedBase);
+    _applyEdit(() {
+      activeFile!.undo();
+      _clampActiveCursorToLength();
     });
-    f.markSaved(snapshot);
-    _lastError = null;
-    if (!_disposed) notifyListeners();
   }
 
-  /// 将全部打开文件批量导出为 BIN。
-  Future<void> exportBatchBin() async {
-    if (_files.isEmpty) {
-      _lastError = '没有可批量导出的文件';
+  Future<HxeExportReport> exportCurrentBin() => _export(batch: false, hex: false);
+
+  Future<HxeExportReport> exportCurrentHex({int? baseAddress, bool skipHoles = false}) =>
+    _export(batch: false, hex: true, baseAddress: baseAddress, skipHoles: skipHoles);
+
+  Future<HxeExportReport> exportBatchBin({DecideExistingFiles? decideExisting}) =>
+    _export(batch: true, hex: false, decideExisting: decideExisting);
+
+  Future<HxeExportReport> exportBatchHex({
+    int? baseAddress, bool skipHoles = false, DecideExistingFiles? decideExisting,
+  }) => _export(batch: true, hex: true, baseAddress: baseAddress,
+      skipHoles: skipHoles, decideExisting: decideExisting);
+
+  Future<HxeExportReport> _export({
+    required bool batch,
+    required bool hex,
+    int? baseAddress,
+    bool skipHoles = false,
+    DecideExistingFiles? decideExisting,
+  }) async {
+    final l10n = AppL10n.current;
+    if (_disposed) return const HxeExportReport(cancelled: true);
+    if (_exporting) return HxeExportReport(error: l10n.hxeExportBusy);
+    final current = activeFile;
+    if (current == null) {
+      _lastError = l10n.hxeNoFiles;
       notifyListeners();
-      return;
+      return HxeExportReport(error: _lastError);
     }
-    final directory = await FileDialogs.selectDirectory(
-      confirmButtonText: '选择批量导出目录',
-    );
-    if (directory == null) return;
-    for (final f in List<BinFileEntry>.of(_files)) {
-      final snapshot = f.takeExportSnapshot();
-      final output = File(
-        '$directory${Platform.pathSeparator}${_baseName(f.name)}.bin',
-      );
-      await output.writeAsBytes(snapshot);
-      f.markSaved(snapshot);
-    }
+    _exporting = true;
     _lastError = null;
     notifyListeners();
+    try {
+      final ext = hex ? 'hex' : 'bin';
+      final suffix = current.hasUnsavedChanges && current.extension == ext ? '_edited' : '';
+      final destination = batch
+          ? await FileDialogs.selectDirectory(confirmButtonText: l10n.hxeChooseFolder)
+          : await FileDialogs.savePath(
+              confirmButtonText: l10n.commonExport,
+              suggestedName: '${_baseName(current.name)}$suffix.$ext',
+              filter: FileDialogFilter(ext.toUpperCase(), [ext]),
+            );
+      if (destination == null || _disposed ||
+          (batch ? _files.isEmpty : !_files.contains(current))) {
+        return const HxeExportReport(cancelled: true);
+      }
+      final report = await HxeExport.run(
+        files: batch ? _files : [current],
+        destination: destination,
+        batch: batch,
+        hex: hex,
+        baseAddress: baseAddress,
+        skipHoles: skipHoles,
+        decideExisting: decideExisting,
+      );
+      _lastError = report.error ?? report.failures.firstOrNull?.error;
+      return report;
+    } catch (error) {
+      _lastError = '$error';
+      return HxeExportReport(error: _lastError);
+    } finally {
+      _exporting = false;
+      if (!_disposed) notifyListeners();
+    }
   }
 
-  /// 将全部打开文件批量导出为 Intel HEX。
-  Future<void> exportBatchHex({int? baseAddress}) async {
-    if (_files.isEmpty) {
-      _lastError = '没有可批量导出的文件';
-      notifyListeners();
-      return;
-    }
-    final directory = await FileDialogs.selectDirectory(
-      confirmButtonText: '选择批量导出目录',
-    );
-    if (directory == null) return;
-    for (final f in List<BinFileEntry>.of(_files)) {
-      final snapshot = f.takeExportSnapshot();
-      final resolvedBase = baseAddress ?? f.baseAddress;
-      final outPath =
-          '$directory${Platform.pathSeparator}${_baseName(f.name)}.hex';
-      final transferable = TransferableTypedData.fromList([snapshot]);
-      await Isolate.run(() async {
-        final bytes = transferable.materialize().asUint8List();
-        await HexWriter.writeToFile(bytes, outPath, baseAddress: resolvedBase);
-      });
-      f.markSaved(snapshot);
-    }
-    _lastError = null;
-    if (!_disposed) notifyListeners();
-  }
+  static Future<void> writeHexSnapshot(
+    List<int> snapshot, String path, int base, {bool skipHoles = false}
+  ) => HxeExport.writeHexSnapshot(snapshot, path, base, skipHoles: skipHoles);
 
   static String formatBytes(int bytes) {
     if (bytes < 1024) return '$bytes B';
@@ -370,7 +573,9 @@ class HxeViewModel extends ChangeNotifier {
 
   void _applyEdit(VoidCallback edit) {
     if (activeFile == null) {
-      _lastError = '请先导入 HEX/BIN 文件';
+      _lastError = AppL10n.isZh
+          ? '请先导入 HEX/BIN 文件'
+          : 'Import a HEX/BIN file first';
       notifyListeners();
       return;
     }

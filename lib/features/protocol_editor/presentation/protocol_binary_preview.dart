@@ -2,6 +2,7 @@ import 'package:clovecom_core/features/protocol_editor/application/drafts.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
 import '../../../shared/platform/core_listenable_bridge.dart';
 import '../protocol_editor.dart';
 
@@ -19,10 +20,12 @@ class ProtocolBinaryPreview extends StatelessWidget {
   }
 
   Widget _buildContent(BuildContext context) {
+    final l10n = context.l10n;
     final preview = draft.preview;
     final tokens = context.tokens;
     return ColoredBox(
       color: tokens.bgPanel,
+      isAntiAlias: false,
       child: Padding(
         padding: const EdgeInsets.all(FluentSpacing.s12),
         child: Column(
@@ -33,9 +36,15 @@ class ProtocolBinaryPreview extends StatelessWidget {
               child: FluentComboBox<bool>(
                 value: draft.testSelectedOnly,
                 expand: true,
-                items: const [
-                  FluentComboItem(value: false, label: '整份协议混合测试'),
-                  FluentComboItem(value: true, label: '所选消息类型测试'),
+                items: [
+                  FluentComboItem(
+                    value: false,
+                    label: l10n.protocolTestAllMessages,
+                  ),
+                  FluentComboItem(
+                    value: true,
+                    label: l10n.protocolTestSelectedMessage,
+                  ),
                 ],
                 onChanged: (value) => draft.testSelectedOnly = value,
               ),
@@ -44,7 +53,7 @@ class ProtocolBinaryPreview extends StatelessWidget {
             Row(
               children: [
                 Text(
-                  'Hex 测试',
+                  l10n.protocolHexTestTitle,
                   style: fluentText(
                     size: FluentFontSizes.bodySm,
                     weight: FontWeight.w600,
@@ -62,7 +71,7 @@ class ProtocolBinaryPreview extends StatelessWidget {
                 ),
                 const SizedBox(width: FluentSpacing.s8),
                 FluentButton(
-                  label: '测试解析',
+                  label: l10n.protocolTestParse,
                   variant: FluentButtonVariant.standard,
                   size: FluentButtonSize.sm,
                   onPressed:
@@ -80,7 +89,7 @@ class ProtocolBinaryPreview extends StatelessWidget {
                             );
                           } catch (error) {
                             showFluentToast(
-                              error.toString(),
+                              localizeCoreError(context, error),
                               kind: FluentToastKind.error,
                             );
                           }
@@ -88,7 +97,7 @@ class ProtocolBinaryPreview extends StatelessWidget {
                 ),
                 const SizedBox(width: FluentSpacing.s8),
                 FluentButton(
-                  label: '生成样例',
+                  label: l10n.protocolGenerateSample,
                   variant: FluentButtonVariant.standard,
                   size: FluentButtonSize.sm,
                   onPressed: draft.refreshSample,
@@ -109,7 +118,7 @@ class ProtocolBinaryPreview extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '样例帧：',
+                        l10n.protocolSampleFrameLabel,
                         style: fluentMono(
                           size: FluentFontSizes.bodySm,
                           color: tokens.textMuted,
@@ -117,7 +126,7 @@ class ProtocolBinaryPreview extends StatelessWidget {
                       ),
                       const SizedBox(height: FluentSpacing.s4),
                       Text(
-                        draft.sampleHex,
+                        localizeCoreText(l10n, draft.sampleHex),
                         style: fluentMono(
                           size: FluentFontSizes.bodySm,
                           color: tokens.code.number,
@@ -126,7 +135,13 @@ class ProtocolBinaryPreview extends StatelessWidget {
                       if (preview != null) ...[
                         const SizedBox(height: FluentSpacing.s16),
                         Text(
-                          '解析结果：${preview.succeeded ? "成功（${preview.frames.length} 帧）" : "失败（${preview.errorCount} 错误）"}',
+                          preview.succeeded
+                              ? l10n.protocolParseResultSuccess(
+                                  preview.frames.length,
+                                )
+                              : l10n.protocolParseResultFailed(
+                                  preview.errorCount,
+                                ),
                           style: fluentMono(
                             size: FluentFontSizes.bodySm,
                             color: preview.succeeded
@@ -148,7 +163,11 @@ class ProtocolBinaryPreview extends StatelessWidget {
                         for (var i = 0; i < preview.frames.length; i++) ...[
                           const SizedBox(height: 12),
                           Text(
-                            '第 ${i + 1} 帧 · ${preview.frames[i].messageTypeName} · ${preview.frames[i].bytes.length} 字节',
+                            l10n.protocolFrameSummary(
+                              i + 1,
+                              preview.frames[i].messageTypeName,
+                              preview.frames[i].bytes.length,
+                            ),
                             style: fluentMono(
                               size: FluentFontSizes.bodyMd,
                               color: tokens.code.function,
@@ -171,7 +190,7 @@ class ProtocolBinaryPreview extends StatelessWidget {
                                         ?.lengthCoverages ??
                                     <LengthCoverage>[])
                               Text(
-                                '${rule.lengthField}=${preview.frames[i].layout!.lengthValues[rule.lengthField]} · ${rule.startField} → ${rule.endField} · ${rule.derivedField.isEmpty ? '全部定长' : '${rule.derivedField}=${preview.frames[i].layout!.sizes[rule.derivedField]}B'}',
+                                '${rule.lengthField}=${preview.frames[i].layout!.lengthValues[rule.lengthField]} · ${rule.startField} → ${rule.endField} · ${rule.derivedField.isEmpty ? l10n.protocolAllFixedLength : '${rule.derivedField}=${preview.frames[i].layout!.sizes[rule.derivedField]}B'}',
                                 style: fluentMono(
                                   size: FluentFontSizes.bodyMd,
                                   color: tokens.code.plain,
@@ -180,7 +199,13 @@ class ProtocolBinaryPreview extends StatelessWidget {
                             for (final entry
                                 in preview.frames[i].layout!.offsets.entries)
                               Text(
-                                '${entry.key}：偏移 ${entry.value}，长度 ${preview.frames[i].layout!.sizes[entry.key]}B，值 ${preview.frames[i].values[entry.key] ?? '跳过'}',
+                                l10n.protocolFieldOffsetDetail(
+                                  entry.key,
+                                  entry.value,
+                                  preview.frames[i].layout!.sizes[entry.key] ??
+                                      0,
+                                  '${preview.frames[i].values[entry.key] ?? l10n.protocolRoleSkip}',
+                                ),
                                 style: fluentMono(
                                   size: FluentFontSizes.bodySm,
                                   color: tokens.textSecondary,

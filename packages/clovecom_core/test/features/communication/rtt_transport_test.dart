@@ -17,14 +17,18 @@ void main() {
         final params = RttInterfaceParams(
           backend: backend,
           targetDevice: 'STM32F407VG',
+          releaseProbeOnBlur: backend == RttBackendKind.probeRs,
           controlBlockMode: mode,
           controlBlockAddress: '0x20000000',
           controlBlockRangeSize: '0x20000',
           elfPath: 'app.elf',
+          firmwarePath: 'build/firmware.hex',
         );
         final restored = RttInterfaceParams.fromJson(params.toJson());
         expect(restored.controlBlockMode, mode);
         expect(restored.elfPath, 'app.elf');
+        expect(restored.firmwarePath, 'build/firmware.hex');
+        expect(restored.releaseProbeOnBlur, backend == RttBackendKind.probeRs);
         expect(restored.validate(), isNull, reason: '$backend / $mode');
       }
     }
@@ -314,9 +318,15 @@ void main() {
       expect(haltedSnap.halted, isTrue);
       expect(fake.actions, contains(RttRuntimeAction.halt));
 
-      final chSnap = await transport.applyPatch(
-        const RttRuntimePatch(upChannel: 2, downChannel: 2),
+      await expectLater(
+        transport.applyPatch(const RttRuntimePatch(upChannel: 2, downChannel: 2)),
+        throwsStateError,
       );
+      expect(fake.lastUpChannel, 0);
+      final chSnap = await transport.applyPatch(
+        const RttRuntimePatch(upChannel: 2, downChannel: 1),
+      );
+      expect(chSnap.downChannel, 1);
       expect(chSnap.upChannel, 2);
       expect(fake.lastUpChannel, 2);
 
@@ -327,7 +337,20 @@ void main() {
       expect(srvSnap.serverRunning, isTrue);
       expect(srvSnap.serverPort, greaterThan(0));
 
-      // 4. 幂等关闭
+      // 4. 内置固件烧录（验证控制块地址与通道数更新且清除 Halt 状态）
+      expect(initial.supportsFlash, isTrue);
+      final flashSnap = await transport.applyPatch(
+        const RttRuntimePatch(
+          action: RttRuntimeAction.flashFirmware,
+          firmwarePath: 'build/app.elf',
+        ),
+      );
+      expect(fake.lastFlashedPath, 'build/app.elf');
+      expect(flashSnap.halted, isFalse);
+      expect(flashSnap.controlBlockAddress, '0x20002000');
+      expect(flashSnap.upChannelCount, 4);
+
+      // 5. 幂等关闭
       await sub.cancel();
       await transport.close();
       await transport.close();
@@ -590,14 +613,19 @@ void main() {
 }
 
 class _FakeRttBackendAdapter implements RttBackendAdapter {
-  final _rx = StreamController<Uint8List>.broadcast(sync: true);
+  final _rx = StreamController<RttBackendInput>.broadcast(sync: true);
   final _err = StreamController<RttBackendFailure>.broadcast();
   final List<RttRuntimeAction> actions = [];
+  String? lastFlashedPath;
   int lastUpChannel = 0;
-  int lastDownChannel = 0;
+  int? lastDownChannel = 0;
+  Future<RttChannelSelection> Function(RttChannelSelection)? select;
+  Future<RttChannelSelection> Function()? query;
+  Completer<void>? writeGate;
+  final writes = <int>[];
   bool closed = false;
 
-  void pushRx(Uint8List bytes) => _rx.add(bytes);
+  void pushRx(Uint8List bytes, {int? channel = 0}) => _rx.add((bytes: bytes, channel: channel));
   void pushError(String reason, {bool usbDisconnected = false}) =>
       _err.add(RttBackendFailure(reason, usbDisconnected: usbDisconnected));
 
@@ -610,9 +638,7 @@ class _FakeRttBackendAdapter implements RttBackendAdapter {
   @override
   String get controlBlockAddress => '0x20001000';
   @override
-  int get upChannelCount => 3;
-  @override
-  int get downChannelCount => 2;
+  RttChannels channels = const RttChannels(up: {0,1,2}, down: {0,1});
   @override
   bool get supportsTargetControl => true;
   @override
@@ -620,29 +646,40 @@ class _FakeRttBackendAdapter implements RttBackendAdapter {
   @override
   bool get supportsServerShare => true;
   @override
+  bool get supportsFlash => true;
+  @override
   String? get endpoint => null;
   @override
   String? get targetDevice => 'STM32F407VG';
   @override
-  Stream<Uint8List> get rawIncoming => _rx.stream;
+  Stream<RttBackendInput> get rawIncoming => _rx.stream;
   @override
   Stream<RttBackendFailure> get errors => _err.stream;
+  @override
+  Stream<String> get flashLogs => const Stream.empty();
 
   @override
   Future<SerialWriteResult> writeChannel(
     int downChannel,
     Uint8List bytes,
     int timeoutMs,
-  ) async => SerialWriteResult.success(bytes.length);
+  ) async {
+    writes.add(downChannel);
+    await writeGate?.future;
+    return SerialWriteResult.success(bytes.length);
+  }
 
   @override
-  Future<void> setChannels({
-    required int upChannel,
-    required int downChannel,
-  }) async {
-    lastUpChannel = upChannel;
-    lastDownChannel = downChannel;
+  Future<RttChannelSelection> setChannels(RttChannelSelection requested) async {
+    if (select != null) return select!(requested);
+    lastUpChannel = requested.up;
+    lastDownChannel = requested.down;
+    return requested;
   }
+
+  @override
+  Future<RttChannelSelection> readChannels() async =>
+      query != null ? await query!() : (up: lastUpChannel, down: lastDownChannel);
 
   @override
   Future<RttBackendActionResult> performAction(RttRuntimeAction action) async {
@@ -651,6 +688,19 @@ class _FakeRttBackendAdapter implements RttBackendAdapter {
       halted: action == RttRuntimeAction.halt
           ? true
           : (action == RttRuntimeAction.go ? false : null),
+    );
+  }
+
+  @override
+  Future<RttBackendActionResult> flashFirmware({
+    required String firmwarePath,
+    String? baseAddress,
+  }) async {
+    lastFlashedPath = firmwarePath;
+    return const RttBackendActionResult(
+      halted: false,
+      controlBlockAddress: '0x20002000',
+      channels: RttChannels(up: {0,1,2,3}, down: {0,1}),
     );
   }
 

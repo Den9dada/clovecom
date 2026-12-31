@@ -318,7 +318,7 @@ class SessionHistory {
     int? prefixSequence;
     if (packet != null &&
         !sent &&
-        !packet.datagram &&
+        !packet.datagram && !packet.sourceUnconfirmed &&
         packet.bytes.isNotEmpty) {
       final carry = _carry.isEmpty ? null : _carry.remove(packet.peer);
       if (carry != null) {
@@ -1088,6 +1088,37 @@ class SessionHistory {
     )).records;
   }
 
+  /// 固定已发布的分段边界，轮换时仍可读；消费完的分段尽早交还。
+  Future<void> _withExportSnapshot(
+    Future<void> Function(ListQueue<_HistorySlice>) consume,
+  ) async {
+    final remaining = ListQueue<_HistorySlice>.of(
+      _published.map((segment) => _slice(segment, 0, segment.count)),
+    );
+    for (final slice in remaining) {
+      slice.segment.readers++;
+    }
+    try {
+      await consume(remaining);
+    } finally {
+      if (_releaseSlices(remaining)) await _cleanRetired();
+    }
+  }
+
+  /// 导出原始记录，不占用调试视窗的翻页缓存。调用方先 flush 并同步截取实时记录。
+  Future<void> exportPublishedRecords(
+    Future<void> Function(List<SessionRecord>) consume,
+  ) async {
+    if (_closed || _clearing != 0) return;
+    await _withExportSnapshot((remaining) async {
+      while (remaining.isNotEmpty) {
+        final records = await _pageReader.read([_pageRead(remaining.first)]);
+        if (_releaseSlice(remaining.removeFirst())) await _cleanRetired();
+        await consume(records);
+      }
+    });
+  }
+
   Future<void> exportTo(File destination) async {
     if (_exporting) throw StateError('会话历史正在导出');
     _exporting = true;
@@ -1097,22 +1128,14 @@ class SessionHistory {
       if (_closed || _generation != generation || _clearing != 0) {
         throw StateError('会话历史不可导出');
       }
-      final remaining = ListQueue<_HistorySlice>.of(
-        _published.map((segment) => _slice(segment, 0, segment.count)),
-      );
-      for (final slice in remaining) {
-        slice.segment.readers++;
-      }
-      try {
+      await _withExportSnapshot((remaining) async {
         final output = destination.openWrite();
         try {
           await output.addStream(_exportJsonLines(remaining));
         } finally {
           await output.close();
         }
-      } finally {
-        if (_releaseSlices(remaining)) await _cleanRetired();
-      }
+      });
     } finally {
       _exporting = false;
     }

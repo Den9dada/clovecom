@@ -228,41 +228,41 @@ void main() {
       await tester.tapAt(clickPos, buttons: kSecondaryMouseButton);
       await tester.pumpAndSettle();
 
-      final firstItemRect = tester.getRect(find.text('撤销(U)'));
+      final firstItemRect = tester.getRect(find.text('撤销'));
       expect(firstItemRect.left, greaterThanOrEqualTo(clickPos.dx));
       expect(firstItemRect.top, greaterThanOrEqualTo(clickPos.dy));
 
       for (final label in [
-        '撤销(U)',
-        '剪切(T)',
-        '复制(C)',
-        '插入式粘贴(I)',
-        '覆盖式粘贴(W)',
-        '删除(D)',
-        '填充选区...',
-        '选择范围(B)...',
-        '全选(A)',
-        '复制当前位置(O)',
-        '导出BIN',
-        '导出HEX...',
-        '批量导出BIN',
-        '批量导出HEX...',
+        '撤销',
+        '剪切',
+        '复制',
+        '插入式粘贴',
+        '覆盖式粘贴',
+        '删除',
+        '填充选区…',
+        '选择范围…',
+        '全选',
+        '复制当前位置',
+        '导出 BIN',
+        '导出 HEX…',
+        '批量导出 BIN',
+        '批量导出 HEX…',
       ]) {
         expect(find.text(label), findsOneWidget);
       }
 
       // 2. 点击「全选(A)」
-      await tester.tap(find.text('全选(A)'));
+      await tester.tap(find.text('全选'));
       await tester.pumpAndSettle();
 
       // 3. 再次右键 -> 点击「填充选区...」
       await tester.tapAt(viewerCenter, buttons: kSecondaryMouseButton);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('填充选区...'));
+      await tester.tap(find.text('填充选区…'));
       await tester.pumpAndSettle();
 
       expect(find.text('预置覆写方法'), findsOneWidget);
-      await tester.tap(find.text('写入零字节(Z)'));
+      await tester.tap(find.text('写入零字节'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('确定'));
       await tester.pumpAndSettle();
@@ -277,7 +277,7 @@ void main() {
       // 4. 再次右键 -> 点击「撤销(U)」恢复原始数据
       await tester.tapAt(viewerCenter, buttons: kSecondaryMouseButton);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('撤销(U)'));
+      await tester.tap(find.text('撤销'));
       await tester.pumpAndSettle();
 
       expect(vm.bytes, equals([0x11, 0x22, 0x33, 0x44, 0x55, 0x66]));
@@ -326,7 +326,7 @@ void main() {
       // 打开「选择范围(B)...」
       await tester.tapAt(viewerCenter, buttons: kSecondaryMouseButton);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('选择范围(B)...'));
+      await tester.tap(find.text('选择范围…'));
       await tester.pumpAndSettle();
 
       expect(find.text('选择范围'), findsOneWidget);
@@ -354,14 +354,14 @@ void main() {
       // 复制选中字节 [0x22, 0x33, 0x44]
       await tester.tapAt(viewerCenter, buttons: kSecondaryMouseButton);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('复制(C)'));
+      await tester.tap(find.text('复制'));
       await tester.pumpAndSettle();
       expect(clipboardText, '22 33 44');
 
       // 删除选中字节 [0x22, 0x33, 0x44]
       await tester.tapAt(viewerCenter, buttons: kSecondaryMouseButton);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('删除(D)'));
+      await tester.tap(find.text('删除'));
       await tester.pumpAndSettle();
 
       final vm = Provider.of<HxeViewModel>(
@@ -373,14 +373,14 @@ void main() {
       // 插入式粘贴回光标处（偏移 2）
       await tester.tapAt(viewerCenter, buttons: kSecondaryMouseButton);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('插入式粘贴(I)'));
+      await tester.tap(find.text('插入式粘贴'));
       await tester.pumpAndSettle();
       expect(vm.bytes, equals([0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77]));
 
       // 复制当前位置（选区起点 2 -> 00000002）
       await tester.tapAt(viewerCenter, buttons: kSecondaryMouseButton);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('复制当前位置(O)'));
+      await tester.tap(find.text('复制当前位置'));
       await tester.pumpAndSettle();
       expect(clipboardText, '00000002');
     });

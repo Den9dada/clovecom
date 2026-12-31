@@ -1,9 +1,12 @@
 import 'dart:async';
 
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
+import 'package:clovecom_core/shared/transport/rtt_params.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
+import '../../../../shared/workbench/workspace_surface.dart';
 import '../../application/communication_sessions.dart';
 import '../../application/session_traffic_stats.dart';
 import 'rtt_toolbar_flyout.dart';
@@ -162,18 +165,20 @@ class _SessionToolbarState extends State<SessionToolbar> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
-    final toolbarBg = tokens.bgPanel;
+    final toolbarBg = WorkspaceSurface.fill(context, tokens.bgPanel);
     final toolbarFg = tokens.textSecondary;
     final connection = widget.connection;
     final connected = connection.connected;
     final linkTooltip = switch (connection.phase) {
-      ConnectionPhase.open => '已连接 · 点击断开',
-      ConnectionPhase.reconnecting =>
-        '已断开（${connection.detail ?? '正在重新连接'}）· 点击停止',
-      ConnectionPhase.opening => '正在连接 · 点击取消',
-      ConnectionPhase.listening => '正在监听 · 点击停止',
-      _ => '未连接 · 点击连接',
+      ConnectionPhase.open => l10n.commToolbarConnectedTooltip,
+      ConnectionPhase.reconnecting => l10n.commToolbarReconnectingTooltip(
+        connection.detail ?? l10n.commPhaseReconnecting,
+      ),
+      ConnectionPhase.opening => l10n.commToolbarConnectingTooltip,
+      ConnectionPhase.listening => l10n.commToolbarListeningTooltip,
+      _ => l10n.commToolbarDisconnectedTooltip,
     };
 
     return SizedBox(
@@ -233,6 +238,14 @@ class _SessionToolbarState extends State<SessionToolbar> {
                   session: session,
                   connection: connection,
                 ),
+                if (connection.definition.rtt!.backend !=
+                    RttBackendKind.tcpServer) ...[
+                  const SizedBox(width: 6),
+                  RttFlashToolbarButton(
+                    session: session,
+                    connection: connection,
+                  ),
+                ],
               ],
               Expanded(
                 child: Padding(
@@ -240,16 +253,23 @@ class _SessionToolbarState extends State<SessionToolbar> {
                   child: Align(
                     alignment: Alignment.centerRight,
                     child: FluentTooltip(
-                      message:
-                          '接收 ${session.receivedBytes} B (${session.receivedPackets} 次) · '
-                          '发送 ${session.sentBytes} B (${session.sentPackets} 次)'
-                          '${widget.onToggleTrafficChart != null ? (widget.trafficChartOpen ? ' · 点击关闭流量统计图表' : ' · 点击查看流量统计图表') : ''}',
+                      message: l10n.commToolbarTrafficTooltip(
+                        session.receivedBytes,
+                        session.receivedPackets,
+                        session.sentBytes,
+                        session.sentPackets,
+                        widget.onToggleTrafficChart != null
+                            ? (widget.trafficChartOpen
+                                  ? l10n.commToolbarTrafficCloseHint
+                                  : l10n.commToolbarTrafficOpenHint)
+                            : '',
+                      ),
                       child: FluentInteraction(
                         key: ValueKey('session-statistics-trigger-${session.id}'),
                         semanticsButton: widget.onToggleTrafficChart != null,
                         semanticsLabel: widget.trafficChartOpen
-                            ? '关闭流量统计图表'
-                            : '查看流量统计图表',
+                            ? l10n.commToolbarCloseChartSemantics
+                            : l10n.commToolbarOpenChartSemantics,
                         onTap: widget.onToggleTrafficChart,
                         borderRadius: FluentRadius.smBorder,
                         child: DecoratedBox(

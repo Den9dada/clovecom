@@ -44,6 +44,7 @@ class FlutterWindow : public Win32Window {
   bool is_win10_ = false;
   bool is_win11_ = false;
   bool is_win11_22h2_ = false;
+  bool software_rendering_ = false;
   bool dark_mode_ = false;
   bool theme_controlled_by_flutter_ = false;
   std::optional<uint32_t> border_color_bgr_;

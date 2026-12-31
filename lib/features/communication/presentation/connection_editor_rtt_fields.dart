@@ -3,26 +3,31 @@ part of 'connection_editor.dart';
 /// RTT 接口表单字段模块（从 [ConnectionEditor] 拆离以提升单接口维护局部性）。
 extension _ConnectionEditorRttFields on _ConnectionEditorState {
   List<Widget> _rttFields() {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
     return [
-      _sectionLabel('驱动后端'),
+      _sectionLabel(l10n.rttSectionBackend),
       CoreListenableBuilder(
         listenable: widget.runtime,
         builder: (context, _) {
           final scan = widget.runtime.interfaceScan;
           final rttScan = scan?.rtt;
           final jlinkHint = scan == null
-              ? '（正在检测本机 DLL...）'
+              ? l10n.rttHintDetectingDll
               : rttScan!.hasJlinkDll
-              ? '（推荐 · 已探测本机 DLL${rttScan.jlinkVersionHint != null ? ' ${rttScan.jlinkVersionHint}' : ''}）'
-              : '（未检测到本机 DLL）';
+              ? l10n.rttHintDllDetected(
+                  rttScan.jlinkVersionHint != null
+                      ? ' ${rttScan.jlinkVersionHint}'
+                      : '',
+                )
+              : l10n.rttHintDllNotFound;
           final probeRsHint = scan == null
-              ? '（正在检测...）'
+              ? l10n.rttHintDetecting
               : rttScan!.hasProbeRs
-              ? '（已就绪 · ${rttScan.probes.length} 个探针）'
-              : '（未检测到 Sidecar）';
+              ? l10n.rttHintProbesReady(rttScan.probes.length)
+              : l10n.rttHintSidecarMissing;
           return _labeledField(
-            '连接方式',
+            l10n.rttFieldBackendMode,
             Row(
               children: [
                 Expanded(
@@ -34,15 +39,15 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
                     items: [
                       FluentComboItem<String>(
                         value: RttBackendKind.jlinkDll.name,
-                        label: 'J-Link DLL 直连 $jlinkHint',
+                        label: '${l10n.rttBackendJlinkDll} $jlinkHint',
                       ),
                       FluentComboItem<String>(
                         value: RttBackendKind.probeRs.name,
-                        label: 'probe-rs 多探针 $probeRsHint',
+                        label: '${l10n.rttBackendProbeRs} $probeRsHint',
                       ),
                       FluentComboItem<String>(
                         value: RttBackendKind.tcpServer.name,
-                        label: '本地 RTT Server (TCP · 支持 IDE 调试共存)',
+                        label: l10n.rttBackendTcpServerDetail,
                       ),
                     ],
                     onChanged: (value) => _updateState(
@@ -56,7 +61,7 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
                   height: _ConnectionEditorState._controlHeight,
                   child: FluentButton.icon(
                     icon: FluentAppIcons.refresh,
-                    tooltip: '刷新探针与 DLL 探测状态',
+                    tooltip: l10n.rttRefreshProbeStatusTooltip,
                     variant: FluentButtonVariant.standard,
                     size: FluentButtonSize.lg,
                     onPressed: widget.runtime.refreshInterfaceAvailability,
@@ -69,7 +74,7 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
       ),
       const SizedBox(height: 10),
       if (_rttBackend == RttBackendKind.tcpServer) ...[
-        _sectionLabel('本地 RTT Server 参数'),
+        _sectionLabel(l10n.rttSectionLocalServerParams),
         Row(
           children: [
             FluentButton(
@@ -96,13 +101,17 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: _field('rttTcpHost', '远端地址', hintText: '127.0.0.1'),
+              child: _field(
+                'rttTcpHost',
+                l10n.connFieldRemoteHost,
+                hintText: '127.0.0.1',
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: _field(
                 'rttTcpPort',
-                '远端端口',
+                l10n.connFieldRemotePort,
                 hintText: '19021',
                 number: true,
               ),
@@ -113,15 +122,15 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
       ] else ...[
         _sectionLabel(
           _rttBackend == RttBackendKind.jlinkDll
-              ? 'J-Link 探针与目标'
-              : 'probe-rs 探针与目标',
+              ? l10n.rttSectionJlinkProbeTarget
+              : l10n.rttSectionProbeRsProbeTarget,
         ),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
               child: _labeledField(
-                '目标芯片型号',
+                l10n.rttFieldTargetDevice,
                 Row(
                   children: [
                     Expanded(
@@ -130,7 +139,7 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
                         controller: _fields['rttTargetDevice']!,
                         expand: true,
                         height: _ConnectionEditorState._controlHeight,
-                        placeholder: '例如 STM32F407VG',
+                        placeholder: l10n.rttFieldTargetDeviceHint,
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -140,7 +149,7 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
                       child: FluentButton.icon(
                         key: const ValueKey('connection-rtt-device-picker'),
                         icon: FluentAppIcons.list,
-                        tooltip: '从芯片库选择目标芯片',
+                        tooltip: l10n.rttPickDeviceTooltip,
                         variant: FluentButtonVariant.standard,
                         size: FluentButtonSize.lg,
                         onPressed: () => unawaited(_pickRttTargetDevice()),
@@ -154,8 +163,8 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
             Expanded(
               child: _field(
                 'rttProbeSerial',
-                '探针序列号（可选）',
-                hintText: '留空自动连接首个探针',
+                l10n.rttFieldProbeSerialOptional,
+                hintText: l10n.rttFieldProbeSerialHint,
                 optional: true,
               ),
             ),
@@ -167,7 +176,7 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
           children: [
             Expanded(
               child: _dropdownField(
-                label: '调试接口',
+                label: l10n.rttFieldDebugInterface,
                 value: _rttDebugInterface.name,
                 items: [
                   for (final iface in RttDebugInterface.values)
@@ -198,7 +207,7 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
                   ]..sort();
                   return _dropdownField(
                     key: const ValueKey('connection-rttSpeedKhz'),
-                    label: '调试速率',
+                    label: l10n.rttFieldDebugSpeed,
                     value: '$currentSpeed',
                     items: [
                       for (final speed in speeds)
@@ -224,10 +233,10 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
               final detected = widget.runtime.interfaceScan?.rtt.jlinkDllPath;
               return _field(
                 'rttJlinkDllPath',
-                'JLink_x64.dll 路径（可选）',
+                l10n.rttFieldJlinkDllPathOptional,
                 hintText: detected != null && detected.isNotEmpty
-                    ? '已自动探测：$detected'
-                    : '留空自动从本机 SEGGER 安装目录探测',
+                    ? l10n.rttFieldJlinkDllAutoDetected(detected)
+                    : l10n.rttFieldJlinkDllAutoHint,
                 optional: true,
               );
             },
@@ -236,7 +245,7 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
           Align(
             alignment: Alignment.centerLeft,
             child: _checkboxRow(
-              label: '无侵入热挂接（连接时不复位目标芯片）',
+              label: l10n.rttFieldHotAttach,
               value: _rttHotAttach,
               onChanged: (value) => _updateState(() => _rttHotAttach = value),
             ),
@@ -251,12 +260,12 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
               final current = _value('rttProbeSerial');
               final options = <String, String>{
                 '': probes.isEmpty
-                    ? '自动连接首个可用探针'
-                    : '自动连接首个可用探针（共 ${probes.length} 个）',
+                    ? l10n.rttAutoFirstProbe
+                    : l10n.rttAutoFirstProbeCount(probes.length),
                 for (final probe in probes) probe.selector: probe.displayLabel,
                 if (current.isNotEmpty &&
                     !probes.any((p) => p.selector == current))
-                  current: '已指定 · $current',
+                  current: l10n.rttProbeSelectedPrefix(current),
               };
               final selectedProbe = probes
                   .where((p) => p.selector == current)
@@ -266,7 +275,7 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
                 children: [
                   _dropdownField(
                     key: const ValueKey('connection-rtt-probers-probe'),
-                    label: '已发现的调试探针（CMSIS-DAP / ST-Link / ESP-JTAG / WCH-Link）',
+                    label: l10n.rttFieldDiscoveredProbes,
                     value: options.containsKey(current) ? current : '',
                     items: [
                       for (final e in options.entries)
@@ -280,16 +289,26 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: _checkboxRow(
-                      label: '无侵入热挂接（连接时不复位目标芯片）',
+                      label: l10n.rttFieldHotAttach,
                       value: _rttHotAttach,
                       onChanged: (value) =>
                           _updateState(() => _rttHotAttach = value),
                     ),
                   ),
+                  const SizedBox(height: 4),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: _checkboxRow(
+                      label: '窗口失焦时自动释放探针（供 Keil 等外部烧录）',
+                      value: _rttReleaseProbeOnBlur,
+                      onChanged: (value) =>
+                          _updateState(() => _rttReleaseProbeOnBlur = value),
+                    ),
+                  ),
                   if (selectedProbe?.isJlink == true) ...[
                     const SizedBox(height: 4),
                     Text(
-                      '提示：probe-rs 连接 J-Link 需使用 Zadig 切换 WinUSB 驱动（会影响 Keil/Ozone）；如用官方驱动推荐切回「J-Link DLL 直连」。',
+                      l10n.rttProbeRsJlinkWarning,
                       style: fluentText(
                         size: FluentFontSizes.bodyXs,
                         color: tokens.statusWarning,
@@ -301,20 +320,50 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
             },
           ),
         ],
+        const SizedBox(height: 10),
+        _labeledField(
+          '烧录固件路径（可选）',
+          Row(
+            children: [
+              Expanded(
+                child: FluentTextBox(
+                  key: const ValueKey('connection-rttFirmwarePath'),
+                  controller: _fields['rttFirmwarePath']!,
+                  expand: true,
+                  height: _ConnectionEditorState._controlHeight,
+                  placeholder: '留空则工具栏烧录按键禁用，支持 .elf / .axf / .hex / .bin',
+                ),
+              ),
+              const SizedBox(width: 6),
+              SizedBox(
+                width: _ConnectionEditorState._controlHeight,
+                height: _ConnectionEditorState._controlHeight,
+                child: FluentButton.icon(
+                  key: const ValueKey('connection-rtt-firmware-picker'),
+                  icon: FluentAppIcons.folderOpen,
+                  tooltip: '选择烧录固件文件',
+                  variant: FluentButtonVariant.standard,
+                  size: FluentButtonSize.lg,
+                  onPressed: () => unawaited(_pickRttFirmwareFile()),
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
       const SizedBox(height: 4),
       Align(
         alignment: Alignment.centerLeft,
         child: _checkboxRow(
           label: _rttBackend == RttBackendKind.tcpServer
-              ? '断开后自动重连（IDE 重启 RTT Server 后自动续接）'
-              : 'USB 断开后自动重连（重新接入 USB 后自动续接；烧录/复位默认自动续接）',
+              ? l10n.rttAutoReconnectTcp
+              : l10n.rttAutoReconnectUsb,
           value: _rttAutoReconnect,
           onChanged: (value) => _updateState(() => _rttAutoReconnect = value),
         ),
       ),
       const SizedBox(height: 10),
-      _sectionLabel('RTT 控制块与通道'),
+      _sectionLabel(l10n.rttSectionControlBlockChannels),
       Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -322,11 +371,14 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
             flex: 2,
             child: _dropdownField(
               key: const ValueKey('connection-rtt-cb-mode'),
-              label: '控制块定位 (_SEGGER_RTT)',
+              label: l10n.rttFieldCbLocation,
               value: _rttCbMode.name,
               items: [
                 for (final mode in RttControlBlockMode.values)
-                  FluentComboItem<String>(value: mode.name, label: mode.label),
+                  FluentComboItem<String>(
+                    value: mode.name,
+                    label: mode.localizedLabel(l10n),
+                  ),
               ],
               onChanged: (value) => _updateState(
                 () => _rttCbMode = RttControlBlockMode.values.byName(value),
@@ -337,7 +389,7 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
           Expanded(
             child: _field(
               'rttUpChannel',
-              'Up 通道',
+              l10n.rttFieldUpChannel,
               hintText: '0',
               number: true,
             ),
@@ -346,7 +398,7 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
           Expanded(
             child: _field(
               'rttDownChannel',
-              'Down 通道',
+              l10n.rttFieldDownChannel,
               hintText: '0',
               number: true,
             ),
@@ -355,31 +407,60 @@ extension _ConnectionEditorRttFields on _ConnectionEditorState {
       ),
       if (_rttCbMode == RttControlBlockMode.exact) ...[
         const SizedBox(height: 10),
-        _field('rttCbAddr', '控制块地址 (Hex)', hintText: '例如 0x20001240'),
+        _field(
+          'rttCbAddr',
+          l10n.rttFieldCbAddressHex,
+          hintText: l10n.rttFieldCbAddressHint,
+        ),
       ] else if (_rttCbMode == RttControlBlockMode.range) ...[
         const SizedBox(height: 10),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: _field('rttCbAddr', '扫描起始地址', hintText: '0x20000000'),
+              child: _field(
+                'rttCbAddr',
+                l10n.rttFieldScanStartAddr,
+                hintText: '0x20000000',
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: _field('rttCbRangeSize', '扫描大小', hintText: '0x20000'),
+              child: _field(
+                'rttCbRangeSize',
+                l10n.rttFieldScanSize,
+                hintText: '0x20000',
+              ),
             ),
           ],
         ),
       ] else if (_rttCbMode == RttControlBlockMode.elf) ...[
         const SizedBox(height: 10),
-        _field('rttElfPath', '固件 .elf 路径', hintText: '例如 build/firmware.elf'),
+        _field(
+          'rttElfPath',
+          l10n.rttFieldElfPath,
+          hintText: l10n.rttFieldElfPathHint,
+        ),
         if (_rttBackend == RttBackendKind.tcpServer)
           Text(
-            '本地解析 _SEGGER_RTT，服务器须支持 SetRTTAddr 指令。',
+            l10n.rttElfServerNote,
             style: TextStyle(color: tokens.statusWarning),
           ),
       ],
     ];
+  }
+
+  Future<void> _pickRttFirmwareFile() async {
+    final picked = await FileDialogs.openFile(
+        filter: const FileDialogFilter(
+          '固件文件 (.elf / .axf / .hex / .bin)',
+          ['elf', 'axf', 'hex', 'ihex', 'bin'],
+        ),
+    );
+    if (!mounted || picked == null || picked.path.trim().isEmpty) return;
+    _updateState(() {
+      _fields['rttFirmwarePath']!.text = picked.path.trim();
+    });
   }
 
   Future<void> _pickRttTargetDevice() async {

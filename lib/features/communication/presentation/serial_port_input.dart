@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
 import '../application/serial/serial_port_catalog.dart';
 
 /// 菜单直接监听目录快照，展开期间仍能响应设备插拔。
@@ -130,7 +131,7 @@ class _SerialPortInputState extends State<SerialPortInput> {
                                             vertical: 8,
                                           ),
                                           child: Text(
-                                            '未发现串口，可手动输入端口名',
+                                            context.l10n.commSerialPortEmpty,
                                             style: fluentText(
                                               size: FluentFontSizes.bodyMd,
                                               color: tokens.textSecondary,
@@ -183,12 +184,12 @@ class _SerialPortInputState extends State<SerialPortInput> {
       controller: _controller,
       enabled: widget.enabled,
       expand: true,
-      placeholder: '选择或输入端口',
+      placeholder: context.l10n.commSerialPortPlaceholder,
       padding: const EdgeInsets.only(left: 10, right: 2),
       onChanged: (value) => widget.onChanged(value.trim().toUpperCase()),
       suffix: FluentButton.icon(
         icon: FluentAppIcons.chevronDown,
-        tooltip: '选择串口',
+        tooltip: context.l10n.commSerialPortSelectTooltip,
         size: FluentButtonSize.sm,
         onPressed: widget.enabled ? _toggleMenu : null,
       ),

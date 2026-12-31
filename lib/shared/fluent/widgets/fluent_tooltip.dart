@@ -53,13 +53,13 @@ class FluentTooltip extends StatelessWidget {
               color: tokens.bgElevated,
               borderRadius: FluentRadius.controlBorder,
               border: Border.all(color: tokens.surfaceStrokeFlyout),
-              boxShadow: [
+              boxShadow: tokens.shadowsOrNull([
                 BoxShadow(
                   color: tokens.shadowColor,
                   blurRadius: 8,
                   offset: const Offset(0, 3),
                 ),
-              ],
+              ]),
             ),
             child: Text(
               message,

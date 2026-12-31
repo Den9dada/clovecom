@@ -72,7 +72,29 @@ try {
     } else {
         if (-not $existing.Count) {
             $notes = Join-Path $work 'notes.md'
-            [IO.File]::WriteAllText($notes, "Windows x64。推荐下载 *-setup.exe；ZIP 完整解压后运行 clovecom.exe。MSIX 使用 CloveCOM.appinstaller 安装，使用自签证书时须先信任 CloveCOM-signing.cer。校验值见 SHA256SUMS.txt。更新前请保存工作并退出应用。", [Text.UTF8Encoding]::new($false))
+            $summary = ''
+            # 优先读取附注标签（git tag -a）中撰写的精简中文更新说明
+            $tagType = (& git for-each-ref --format='%(objecttype)' "refs/tags/$Tag" 2>$null | Out-String).Trim()
+            if ($tagType -eq 'tag') {
+                $summary = (& git for-each-ref --format='%(contents)' "refs/tags/$Tag" 2>$null | Out-String).Trim()
+            }
+            if ([string]::IsNullOrWhiteSpace($summary)) {
+                # 轻量标签或空附注兜底：自动汇总上一个版本标签至今的提交主题
+                $prevTag = (& git describe --tags --abbrev=0 "$Tag^" 2>$null | Out-String).Trim()
+                $commits = if ([string]::IsNullOrWhiteSpace($prevTag)) {
+                    & git log --no-merges -n 10 --pretty=format:'- %s' $Tag 2>$null
+                } else {
+                    & git log --no-merges --pretty=format:'- %s' "$prevTag..$Tag" 2>$null
+                }
+                $summary = (($commits | Out-String).Trim())
+            }
+            $installHint = 'Windows x64。推荐下载 `*-setup.exe`；ZIP 完整解压后运行 `clovecom.exe`。MSIX 使用 `CloveCOM.appinstaller` 安装，使用自签证书时须先信任 `CloveCOM-signing.cer`。校验值见 `SHA256SUMS.txt`。更新前请保存工作并退出应用。'
+            $bodyText = if (-not [string]::IsNullOrWhiteSpace($summary)) {
+                "## 更新说明`n`n$summary`n`n## 安装说明`n`n$installHint"
+            } else {
+                "## 安装说明`n`n$installHint"
+            }
+            [IO.File]::WriteAllText($notes, $bodyText, [Text.UTF8Encoding]::new($false))
             Invoke-Gh @('release', 'create', $Tag, '--repo', $Repository, '--title', "CloveCOM $Tag", '--notes-file', $notes, '--draft') | Out-Null
         }
         $assets = @(Get-ChildItem -LiteralPath $directory -File | Where-Object { $_.Extension -ne '.html' -and $_.Name -notlike '*-SHA256SUMS.txt' } | ForEach-Object FullName)

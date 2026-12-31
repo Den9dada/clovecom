@@ -9,22 +9,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 import '../../../../shared/platform/file_dialogs.dart';
 import '../../application/communication_sessions.dart';
 import '../../application/session_traffic_export.dart';
 import '../../application/session_traffic_stats.dart';
+import '../../application/traffic_chart_viewport_controller.dart';
 import 'session_traffic_chart_painter.dart';
 
-/// 预设时间跨度选项（`null` 表示全量范围）。
-enum _TrafficRangePreset {
-  oneMinute('1m', 60),
-  fiveMinutes('5m', 300),
-  fifteenMinutes('15m', 900),
-  all('全部', null);
-
-  const _TrafficRangePreset(this.label, this.seconds);
-  final String label;
-  final int? seconds;
+extension _TrafficRangePresetL10n on TrafficRangePreset {
+  String localizedLabel(AppLocalizations l10n) =>
+      this == TrafficRangePreset.all ? l10n.rttAllLabel : label;
 }
 
 /// 覆盖在通信会话数据区上层的实时流量统计图表视图。
@@ -59,29 +54,12 @@ class _SessionTrafficChartOverlayState
   final GlobalKey _exportBoundaryKey = GlobalKey();
   final FocusNode _focusNode = FocusNode(debugLabel: 'traffic-chart-overlay');
   final ValueNotifier<Offset?> _hoverPos = ValueNotifier<Offset?>(null);
+  final TrafficChartViewportController _viewport =
+      TrafficChartViewportController();
 
   Timer? _refreshTimer;
   bool _tickerActive = false;
   bool _exporting = false;
-
-  _TrafficRangePreset? _preset = _TrafficRangePreset.fiveMinutes;
-  double? _customSpanSec;
-  bool _followLatest = true;
-  bool _autoScaleY = true;
-  bool _showRx = true;
-  bool _showTx = true;
-
-  // 当前视口窗口（浮点秒）
-  double _viewStartSec = 0;
-  double _viewEndSec = 60;
-  double _lastPlotWidth = 300;
-
-  // 缓存当前帧采样结果供底层曲线与顶层十字准星共享，避免双倍计算
-  List<TrafficPlotSample> _cachedSamples = const [];
-  double _cachedYMax = 10;
-  int _lastStatsVersion = -1;
-  int _lastTickSec = -1;
-  int _renderEpoch = 0;
 
   SessionTrafficView get _stats => widget.session.trafficStats;
 
@@ -89,7 +67,7 @@ class _SessionTrafficChartOverlayState
   void initState() {
     super.initState();
     widget.session.addListener(_onSessionChanged);
-    _syncClockAndWindow(force: true);
+    _viewport.sync(_stats, force: true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _focusNode.requestFocus();
     });
@@ -113,8 +91,9 @@ class _SessionTrafficChartOverlayState
     if (oldWidget.session != widget.session) {
       oldWidget.session.removeListener(_onSessionChanged);
       widget.session.addListener(_onSessionChanged);
-      _resetViewState();
-      _syncClockAndWindow(force: true);
+      _viewport.reset();
+      _hoverPos.value = null;
+      _viewport.sync(_stats, force: true);
     }
   }
 
@@ -127,157 +106,33 @@ class _SessionTrafficChartOverlayState
     super.dispose();
   }
 
-  void _resetViewState() {
-    _followLatest = true;
-    _customSpanSec = null;
-    _preset = _TrafficRangePreset.fiveMinutes;
-    _hoverPos.value = null;
-  }
-
   void _onSessionChanged() {
     if (!mounted || !_tickerActive) return;
-    // 清空历史/复位统计或首笔数据到达时立即响应，高频收发仍由 500ms 定时器节流合并
-    if (!_stats.hasData && _lastStatsVersion != _stats.version) {
-      setState(() {
-        _resetViewState();
-        _syncClockAndWindow(force: true);
-      });
-      return;
-    }
-    if (_stats.hasData && _cachedSamples.isEmpty) {
-      setState(() => _syncClockAndWindow(force: true));
+    if (_viewport.onSessionChanged(_stats)) {
+      if (!_stats.hasData) _hoverPos.value = null;
+      setState(() {});
     }
   }
 
   void _onTick() {
     if (!mounted || !_tickerActive) return;
-    final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    final versionChanged = _stats.version != _lastStatsVersion;
-    final clockAdvanced =
-        _followLatest && _stats.hasData && nowSec != _lastTickSec;
-    if (!versionChanged && !clockAdvanced) return;
-    setState(() => _syncClockAndWindow(force: false, nowSec: nowSec));
+    if (_viewport.tick(_stats)) {
+      setState(() {});
+    }
   }
 
-  /// 返回最近一个已完整结算的整秒时间戳。
-  ///
-  /// 排除当前正在累加中的未完成秒，避免稳态曲线最右端每秒出现“垂头暴跌”假象；
-  /// 仅在首笔数据刚落入当前秒时临时回退到 `firstEpochSec`。
-  int _latestSettledSec([int? nowSec]) {
-    final currentSec = nowSec ?? DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    if (_stats.lastEpochSec > currentSec) return _stats.lastEpochSec;
-    return math.max(_stats.firstEpochSec, currentSec - 1);
-  }
-
-  void _syncClockAndWindow({required bool force, int? nowSec}) {
-    final currentSec = nowSec ?? DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    _lastStatsVersion = _stats.version;
-    _lastTickSec = currentSec;
-    if (!_stats.hasData) {
-      _cachedSamples = const [];
-      _cachedYMax = 10;
-      _renderEpoch++;
-      return;
-    }
-
-    final firstSec = _stats.firstEpochSec;
-    final latestSec = _latestSettledSec(currentSec);
-    final maxEnd = math.max(firstSec + 1, latestSec).toDouble();
-    if (_followLatest || force) {
-      final presetSpan = _preset?.seconds;
-      final desiredSpan = _customSpanSec ?? presetSpan?.toDouble();
-      if (desiredSpan == null) {
-        _viewStartSec = firstSec.toDouble();
-        _viewEndSec = maxEnd;
-      } else {
-        _viewEndSec = maxEnd;
-        _viewStartSec = math.max(firstSec.toDouble(), maxEnd - desiredSpan);
-      }
-    } else {
-      final minS = firstSec.toDouble();
-      final span = math.max(1.0, _viewEndSec - _viewStartSec);
-      if (span >= maxEnd - minS) {
-        _viewStartSec = minS;
-        _viewEndSec = maxEnd;
-      } else {
-        _viewStartSec = _viewStartSec.clamp(minS, maxEnd - span);
-        _viewEndSec = _viewStartSec + span;
-      }
-    }
-    _recomputeSamples();
-  }
-
-  void _recomputeSamples() {
-    if (!_stats.hasData) {
-      _cachedSamples = const [];
-      _cachedYMax = 10;
-      _renderEpoch++;
-      return;
-    }
-    // 左右各多采样 1 秒覆盖浮点视口边缘，配合 Canvas clipRect 实现亚像素级平滑缩放与平移；
-    // 右边界不超过最近完整结算秒，避免把正在累加中的未完成当前秒画成断崖跌落尾巴。
-    final settledSec = _latestSettledSec();
-    final sampleStart = math.max(
-      _stats.firstEpochSec,
-      _viewStartSec.floor() - 1,
-    );
-    final sampleEnd = math.max(
-      sampleStart,
-      math.min(settledSec, _viewEndSec.ceil() + 1),
-    );
-    final maxPoints = (_lastPlotWidth / 2).round().clamp(80, 480);
-    final samples = _stats.sampleViewport(
-      startSec: sampleStart,
-      endSec: sampleEnd,
-      maxPoints: maxPoints,
-    );
-    if (_autoScaleY || _cachedYMax <= 0) {
-      var peak = 0.0;
-      for (final s in samples) {
-        if (s.endSec < _viewStartSec || s.startSec > _viewEndSec) continue;
-        if (_showRx && s.rxBps > peak) peak = s.rxBps;
-        if (_showTx && s.txBps > peak) peak = s.txBps;
-      }
-      _cachedYMax = niceTrafficAxisMax(peak);
-    }
-    _cachedSamples = samples;
-    _renderEpoch++;
-  }
-
-  void _selectPreset(_TrafficRangePreset preset) {
-    setState(() {
-      _preset = preset;
-      _customSpanSec = null;
-      _followLatest = true;
-      _syncClockAndWindow(force: true);
-    });
+  void _selectPreset(TrafficRangePreset preset) {
+    setState(() => _viewport.selectPreset(preset, _stats));
   }
 
   void _returnToLatest() {
-    setState(() {
-      _followLatest = true;
-      _syncClockAndWindow(force: true);
-    });
+    setState(() => _viewport.returnToLatest(_stats));
   }
 
   void _handleHorizontalDragUpdate(DragUpdateDetails details) {
-    if (!_stats.hasData || _lastPlotWidth <= 0) return;
-    final firstSec = _stats.firstEpochSec.toDouble();
-    final latestSec = _latestSettledSec().toDouble();
-    final maxEnd = math.max(firstSec + 1, latestSec);
-    final totalSpan = maxEnd - firstSec;
-    final span = (_viewEndSec - _viewStartSec).clamp(1.0, totalSpan);
-    if (span >= totalSpan - 1e-6) return;
-
-    final deltaSec = -(details.delta.dx) / _lastPlotWidth * span;
-    final nextStart = (_viewStartSec + deltaSec).clamp(firstSec, maxEnd - span);
-    final nextEnd = nextStart + span;
-    setState(() {
-      _viewStartSec = nextStart;
-      _viewEndSec = nextEnd;
-      _followLatest = (maxEnd - nextEnd) <= 0.5;
-      _recomputeSamples();
-    });
+    if (_viewport.panByPixels(details.delta.dx, _stats)) {
+      setState(() {});
+    }
   }
 
   void _handlePointerSignal(PointerSignalEvent event) {
@@ -287,82 +142,42 @@ class _SessionTrafficChartOverlayState
     // 最内层先注册 PointerSignalResolver，确保 Ctrl+滚轮 在图表区仅缩放纵轴而不触发父级字号缩放
     GestureBinding.instance.pointerSignalResolver.register(event, (_) {
       if (!mounted) return;
-      final clampedDy = event.scrollDelta.dy.clamp(-240.0, 240.0);
-      final factor = math.pow(1.0018, clampedDy).toDouble();
-
-      if (ctrlPressed) {
-        final currentYMax = _cachedYMax <= 0 ? 10.0 : _cachedYMax;
-        final nextYMax = (currentYMax * factor).clamp(10.0, 1e11);
-        if ((nextYMax - currentYMax).abs() < 1e-4 && !_autoScaleY) return;
-        setState(() {
-          _autoScaleY = false;
-          _cachedYMax = nextYMax;
-          _renderEpoch++;
-        });
+      final changed = ctrlPressed
+          ? _viewport.zoomY(event.scrollDelta.dy)
+          : _viewport.zoomX(
+              event.scrollDelta.dy,
+              anchorRatio:
+                  (event.localPosition.dx - _plotPadding.left) /
+                  _viewport.plotWidth,
+              stats: _stats,
+            );
+      if (changed) {
+        setState(() {});
         _hoverPos.value = event.localPosition;
-        return;
       }
-
-      if (_lastPlotWidth <= 0) return;
-      final firstSec = _stats.firstEpochSec.toDouble();
-      final latestSec = _latestSettledSec().toDouble();
-      final maxEnd = math.max(firstSec + 1, latestSec);
-      final totalSpan = math.max(1.0, maxEnd - firstSec);
-      final minSpan = math.min(10.0, totalSpan);
-      final currentSpan = (_viewEndSec - _viewStartSec).clamp(
-        minSpan,
-        totalSpan,
-      );
-
-      final nextSpan = (currentSpan * factor).clamp(minSpan, totalSpan);
-      if ((nextSpan - currentSpan).abs() < 1e-4) return;
-
-      final ratio =
-          ((event.localPosition.dx - _plotPadding.left) / _lastPlotWidth).clamp(
-            0.0,
-            1.0,
-          );
-      final anchor = _viewStartSec + currentSpan * ratio;
-      var nextStart = anchor - nextSpan * ratio;
-      var nextEnd = nextStart + nextSpan;
-      if (nextStart < firstSec) {
-        nextStart = firstSec;
-        nextEnd = firstSec + nextSpan;
-      }
-      if (nextEnd > maxEnd) {
-        nextEnd = maxEnd;
-        nextStart = math.max(firstSec, maxEnd - nextSpan);
-      }
-
-      final atFullRange = (totalSpan - nextSpan) <= 0.05;
-      setState(() {
-        _viewStartSec = nextStart;
-        _viewEndSec = nextEnd;
-        if (atFullRange) {
-          _preset = _TrafficRangePreset.all;
-          _customSpanSec = null;
-          _followLatest = true;
-        } else {
-          // 局部缩放时锁定当前观察窗口，避免实时时钟推进把刚放大的波形滚出视野
-          _preset = null;
-          _customSpanSec = nextSpan;
-          _followLatest = false;
-        }
-        _recomputeSamples();
-      });
-      _hoverPos.value = event.localPosition;
     });
   }
 
   Future<void> _export(TrafficExportFormat format) async {
     if (_exporting || !_stats.hasData) return;
+    final l10n = context.l10n;
+    final filterLabel = switch (format) {
+      TrafficExportFormat.html => l10n.trafficExportFilterHtml,
+      TrafficExportFormat.png => l10n.trafficExportFilterPng,
+      TrafficExportFormat.csv => l10n.trafficExportFilterCsv,
+    };
+    final formatLabel = switch (format) {
+      TrafficExportFormat.html => l10n.trafficExportHtml,
+      TrafficExportFormat.png => l10n.trafficExportPng,
+      TrafficExportFormat.csv => l10n.trafficExportCsv,
+    };
     final path = await FileDialogs.savePath(
       suggestedName: suggestedTrafficExportFileName(
         widget.sessionLabel,
         format,
       ),
-      filter: FileDialogFilter(format.filterLabel, [format.extension]),
-      confirmButtonText: '导出',
+      filter: FileDialogFilter(filterLabel, [format.extension]),
+      confirmButtonText: l10n.commonExport,
     );
     if (path == null || path.isEmpty || !mounted) return;
 
@@ -391,13 +206,13 @@ class _SessionTrafficChartOverlayState
               _exportBoundaryKey.currentContext?.findRenderObject()
                   as RenderRepaintBoundary?;
           if (boundary == null) {
-            throw StateError('图表画布尚未就绪，请稍后重试');
+            throw StateError(l10n.trafficChartNotReady);
           }
           final image = await boundary.toImage(pixelRatio: 2.0);
           try {
             final data = await image.toByteData(format: ui.ImageByteFormat.png);
             if (data == null) {
-              throw StateError('PNG 图像编码失败');
+              throw StateError(l10n.trafficPngEncodeFailed);
             }
             bytes = await exportTrafficPngFile(
               data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
@@ -410,13 +225,16 @@ class _SessionTrafficChartOverlayState
       }
       if (mounted) {
         showFluentToast(
-          '已导出 ${format.label}（${formatTrafficBytes(bytes)}）',
+          l10n.trafficExportedToast(formatLabel, formatTrafficBytes(bytes)),
           kind: FluentToastKind.success,
         );
       }
     } catch (error) {
       if (mounted) {
-        showFluentToast('导出失败：$error', kind: FluentToastKind.error);
+        showFluentToast(
+          l10n.commExportFailedToast('$error'),
+          kind: FluentToastKind.error,
+        );
       }
     } finally {
       if (mounted) setState(() => _exporting = false);
@@ -485,6 +303,7 @@ class _SessionTrafficChartOverlayState
     Color txColor,
     bool hasData,
   ) {
+    final l10n = context.l10n;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: tokens.bgPanel,
@@ -502,11 +321,11 @@ class _SessionTrafficChartOverlayState
               mainAxisSize: MainAxisSize.min,
               children: [
                 FluentTooltip(
-                  message: '返回数据区 (Esc)',
+                  message: l10n.trafficBackTooltip,
                   child: FluentInteraction(
                     key: ValueKey('traffic-chart-close-${widget.session.id}'),
                     semanticsButton: true,
-                    semanticsLabel: '返回数据区',
+                    semanticsLabel: l10n.trafficBackSemantics,
                     onTap: widget.onClose,
                     borderRadius: FluentRadius.smBorder,
                     child: Padding(
@@ -524,7 +343,7 @@ class _SessionTrafficChartOverlayState
                           ),
                           const SizedBox(width: 4),
                           Text(
-                            '返回',
+                            l10n.trafficBackButton,
                             style: fluentText(
                               size: FluentFontSizes.bodySm,
                               weight: FontWeight.w500,
@@ -538,7 +357,7 @@ class _SessionTrafficChartOverlayState
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  '流量统计',
+                  l10n.trafficTitle,
                   style: fluentText(
                     size: FluentFontSizes.bodyMd,
                     weight: FontWeight.w600,
@@ -546,14 +365,13 @@ class _SessionTrafficChartOverlayState
                   ),
                 ),
                 const SizedBox(width: 10),
-                for (final preset in _TrafficRangePreset.values) ...[
+                for (final preset in TrafficRangePreset.values) ...[
                   _TrafficToggleChip(
-                    label: preset.label,
-                    semanticsLabel: '时间跨度 ${preset.label}',
-                    selected:
-                        _followLatest &&
-                        _customSpanSec == null &&
-                        _preset == preset,
+                    label: preset.localizedLabel(l10n),
+                    semanticsLabel: l10n.trafficRangeSemantics(
+                      preset.localizedLabel(l10n),
+                    ),
+                    selected: _viewport.isPresetSelected(preset),
                     mono: true,
                     onTap: () => _selectPreset(preset),
                   ),
@@ -567,34 +385,26 @@ class _SessionTrafficChartOverlayState
                 _LegendToggle(
                   label: 'RX',
                   color: rxColor,
-                  active: _showRx,
-                  onTap: () => setState(() {
-                    _showRx = !_showRx;
-                    _recomputeSamples();
-                  }),
+                  active: _viewport.showRx,
+                  onTap: () => setState(() => _viewport.toggleRx(_stats)),
                 ),
                 const SizedBox(width: 6),
                 _LegendToggle(
                   label: 'TX',
                   color: txColor,
-                  active: _showTx,
-                  onTap: () => setState(() {
-                    _showTx = !_showTx;
-                    _recomputeSamples();
-                  }),
+                  active: _viewport.showTx,
+                  onTap: () => setState(() => _viewport.toggleTx(_stats)),
                 ),
                 const SizedBox(width: 10),
                 FluentTooltip(
-                  message: '开启时纵轴随视口峰值自动缩放；关闭或按住 Ctrl+滚轮 可手动缩放纵轴量程',
+                  message: l10n.trafficAutoScaleTooltip,
                   child: _TrafficToggleChip(
                     key: ValueKey('traffic-auto-scale-${widget.session.id}'),
-                    label: '自动缩放',
-                    semanticsLabel: '自动缩放',
-                    selected: _autoScaleY,
-                    onTap: () => setState(() {
-                      _autoScaleY = !_autoScaleY;
-                      if (_autoScaleY) _recomputeSamples();
-                    }),
+                    label: l10n.trafficAutoScaleLabel,
+                    semanticsLabel: l10n.trafficAutoScaleLabel,
+                    selected: _viewport.autoScaleY,
+                    onTap: () =>
+                        setState(() => _viewport.toggleAutoScaleY(_stats)),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -602,22 +412,24 @@ class _SessionTrafficChartOverlayState
                   key: ValueKey('traffic-chart-export-${widget.session.id}'),
                   enabled: hasData && !_exporting,
                   alignEnd: true,
-                  tooltip: hasData ? '导出流量统计图表' : '暂无流量数据可导出',
-                  entries: const [
+                  tooltip: hasData
+                      ? l10n.trafficExportTooltip
+                      : l10n.trafficExportEmptyTooltip,
+                  entries: [
                     FluentMenuItem(
                       value: TrafficExportFormat.html,
                       icon: FluentAppIcons.network,
-                      label: '交互式图表报告 (.html)',
+                      label: l10n.trafficExportHtml,
                     ),
                     FluentMenuItem(
                       value: TrafficExportFormat.png,
                       icon: FluentAppIcons.exportFile,
-                      label: '图表高清图片 (.png)',
+                      label: l10n.trafficExportPng,
                     ),
                     FluentMenuItem(
                       value: TrafficExportFormat.csv,
                       icon: FluentAppIcons.table,
-                      label: '原始采样数据 (.csv)',
+                      label: l10n.trafficExportCsv,
                     ),
                   ],
                   onSelected: (format) => unawaited(_export(format)),
@@ -646,7 +458,9 @@ class _SessionTrafficChartOverlayState
                           ),
                           const SizedBox(width: 4),
                           Text(
-                            _exporting ? '导出中...' : '导出',
+                            _exporting
+                                ? l10n.trafficExporting
+                                : l10n.commonExport,
                             style: fluentText(
                               size: FluentFontSizes.bodySm,
                               color: hasData
@@ -680,6 +494,7 @@ class _SessionTrafficChartOverlayState
     Color rxColor,
     Color txColor,
   ) {
+    final l10n = context.l10n;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
       child: LayoutBuilder(
@@ -687,19 +502,19 @@ class _SessionTrafficChartOverlayState
           final narrow = constraints.maxWidth < 560;
           final cards = [
             _SummaryCard(
-              label: '累计接收 (RX)',
+              label: l10n.trafficTotalRx,
               value: formatTrafficBytes(summary.totalRxBytes),
-              sub: '${summary.totalRxPackets} 帧',
+              sub: l10n.trafficFramesCount(summary.totalRxPackets),
               accent: rxColor,
             ),
             _SummaryCard(
-              label: '累计发送 (TX)',
+              label: l10n.trafficTotalTx,
               value: formatTrafficBytes(summary.totalTxBytes),
-              sub: '${summary.totalTxPackets} 帧',
+              sub: l10n.trafficFramesCount(summary.totalTxPackets),
               accent: txColor,
             ),
             _DualRateSummaryCard(
-              label: '峰值速率',
+              label: l10n.trafficPeakRate,
               rxValue: formatTrafficRate(summary.peakRxBps.toDouble()),
               txValue: formatTrafficRate(summary.peakTxBps.toDouble()),
               rxColor: rxColor,
@@ -707,8 +522,8 @@ class _SessionTrafficChartOverlayState
             ),
             _DualRateSummaryCard(
               label: summary.hasData
-                  ? '平均速率 (${summary.durationSec}s)'
-                  : '平均速率',
+                  ? l10n.trafficAvgRateDuration(summary.durationSec)
+                  : l10n.trafficAvgRate,
               rxValue: formatTrafficRate(summary.avgRxBps),
               txValue: formatTrafficRate(summary.avgTxBps),
               rxColor: rxColor,
@@ -745,6 +560,7 @@ class _SessionTrafficChartOverlayState
   }
 
   Widget _buildEmptyState(FluentDesignTokens tokens) {
+    final l10n = context.l10n;
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -752,7 +568,7 @@ class _SessionTrafficChartOverlayState
           Icon(FluentAppIcons.radar, size: 28, color: tokens.textMuted),
           const SizedBox(height: 8),
           Text(
-            '暂无流量数据',
+            l10n.trafficEmptyTitle,
             style: fluentText(
               size: FluentFontSizes.bodyMd,
               weight: FontWeight.w500,
@@ -761,7 +577,7 @@ class _SessionTrafficChartOverlayState
           ),
           const SizedBox(height: 4),
           Text(
-            '产生首笔收发数据后将自动绘制实时吞吐曲线',
+            l10n.trafficEmptyDesc,
             style: fluentText(
               size: FluentFontSizes.bodySm,
               color: tokens.textMuted,
@@ -791,11 +607,7 @@ class _SessionTrafficChartOverlayState
               20.0,
               constraints.maxWidth - _plotPadding.horizontal,
             );
-            final widthChanged = (plotW - _lastPlotWidth).abs() > 0.5;
-            _lastPlotWidth = plotW;
-            if (widthChanged && _stats.hasData) {
-              _recomputeSamples();
-            }
+            _viewport.updatePlotWidth(plotW, _stats);
             return Stack(
               fit: StackFit.expand,
               children: [
@@ -814,19 +626,21 @@ class _SessionTrafficChartOverlayState
                           // 底层曲线独立 RepaintBoundary：鼠标移动时不触发重绘
                           RepaintBoundary(
                             child: CustomPaint(
+                              willChange: true,
                               painter: TrafficSeriesPainter(
-                                samples: _cachedSamples,
-                                viewStartSec: _viewStartSec,
-                                viewEndSec: _viewEndSec,
-                                yMax: _cachedYMax,
-                                showRx: _showRx,
-                                showTx: _showTx,
+                                samples: _viewport.cachedSamples,
+                                viewStartSec: _viewport.viewStartSec,
+                                viewEndSec: _viewport.viewEndSec,
+                                yMax: _viewport.cachedYMax,
+                                showRx: _viewport.showRx,
+                                showTx: _viewport.showTx,
                                 rxColor: rxColor,
                                 txColor: txColor,
                                 gridColor: tokens.borderSubtle,
                                 labelColor: tokens.textMuted,
                                 padding: _plotPadding,
-                                renderEpoch: _renderEpoch,
+                                renderEpoch: _viewport.renderEpoch,
+                                softwareRendering: tokens.softwareRendering,
                               ),
                             ),
                           ),
@@ -834,12 +648,12 @@ class _SessionTrafficChartOverlayState
                           CustomPaint(
                             painter: TrafficCrosshairPainter(
                               hoverPos: _hoverPos,
-                              samples: _cachedSamples,
-                              viewStartSec: _viewStartSec,
-                              viewEndSec: _viewEndSec,
-                              yMax: _cachedYMax,
-                              showRx: _showRx,
-                              showTx: _showTx,
+                              samples: _viewport.cachedSamples,
+                              viewStartSec: _viewport.viewStartSec,
+                              viewEndSec: _viewport.viewEndSec,
+                              yMax: _viewport.cachedYMax,
+                              showRx: _viewport.showRx,
+                              showTx: _viewport.showTx,
                               rxColor: rxColor,
                               txColor: txColor,
                               lineColor: tokens.textMuted,
@@ -847,6 +661,7 @@ class _SessionTrafficChartOverlayState
                               cardBorder: tokens.borderDefault,
                               textPrimary: tokens.textPrimary,
                               padding: _plotPadding,
+                              formatFrames: context.l10n.trafficFramesCount,
                             ),
                           ),
                         ],
@@ -854,7 +669,7 @@ class _SessionTrafficChartOverlayState
                     ),
                   ),
                 ),
-                if (!_followLatest)
+                if (!_viewport.followLatest)
                   Positioned(
                     right: 16,
                     bottom: 36,
@@ -863,7 +678,7 @@ class _SessionTrafficChartOverlayState
                         'traffic-follow-latest-${widget.session.id}',
                       ),
                       semanticsButton: true,
-                      semanticsLabel: '回到最新',
+                      semanticsLabel: context.l10n.commJumpToLatest,
                       onTap: _returnToLatest,
                       borderRadius: FluentRadius.fullBorder,
                       child: DecoratedBox(
@@ -886,7 +701,7 @@ class _SessionTrafficChartOverlayState
                               ),
                               const SizedBox(width: 4),
                               Text(
-                                '回到最新',
+                                context.l10n.commJumpToLatest,
                                 style: fluentText(
                                   size: FluentFontSizes.bodySm,
                                   weight: FontWeight.w500,
@@ -982,43 +797,48 @@ class _LegendToggle extends StatelessWidget {
     final tokens = context.fluentTokens;
     return FluentInteraction(
       semanticsButton: true,
-      semanticsLabel: '切换 $label 曲线',
+      semanticsLabel: context.l10n.trafficToggleCurveSemantics(label),
       onTap: onTap,
       borderRadius: FluentRadius.smBorder,
-      child: Opacity(
-        opacity: active ? 1.0 : 0.45,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: tokens.bgControl,
-            borderRadius: FluentRadius.smBorder,
-            border: Border.all(color: tokens.borderSubtle),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: active
+              ? tokens.bgControl
+              : tokens.bgControl.withValues(alpha: 0.45),
+          borderRadius: FluentRadius.smBorder,
+          border: Border.all(
+            color: active
+                ? tokens.borderSubtle
+                : tokens.borderSubtle.withValues(alpha: 0.45),
           ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  width: 7,
-                  height: 7,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: color,
-                      shape: BoxShape.circle,
-                    ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 7,
+                height: 7,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: active ? color : color.withValues(alpha: 0.45),
+                    shape: BoxShape.circle,
                   ),
                 ),
-                const SizedBox(width: 5),
-                Text(
-                  label,
-                  style: fluentMono(
-                    size: FluentFontSizes.bodyXs,
-                    weight: FontWeight.w600,
-                    color: tokens.textPrimary,
-                  ),
+              ),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: fluentMono(
+                  size: FluentFontSizes.bodyXs,
+                  weight: FontWeight.w600,
+                  color: active
+                      ? tokens.textPrimary
+                      : tokens.textPrimary.withValues(alpha: 0.45),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

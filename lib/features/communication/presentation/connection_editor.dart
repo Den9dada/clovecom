@@ -5,14 +5,19 @@ import 'package:clovecom_core/features/communication/application/communication_r
 import 'package:clovecom_core/shared/transport/connection_definition.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
+import '../../../shared/platform/file_dialogs.dart';
 import 'rtt_device_picker_dialog.dart';
 import '../../../shared/platform/core_listenable_bridge.dart';
 
 part 'connection_editor_rtt_fields.dart';
 
-String connectionProtocolLabel(InterfaceProtocol p) => switch (p) {
-  InterfaceProtocol.tcpClient => 'TCP 客户端',
-  InterfaceProtocol.tcpServer => 'TCP 服务端',
+String connectionProtocolLabel(
+  InterfaceProtocol p, [
+  AppLocalizations? l10n,
+]) => switch (p) {
+  InterfaceProtocol.tcpClient => l10n?.connProtoTcpClient ?? 'TCP 客户端',
+  InterfaceProtocol.tcpServer => l10n?.connProtoTcpServer ?? 'TCP 服务端',
   InterfaceProtocol.udp => 'UDP',
 };
 
@@ -74,6 +79,7 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
   late RttDebugInterface _rttDebugInterface;
   late RttControlBlockMode _rttCbMode;
   late bool _rttHotAttach;
+  late bool _rttReleaseProbeOnBlur;
   late bool _rttAutoReconnect;
 
   @override
@@ -111,6 +117,7 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
     _rttDebugInterface = rtt?.debugInterface ?? RttDebugInterface.swd;
     _rttCbMode = rtt?.controlBlockMode ?? RttControlBlockMode.auto;
     _rttHotAttach = rtt?.hotAttach ?? true;
+    _rttReleaseProbeOnBlur = rtt?.releaseProbeOnBlur ?? false;
     _rttAutoReconnect = rtt?.autoReconnect ?? true;
     final initial = {
       'name': d?.name ?? '',
@@ -146,6 +153,7 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
       'rttCbAddr': rtt?.controlBlockAddress ?? '',
       'rttCbRangeSize': rtt?.controlBlockRangeSize ?? '0x20000',
       'rttElfPath': rtt?.elfPath ?? '',
+      'rttFirmwarePath': rtt?.firmwarePath ?? '',
       'rttUpChannel': '${rtt?.upChannel ?? 0}',
       'rttDownChannel': '${rtt?.downChannel ?? 0}',
     };
@@ -176,6 +184,7 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
     }
     final protocol = connectionProtocolLabel(
       InterfaceProtocol.values.byName(_networkKind),
+      context.l10n,
     );
     return '$protocol ${_value('nic')}'.trim();
   }
@@ -188,6 +197,7 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
     speedKhz: int.tryParse(_value('rttSpeedKhz')) ?? 4000,
     jlinkDllPath: _value('rttJlinkDllPath'),
     hotAttach: _rttHotAttach,
+    releaseProbeOnBlur: _rttReleaseProbeOnBlur,
     tcpHost: _value('rttTcpHost'),
     tcpPort: int.tryParse(_value('rttTcpPort')) ?? 19021,
     autoReconnect: _rttAutoReconnect,
@@ -195,6 +205,7 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
     controlBlockAddress: _value('rttCbAddr'),
     controlBlockRangeSize: _value('rttCbRangeSize'),
     elfPath: _value('rttElfPath'),
+    firmwarePath: _value('rttFirmwarePath'),
     upChannel: int.tryParse(_value('rttUpChannel')) ?? 0,
     downChannel: int.tryParse(_value('rttDownChannel')) ?? 0,
   );
@@ -243,23 +254,27 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
   Widget _interfaceSelector({required bool serial}) => CoreListenableBuilder(
     listenable: widget.runtime,
     builder: (context, _) {
+      final l10n = context.l10n;
       final scan = widget.runtime.interfaceScan;
       final address = _value(serial ? 'port' : 'nic');
       final options = serial
           ? <String, String>{
               for (final port in scan?.serialPorts ?? [])
-                port.portName.toUpperCase(): '串口 · ${port.displayText}',
-              '': '串口 · 手动输入',
+                port.portName.toUpperCase(): l10n.connSerialPrefix(
+                  port.displayText,
+                ),
+              '': l10n.connSerialManual,
             }
           : <String, String>{
-              '': NicEndpoint.kAutoNicLabel,
-              for (final nic in scan?.nics ?? []) nic.ip: '网卡 · ${nic.label}',
+              '': l10n.connFieldAutoSelect,
+              for (final nic in scan?.nics ?? [])
+                nic.ip: l10n.connNicPrefix(nic.label),
               if (address.isNotEmpty && !(scan?.containsNic(address) ?? false))
-                address: '网卡 · $address',
+                address: l10n.connNicPrefix(address),
             };
       final lookup = serial ? address.toUpperCase() : address;
       return _labeledField(
-        serial ? '串口接口' : '网卡接口',
+        serial ? l10n.connSerialInterface : l10n.connNicInterface,
         Row(
           children: [
             Expanded(
@@ -293,7 +308,7 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
               height: _controlHeight,
               child: FluentButton.icon(
                 icon: FluentAppIcons.refresh,
-                tooltip: '刷新接口列表',
+                tooltip: l10n.connRefreshInterfacesTooltip,
                 variant: FluentButtonVariant.standard,
                 size: FluentButtonSize.lg,
                 onPressed: widget.runtime.refreshInterfaceAvailability,
@@ -327,8 +342,14 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
     final text = _networkBindings[protocol]!.localPort;
     final port = text.isEmpty ? 0 : int.tryParse(text);
     if (port == null || !isValidLocalPort(port)) {
+      final l10n = context.l10n;
       throw FormatException(
-        '${connectionProtocolLabel(InterfaceProtocol.values.byName(protocol))}本地端口须为 0 至 65535',
+        l10n.connLocalPortRangeError(
+          connectionProtocolLabel(
+            InterfaceProtocol.values.byName(protocol),
+            l10n,
+          ),
+        ),
       );
     }
     return port;
@@ -346,10 +367,11 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
     FormField<String>(
       initialValue: _fields[key]!.text,
       validator: (_) {
+        final l10n = context.l10n;
         final value = _fields[key]!.text.trim();
-        if (value.isEmpty && !optional) return '请填写$label';
+        if (value.isEmpty && !optional) return l10n.connFieldRequired(label);
         if (number && value.isNotEmpty && int.tryParse(value) == null) {
-          return '请输入整数';
+          return l10n.connFieldIntegerRequired;
         }
         return null;
       },
@@ -526,157 +548,190 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
     );
   }
 
-  Widget _protocolSelector() => _dropdownField(
-    key: const ValueKey('connection-protocol'),
-    label: '接口协议',
-    value: _networkKind,
-    items: [
-      for (final protocol in InterfaceProtocol.values)
-        FluentComboItem<String>(
-          value: protocol.name,
-          label: connectionProtocolLabel(protocol),
-        ),
-    ],
-    onChanged: (value) => setState(() => _selectProtocol(value)),
-  );
+  Widget _protocolSelector() {
+    final l10n = context.l10n;
+    return _dropdownField(
+      key: const ValueKey('connection-protocol'),
+      label: l10n.connInterfaceProtocol,
+      value: _networkKind,
+      items: [
+        for (final protocol in InterfaceProtocol.values)
+          FluentComboItem<String>(
+            value: protocol.name,
+            label: connectionProtocolLabel(protocol, l10n),
+          ),
+      ],
+      onChanged: (value) => setState(() => _selectProtocol(value)),
+    );
+  }
 
-  List<Widget> _serialFields() => [
-    _sectionLabel('串口设备'),
-    _interfaceSelector(serial: true),
-    const SizedBox(height: 10),
-    _sectionLabel('总线属性'),
-    Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: _field('port', '串口名称', hintText: '例如 COM3')),
-        const SizedBox(width: 12),
-        Expanded(child: _field('baud', '波特率', number: true)),
-      ],
-    ),
-    const SizedBox(height: 12),
-    Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: _field('dataBits', '数据位', number: true)),
-        const SizedBox(width: 12),
-        Expanded(child: _field('stopBits', '停止位', number: true)),
-      ],
-    ),
-    const SizedBox(height: 12),
-    Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: _dropdownField(
-            label: '校验位',
-            value: _parity,
-            items: [
-              for (final entry in SerialInterfaceParams.parityLabels.entries)
-                FluentComboItem<String>(
-                  value: '${entry.key}',
-                  label: entry.value,
-                ),
-            ],
-            onChanged: (value) => setState(() => _parity = value),
+  List<Widget> _serialFields() {
+    final l10n = context.l10n;
+    return [
+      _sectionLabel(l10n.connSerialInterface),
+      _interfaceSelector(serial: true),
+      const SizedBox(height: 10),
+      _sectionLabel(l10n.connSectionBusAttributes),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: _field(
+              'port',
+              l10n.connFieldSerialPort,
+              hintText: l10n.connFieldSerialPortHint,
+            ),
           ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _dropdownField(
-            label: '流控',
-            value: _flow,
-            items: [
-              for (final entry
-                  in SerialInterfaceParams.flowControlLabels.entries)
-                FluentComboItem<String>(value: entry.key, label: entry.value),
-            ],
-            onChanged: (value) => setState(() => _flow = value),
-          ),
-        ),
-      ],
-    ),
-  ];
-
-  List<Widget> _networkFields() => [
-    _interfaceSelector(serial: false),
-    const SizedBox(height: 8),
-    _protocolSelector(),
-    const SizedBox(height: 8),
-    _sectionLabel('连接参数'),
-    Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: _field(
-            'nic',
-            '本地 IP',
-            hintText: '自动选择',
-            optional: true,
-            readOnly: true,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _field(
-            'localPort',
-            '本地端口（0 或留空自动）',
-            number: true,
-            optional: true,
-          ),
-        ),
-      ],
-    ),
-    const SizedBox(height: 8),
-    ..._interfaceParameterCards[_networkKind]!(this),
-  ];
-
-  List<Widget> _tcpClientFields() => [
-    Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: _field('host', '远端地址')),
-        const SizedBox(width: 12),
-        Expanded(child: _field('remotePort', '远端端口', number: true)),
-      ],
-    ),
-    const SizedBox(height: 8),
-    Align(
-      alignment: Alignment.centerLeft,
-      child: _checkboxRow(
-        label: '自动重连',
-        value: _autoReconnect,
-        onChanged: (value) => setState(() => _autoReconnect = value),
+          const SizedBox(width: 12),
+          Expanded(child: _field('baud', l10n.connFieldBaudRate, number: true)),
+        ],
       ),
-    ),
-  ];
-
-  List<Widget> _udpFields() => [
-    Align(
-      alignment: Alignment.centerLeft,
-      child: _checkboxRow(
-        label: 'UDP 广播',
-        value: _broadcast,
-        onChanged: (value) => setState(() => _broadcast = value),
-      ),
-    ),
-    const SizedBox(height: 6),
-    Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: _field(_broadcast ? 'broadcastHost' : 'unicastHost', '目的地址'),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _field(
-            _broadcast ? 'broadcastPort' : 'unicastPort',
-            '目的端口',
-            number: true,
+      const SizedBox(height: 12),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: _field('dataBits', l10n.connFieldDataBits, number: true),
           ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _field('stopBits', l10n.connFieldStopBits, number: true),
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: _dropdownField(
+              label: l10n.connFieldParity,
+              value: _parity,
+              items: [
+                for (final entry in SerialInterfaceParams.parityLabels.entries)
+                  FluentComboItem<String>(
+                    value: '${entry.key}',
+                    label: entry.value,
+                  ),
+              ],
+              onChanged: (value) => setState(() => _parity = value),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _dropdownField(
+              label: l10n.connFieldFlowControl,
+              value: _flow,
+              items: [
+                for (final entry
+                    in SerialInterfaceParams.flowControlLabels.entries)
+                  FluentComboItem<String>(
+                    value: entry.key,
+                    label: entry.value,
+                  ),
+              ],
+              onChanged: (value) => setState(() => _flow = value),
+            ),
+          ),
+        ],
+      ),
+    ];
+  }
+
+  List<Widget> _networkFields() {
+    final l10n = context.l10n;
+    return [
+      _interfaceSelector(serial: false),
+      const SizedBox(height: 8),
+      _protocolSelector(),
+      const SizedBox(height: 8),
+      _sectionLabel(l10n.connSectionLinkParams),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: _field(
+              'nic',
+              l10n.connFieldLocalIp,
+              hintText: l10n.connFieldAutoSelect,
+              optional: true,
+              readOnly: true,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _field(
+              'localPort',
+              l10n.connFieldLocalPortAuto,
+              number: true,
+              optional: true,
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 8),
+      ..._interfaceParameterCards[_networkKind]!(this),
+    ];
+  }
+
+  List<Widget> _tcpClientFields() {
+    final l10n = context.l10n;
+    return [
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: _field('host', l10n.connFieldRemoteHost)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _field('remotePort', l10n.connFieldRemotePort, number: true),
+          ),
+        ],
+      ),
+      const SizedBox(height: 8),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: _checkboxRow(
+          label: l10n.connFieldAutoReconnect,
+          value: _autoReconnect,
+          onChanged: (value) => setState(() => _autoReconnect = value),
         ),
-      ],
-    ),
-  ];
+      ),
+    ];
+  }
+
+  List<Widget> _udpFields() {
+    final l10n = context.l10n;
+    return [
+      Align(
+        alignment: Alignment.centerLeft,
+        child: _checkboxRow(
+          label: l10n.connFieldUdpBroadcast,
+          value: _broadcast,
+          onChanged: (value) => setState(() => _broadcast = value),
+        ),
+      ),
+      const SizedBox(height: 6),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: _field(
+              _broadcast ? 'broadcastHost' : 'unicastHost',
+              l10n.connFieldDestHost,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _field(
+              _broadcast ? 'broadcastPort' : 'unicastPort',
+              l10n.connFieldDestPort,
+              number: true,
+            ),
+          ),
+        ],
+      ),
+    ];
+  }
 
   void _updateState(VoidCallback fn) => setState(fn);
 
@@ -726,6 +781,7 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
     return widget.builder(
       _submit,
@@ -738,8 +794,8 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
               Expanded(
                 child: _field(
                   'name',
-                  '会话名称（可选）',
-                  hintText: '留空将使用接口名称',
+                  l10n.connFieldSessionNameOptional,
+                  hintText: l10n.connFieldSessionNameHint,
                   optional: true,
                 ),
               ),
@@ -761,8 +817,8 @@ class _ConnectionEditorState extends State<ConnectionEditor> {
             ),
             child: Row(
               children: [
-                _tabButton(0, '串口'),
-                _tabButton(1, '网络'),
+                _tabButton(0, l10n.connTabSerial),
+                _tabButton(1, l10n.connTabNetwork),
                 _tabButton(2, 'RTT'),
               ],
             ),

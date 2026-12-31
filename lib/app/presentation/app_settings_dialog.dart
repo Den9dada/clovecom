@@ -4,11 +4,13 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../shared/fluent/fluent.dart';
+import '../../shared/l10n/l10n.dart';
 import '../application/app_update.dart';
 import 'app_update_dialog.dart';
 
 part 'app_settings_about.dart';
 part 'app_settings_appearance.dart';
+part 'app_settings_general.dart';
 
 /// 设置始终从状态栏打开。更新任务的生命周期仍由应用持有。
 class AppSettingsButton extends StatelessWidget {
@@ -23,14 +25,15 @@ class AppSettingsButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final controller = updateController;
     final button = FluentButton(
       key: const ValueKey('app-settings-button'),
       size: FluentButtonSize.sm,
       variant: FluentButtonVariant.subtle,
       icon: FluentAppIcons.settings,
-      label: '设置',
-      tooltip: '应用设置',
+      label: l10n.settingsTitle,
+      tooltip: l10n.settingsTooltip,
       onPressed: () {
         controller?.loadInstalledApp();
         showFluentDialog<void>(
@@ -55,7 +58,7 @@ class AppSettingsButton extends StatelessWidget {
               top: 2,
               child: IgnorePointer(
                 child: Semantics(
-                  label: '有可用更新',
+                  label: l10n.settingsUpdateAvailableSemantics,
                   child: Container(
                     key: const ValueKey('app-settings-update-dot'),
                     width: 6,
@@ -77,21 +80,24 @@ class AppSettingsButton extends StatelessWidget {
 }
 
 enum _Page {
-  appearance(
-    '外观',
-    FluentAppIcons.themeContrast,
-    '主题 配色 浅色 深色 系统 明暗模式 自定义 导入 导出 JSON',
-  ),
-  about(
-    '关于',
-    FluentAppIcons.info,
-    'CloveCOM 版本 自动检查更新 间隔 下载 安装 软件更新 链接 更新日志 GitHub 项目主页',
-  );
+  general(FluentAppIcons.tune),
+  appearance(FluentAppIcons.themeContrast),
+  about(FluentAppIcons.info);
 
-  const _Page(this.label, this.icon, this.keywords);
-  final String label;
+  const _Page(this.icon);
   final IconData icon;
-  final String keywords;
+
+  String label(AppLocalizations l10n) => switch (this) {
+    _Page.general => l10n.settingsNavGeneral,
+    _Page.appearance => l10n.settingsNavAppearance,
+    _Page.about => l10n.settingsNavAbout,
+  };
+
+  String keywords(AppLocalizations l10n) => switch (this) {
+    _Page.general => l10n.settingsNavGeneralKeywords,
+    _Page.appearance => l10n.settingsNavAppearanceKeywords,
+    _Page.about => l10n.settingsNavAboutKeywords,
+  };
 }
 
 class _SettingsWindow extends StatefulWidget {
@@ -117,14 +123,19 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.tokens;
     final theme = FluentThemeScope.maybeOf(context);
+    final localeController = AppLocaleScope.maybeOf(context);
     final query = _search.text.trim().toLowerCase();
     final pages = _Page.values
         .where(
           (page) =>
+              (page != _Page.general || localeController != null) &&
               (page != _Page.appearance || theme != null) &&
-              '${page.label} ${page.keywords}'.toLowerCase().contains(query),
+              '${page.label(l10n)} ${page.keywords(l10n)}'
+                  .toLowerCase()
+                  .contains(query),
         )
         .toList();
     final current = pages.contains(_selected) ? _selected : pages.firstOrNull;
@@ -178,14 +189,17 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                                   20,
                                 ),
                                 child: switch (current) {
+                                  _Page.general => _General(localeController!),
                                   _Page.about => _About(
                                     controller: widget.updateController,
                                     onExit: widget.onExitForUpdate,
                                   ),
                                   _Page.appearance => _Appearance(theme!),
-                                  null => const Padding(
-                                    padding: EdgeInsets.all(24),
-                                    child: Center(child: Text('未找到匹配的设置')),
+                                  null => Padding(
+                                    padding: const EdgeInsets.all(24),
+                                    child: Center(
+                                      child: Text(l10n.settingsNoMatch),
+                                    ),
                                   ),
                                 },
                               ),
@@ -212,6 +226,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     List<_Page> pages,
     _Page? current,
   ) {
+    final l10n = context.l10n;
     final tokens = context.tokens;
     return Container(
       width: compact ? null : (width * .25).clamp(176, 250).toDouble(),
@@ -229,7 +244,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           FluentTextBox(
             key: const ValueKey('settings-search'),
             controller: _search,
-            placeholder: '搜索设置',
+            placeholder: l10n.settingsSearchPlaceholder,
             prefix: Icon(
               FluentAppIcons.search,
               size: 15,
@@ -239,7 +254,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 ? null
                 : FluentButton.icon(
                     icon: FluentAppIcons.close,
-                    tooltip: '清空搜索',
+                    tooltip: l10n.settingsSearchClearTooltip,
                     size: FluentButtonSize.sm,
                     onPressed: () => setState(_search.clear),
                   ),
@@ -279,7 +294,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                           width: 22,
                           height: 22,
                           decoration: BoxDecoration(
-                            color: page == _Page.appearance
+                            color: page == _Page.appearance ||
+                                    page == _Page.general
                                 ? tokens.accentFill
                                 : tokens.textSecondary,
                             borderRadius: FluentRadius.controlBorder,
@@ -291,7 +307,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                           ),
                         ),
                         Text(
-                          page.label,
+                          page.label(l10n),
                           style: fluentText(
                             size: FluentFontSizes.bodyMd,
                             weight: page == current
@@ -314,6 +330,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   }
 
   Widget _header(BuildContext context, bool compact, _Page? current) {
+    final l10n = context.l10n;
     final tokens = context.tokens;
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -325,14 +342,17 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           height: 48,
           child: Row(
             children: [
-              Text('设置', style: TextStyle(color: tokens.textSecondary)),
+              Text(
+                l10n.settingsTitle,
+                style: TextStyle(color: tokens.textSecondary),
+              ),
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 5),
                 child: Icon(FluentAppIcons.chevronRight, size: 12),
               ),
               Expanded(
                 child: Text(
-                  current?.label ?? '搜索结果',
+                  current?.label(l10n) ?? l10n.settingsSearchResultsTitle,
                   style: fluentText(
                     size: FluentFontSizes.headingXs,
                     weight: FontWeight.w600,
@@ -345,12 +365,14 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 icon: _expanded
                     ? FluentAppIcons.windowRestore
                     : FluentAppIcons.windowMaximize,
-                tooltip: _expanded ? '还原设置窗口' : '最大化设置窗口',
+                tooltip: _expanded
+                    ? l10n.settingsWindowRestoreTooltip
+                    : l10n.settingsWindowMaximizeTooltip,
                 onPressed: () => setState(() => _expanded = !_expanded),
               ),
               FluentButton.icon(
                 key: const ValueKey('app-settings-close'),
-                tooltip: '关闭设置',
+                tooltip: l10n.settingsCloseTooltip,
                 icon: FluentAppIcons.close,
                 onPressed: () => Navigator.of(context).pop(),
               ),

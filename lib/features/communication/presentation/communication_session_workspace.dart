@@ -8,6 +8,7 @@ import 'package:clovecom_core/features/communication/application/communication_t
     show InterfaceRegistry;
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
 import '../../../shared/workbench/window_chrome_insets.dart';
 import '../application/communication_sessions.dart';
 import '../application/quick_command_catalog.dart';
@@ -185,7 +186,7 @@ class _CommunicationSessionWorkspaceState
                     child: ResizableDivider(
                       key: const ValueKey('session-list-resize'),
                       axis: Axis.horizontal,
-                      label: '调整会话栏宽度，双击复位',
+                      label: context.l10n.commResizeSidebarSemantics,
                       onResize: (delta) {
                         final current = _sidebarDragWidth.value ?? width;
                         _sidebarDragWidth.value = (current - delta).clamp(
@@ -216,7 +217,7 @@ class _CommunicationSessionWorkspaceState
                         child: FluentButton.icon(
                           key: const ValueKey('session-workspace-sidebar'),
                           icon: FluentAppIcons.sidebarRight,
-                          tooltip: '展开会话列表',
+                          tooltip: context.l10n.commExpandSessionListTooltip,
                           onPressed: _toggleSidebar,
                         ),
                       ),
@@ -260,7 +261,7 @@ class _CommunicationSessionWorkspaceState
                 right: 4 + chrome.trailingInset,
                 child: FluentButton.icon(
                   icon: FluentAppIcons.minimizePane,
-                  tooltip: '退出专注模式 (F11)',
+                  tooltip: context.l10n.commExitFocusTooltip,
                   onPressed: _toggleFocusMode,
                 ),
               ),
@@ -362,7 +363,7 @@ class _SessionSplitPaneState extends State<_SessionSplitPane> {
                   ResizableDivider(
                     key: const ValueKey('session-group-resize'),
                     axis: horizontal ? Axis.horizontal : Axis.vertical,
-                    label: '调整会话组比例，双击复位',
+                    label: context.l10n.commResizeGroupSemantics,
                     thickness: handle,
                     onResize: (delta) {
                       if (extent <= 0) return;
@@ -560,7 +561,7 @@ class _GroupViewState extends State<_GroupView> {
           child: FluentButton.icon(
             key: const ValueKey('session-tab-new'),
             icon: FluentAppIcons.add,
-            tooltip: '新建会话',
+            tooltip: context.l10n.commNewSessionTooltip,
             size: FluentButtonSize.sm,
             onPressed: () => unawaited(
               showSessionConfigureDialog(
@@ -772,10 +773,10 @@ class _GroupViewState extends State<_GroupView> {
                               ),
                             )
                           else
-                            const FluentEmptyState(
+                            FluentEmptyState(
                               icon: FluentAppIcons.cable,
-                              title: '未打开通信会话',
-                              description: '双击右侧会话列表中的会话以打开',
+                              title: context.l10n.commNoOpenSessionTitle,
+                              description: context.l10n.commNoOpenSessionDesc,
                             ),
                         ],
                       ),
@@ -836,17 +837,20 @@ class _GroupViewState extends State<_GroupView> {
     final title = connection?.name ?? id;
     final active = group.active == id;
 
+    final l10n = context.l10n;
     final labelColor = Color(sessions.tagColor(id));
     final status = switch (connection?.phase) {
-      ConnectionPhase.open => '已连接',
-      ConnectionPhase.opening => '正在连接',
-      ConnectionPhase.reconnecting => '正在重新连接',
-      ConnectionPhase.listening => '等待 TCP 客户端连接',
-      ConnectionPhase.closing when connection!.disconnecting => '正在断开',
-      ConnectionPhase.closing => '断开失败',
-      ConnectionPhase.failed => '连接失败',
-      ConnectionPhase.closed when !connection!.operationsSettled => '正在释放连接资源',
-      _ => '未连接',
+      ConnectionPhase.open => l10n.commPhaseOpen,
+      ConnectionPhase.opening => l10n.commPhaseOpening,
+      ConnectionPhase.reconnecting => l10n.commPhaseReconnecting,
+      ConnectionPhase.listening => l10n.commPhaseListening,
+      ConnectionPhase.closing when connection!.disconnecting =>
+        l10n.commPhaseDisconnecting,
+      ConnectionPhase.closing => l10n.commPhaseDisconnectFailed,
+      ConnectionPhase.failed => l10n.commPhaseFailed,
+      ConnectionPhase.closed when !connection!.operationsSettled =>
+        l10n.commPhaseReleasing,
+      _ => l10n.commPhaseClosed,
     };
     final detail = connection?.detail ?? connection?.availabilityDetail;
     final statusLine = detail == null ? status : '$status · $detail';
@@ -863,13 +867,13 @@ class _GroupViewState extends State<_GroupView> {
             color: tokens.accentSubtle,
             borderRadius: FluentRadius.controlBorder,
             border: Border.all(color: tokens.accentBorder),
-            boxShadow: [
+            boxShadow: tokens.shadowsOrNull([
               BoxShadow(
                 color: tokens.shadowColor,
                 blurRadius: 8,
                 offset: const Offset(0, 3),
               ),
-            ],
+            ]),
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -918,8 +922,11 @@ class _GroupViewState extends State<_GroupView> {
                   children: [
                     // 用粗体透明文本锁定占位宽度，避免切换激活态时因字重变化引发水平抖动。
                     ExcludeSemantics(
-                      child: Opacity(
-                        opacity: 0,
+                      child: Visibility(
+                        visible: false,
+                        maintainSize: true,
+                        maintainAnimation: true,
+                        maintainState: true,
                         child: Text(
                           title,
                           maxLines: 1,
@@ -954,7 +961,7 @@ class _GroupViewState extends State<_GroupView> {
             FluentButton.icon(
               key: ValueKey('session-close-$id'),
               icon: FluentAppIcons.close,
-              tooltip: '关闭 $title',
+              tooltip: l10n.commCloseTabTooltip(title),
               size: FluentButtonSize.sm,
               onPressed: () => _close(context, id),
             ),

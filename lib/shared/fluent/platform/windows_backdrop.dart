@@ -16,7 +16,11 @@ class WindowsBackdropController extends ChangeNotifier {
   final MethodChannel _channel;
   bool _isWindows11 = false;
   bool _micaSupported = false;
+  bool _softwareRendering = false;
   bool _initialized = false;
+
+  /// 引擎实际选中的 DXGI 适配器是否使用 CPU 绘制。
+  bool get softwareRendering => _softwareRendering;
 
   /// 当前运行环境是否为 Windows 11（Build ≥ 22000）。
   bool get isWindows11 => _isWindows11;
@@ -39,8 +43,13 @@ class WindowsBackdropController extends ChangeNotifier {
       );
       final isWin11 = result?['isWindows11'] == true;
       final mica = result?['micaSupported'] == true;
+      final software = result?['softwareRendering'] == true;
       final changed =
-          isWin11 != _isWindows11 || mica != _micaSupported || !_initialized;
+          isWin11 != _isWindows11 ||
+          mica != _micaSupported ||
+          software != _softwareRendering ||
+          !_initialized;
+      _softwareRendering = software;
       _isWindows11 = isWin11;
       _micaSupported = mica;
       _initialized = true;

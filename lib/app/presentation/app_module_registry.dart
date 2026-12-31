@@ -10,37 +10,52 @@ import '../../features/protocol_editor/protocol_editor.dart';
 import '../../features/protocol_editor/protocol_editor_page.dart';
 import '../../features/toolbox/toolbox.dart';
 import '../../shared/fluent/fluent.dart';
+import '../../shared/l10n/l10n.dart';
 import '../../shared/workbench/page_module_id.dart';
 import '../../shared/workbench/status_bar_service.dart';
 
 class AppModuleDefinition {
   const AppModuleDefinition({
     required this.id,
-    required this.title,
+    required this.titleBuilder,
     required this.icon,
     required this.activeIcon,
-    required this.group,
+    required this.groupBuilder,
     required this.shortcut,
     required this.builder,
   });
 
   final PageModuleId id;
-  final String title;
+  final String Function(AppLocalizations l10n) titleBuilder;
   final IconData icon;
   final IconData activeIcon;
-  final String group;
+  final String Function(AppLocalizations l10n) groupBuilder;
   final SingleActivator shortcut;
   final WidgetBuilder builder;
+
+  String title(AppLocalizations l10n) => titleBuilder(l10n);
+  String group(AppLocalizations l10n) => groupBuilder(l10n);
 }
 
 abstract final class AppModuleRegistry {
+  static String _groupCommunication(AppLocalizations l10n) =>
+      l10n.navGroupCommunication;
+  static String _groupTools(AppLocalizations l10n) => l10n.navGroupTools;
+  static String _titleCommunication(AppLocalizations l10n) =>
+      l10n.navModuleCommunication;
+  static String _titleCh34x(AppLocalizations l10n) => l10n.navModuleCh34x;
+  static String _titleToolbox(AppLocalizations l10n) => l10n.navModuleToolbox;
+  static String _titleProtocolEditor(AppLocalizations l10n) =>
+      l10n.navModuleProtocolEditor;
+  static String _titleLua(AppLocalizations l10n) => l10n.navModuleLua;
+
   static const modules = [
     AppModuleDefinition(
       id: PageModuleId.communication,
-      title: '接口通信',
+      titleBuilder: _titleCommunication,
       icon: FluentAppIcons.navComm,
       activeIcon: FluentAppIcons.navCommActive,
-      group: '设备通信',
+      groupBuilder: _groupCommunication,
       shortcut: SingleActivator(
         LogicalKeyboardKey.digit1,
         control: true,
@@ -50,10 +65,10 @@ abstract final class AppModuleRegistry {
     ),
     AppModuleDefinition(
       id: PageModuleId.ch34x,
-      title: 'CH34x调试',
+      titleBuilder: _titleCh34x,
       icon: FluentAppIcons.navCh34x,
       activeIcon: FluentAppIcons.navCh34xActive,
-      group: '设备通信',
+      groupBuilder: _groupCommunication,
       shortcut: SingleActivator(
         LogicalKeyboardKey.digit2,
         control: true,
@@ -63,10 +78,10 @@ abstract final class AppModuleRegistry {
     ),
     AppModuleDefinition(
       id: PageModuleId.toolbox,
-      title: '工具箱',
+      titleBuilder: _titleToolbox,
       icon: FluentAppIcons.navToolbox,
       activeIcon: FluentAppIcons.navToolboxActive,
-      group: '开发工具',
+      groupBuilder: _groupTools,
       shortcut: SingleActivator(
         LogicalKeyboardKey.digit3,
         control: true,
@@ -76,10 +91,10 @@ abstract final class AppModuleRegistry {
     ),
     AppModuleDefinition(
       id: PageModuleId.protocolEditor,
-      title: '协议编辑',
+      titleBuilder: _titleProtocolEditor,
       icon: FluentAppIcons.navProtocol,
       activeIcon: FluentAppIcons.navProtocolActive,
-      group: '开发工具',
+      groupBuilder: _groupTools,
       shortcut: SingleActivator(
         LogicalKeyboardKey.digit4,
         control: true,
@@ -89,10 +104,10 @@ abstract final class AppModuleRegistry {
     ),
     AppModuleDefinition(
       id: PageModuleId.lua,
-      title: 'Lua',
+      titleBuilder: _titleLua,
       icon: FluentAppIcons.navLua,
       activeIcon: FluentAppIcons.navLuaActive,
-      group: '开发工具',
+      groupBuilder: _groupTools,
       shortcut: SingleActivator(
         LogicalKeyboardKey.digit5,
         control: true,

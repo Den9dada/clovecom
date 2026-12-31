@@ -57,3 +57,8 @@ abstract interface class RuntimeControlCommunicationTransport {
   Future<Map<String, dynamic>> readRuntime();
   Future<Map<String, dynamic>> writeRuntime(Map<String, dynamic> patch);
 }
+
+/// 可选运行时操作日志流（如 RTT 固件烧录的实时进度与阶段日志）。
+abstract interface class RuntimeLogCommunicationTransport {
+  Stream<String> get runtimeLogs;
+}

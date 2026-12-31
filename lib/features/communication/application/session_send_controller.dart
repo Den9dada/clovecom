@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:clovecom_core/shared/platform/observable.dart';
 import '../../protocol_editor/protocol_editor.dart';
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
+import '../../../shared/l10n/l10n.dart';
 import 'communication_sessions.dart';
 import 'session_send_codec.dart';
 
@@ -139,17 +140,24 @@ class SessionSendController extends ChangeNotifier {
     String? directoryPath,
   }) async {
     if (_disposed || session.closed) {
-      return const SessionSendOutcome.failed('会话已关闭');
+      return SessionSendOutcome.failed(
+        AppL10n.isZh ? '会话已关闭' : 'Session is closed',
+      );
     }
     final connection = session.connection;
     if (taskSnapshot?.isActive == true ||
         connection == null ||
         !canSend(connection)) {
-      return const SessionSendOutcome.failed('当前连接不可发送', isWarning: true);
+      return SessionSendOutcome.failed(
+        AppL10n.isZh ? '当前连接不可发送' : 'Current connection cannot send',
+        isWarning: true,
+      );
     }
     final library = protocolLibrary ?? libraryOverride;
     if (library == null) {
-      return const SessionSendOutcome.failed('协议库尚未就绪');
+      return SessionSendOutcome.failed(
+        AppL10n.isZh ? '协议库尚未就绪' : 'Protocol library is not ready',
+      );
     }
     final targetKind = kind ?? _transferKind;
     final protocolId =
@@ -161,22 +169,31 @@ class SessionSendController extends ChangeNotifier {
         );
     if (protocolId == null) {
       final label = switch (targetKind) {
-        ProtocolTaskKind.fileSend => '发送文件',
-        ProtocolTaskKind.fileReceive => '接收文件',
-        ProtocolTaskKind.interaction => '交互协议',
+        ProtocolTaskKind.fileSend => AppL10n.isZh ? '发送文件' : 'File Send',
+        ProtocolTaskKind.fileReceive => AppL10n.isZh ? '接收文件' : 'File Receive',
+        ProtocolTaskKind.interaction =>
+          AppL10n.isZh ? '交互协议' : 'Interaction Protocol',
       };
       return SessionSendOutcome.failed(
-        '协议库中暂无可用的「$label」协议',
+        AppL10n.isZh
+            ? '协议库中暂无可用的「$label」协议'
+            : 'No "$label" protocol available in library',
         isWarning: true,
       );
     }
     final sendPath = (filePath ?? _transferFilePath).trim();
     final receivePath = (directoryPath ?? _transferDirectory).trim();
     if (targetKind == ProtocolTaskKind.fileSend && sendPath.isEmpty) {
-      return const SessionSendOutcome.failed('请先选择待发送文件', isWarning: true);
+      return SessionSendOutcome.failed(
+        AppL10n.isZh ? '请先选择待发送文件' : 'Select a file to send first',
+        isWarning: true,
+      );
     }
     if (targetKind == ProtocolTaskKind.fileReceive && receivePath.isEmpty) {
-      return const SessionSendOutcome.failed('请先选择接收文件保存目录', isWarning: true);
+      return SessionSendOutcome.failed(
+        AppL10n.isZh ? '请先选择接收文件保存目录' : 'Select a receive folder first',
+        isWarning: true,
+      );
     }
     try {
       await _runTransferTask(
@@ -202,7 +219,9 @@ class SessionSendController extends ChangeNotifier {
     if (_disposed || session.closed) return null;
     final library = protocolLibrary;
     if (library == null) {
-      throw StateError('协议库尚未就绪');
+      throw StateError(
+        AppL10n.isZh ? '协议库尚未就绪' : 'Protocol library is not ready',
+      );
     }
     final targetKind = kind ?? _transferKind;
     return _runTransferTask(
@@ -434,7 +453,9 @@ class SessionSendController extends ChangeNotifier {
   /// 更新循环发送间隔（毫秒），非法输入返回错误文案，成功返回 `null`。
   String? setLoopMs(int value) {
     if (value < 1 || value > 3600000) {
-      return '请输入 1 到 3600000 毫秒';
+      return AppL10n.isZh
+          ? '请输入 1 到 3600000 毫秒'
+          : 'Enter 1 to 3600000 ms';
     }
     display.loopMs = value;
     notifyListeners();
@@ -518,7 +539,9 @@ class SessionSendController extends ChangeNotifier {
       }
       final count = result.acceptedBytes;
       return SessionSendOutcome.failed(
-        '${result.reason ?? '发送失败'} · ${count == null ? '写入量未知' : '已写入 $count B'}',
+        AppL10n.isZh
+            ? '${result.reason ?? '发送失败'} · ${count == null ? '写入量未知' : '已写入 $count B'}'
+            : '${result.reason ?? 'Send failed'} · ${count == null ? 'Unknown written bytes' : 'Wrote $count B'}',
       );
     } finally {
       _sending = false;

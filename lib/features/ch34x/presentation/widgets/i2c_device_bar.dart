@@ -3,6 +3,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 import '../../../../shared/workbench/window_chrome_insets.dart';
 import '../../application/i2c_tool_viewmodel.dart';
 
@@ -13,15 +14,16 @@ class I2cDeviceBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
     final chrome = WindowChromeInsets.of(context);
     final vm = viewModel;
 
     final deviceItems = vm.availableDevices.isEmpty
         ? <FluentComboItem<int>>[
-            const FluentComboItem<int>(
+            FluentComboItem<int>(
               value: -1,
-              label: '未检测到 CH341 设备',
+              label: l10n.ch34xNoDeviceDetected,
               enabled: false,
             ),
           ]
@@ -79,7 +81,7 @@ class I2cDeviceBar extends StatelessWidget {
             child: FluentComboBox<int>(
               expand: true,
               value: vm.selectedDeviceIndex,
-              placeholder: '未检测到 CH341 设备',
+              placeholder: l10n.ch34xNoDeviceDetected,
               items: deviceItems,
               enabled: !vm.isConnected,
               onChanged: vm.isConnected
@@ -94,7 +96,7 @@ class I2cDeviceBar extends StatelessWidget {
           FluentButton.icon(
             icon: FluentAppIcons.refresh,
             size: FluentButtonSize.md,
-            tooltip: '刷新设备列表',
+            tooltip: l10n.ch34xRefreshDevicesTooltip,
             onPressed: vm.isConnecting ? null : () => vm.refreshDevices(),
           ),
           const SizedBox(width: 6),
@@ -104,7 +106,7 @@ class I2cDeviceBar extends StatelessWidget {
             child: FluentComboBox<int>(
               expand: true,
               value: vm.i2cSpeed,
-              placeholder: 'I2C速率',
+              placeholder: l10n.ch34xI2cSpeedPlaceholder,
               items: speedItems,
               enabled: !vm.isConnected,
               onChanged: vm.isConnected ? null : vm.setI2cSpeed,
@@ -114,7 +116,7 @@ class I2cDeviceBar extends StatelessWidget {
           // 连接/断开
           if (vm.isConnected)
             FluentButton(
-              label: '断开',
+              label: l10n.ch34xDisconnect,
               icon: FluentAppIcons.linkOff,
               variant: FluentButtonVariant.danger,
               size: FluentButtonSize.md,
@@ -122,7 +124,7 @@ class I2cDeviceBar extends StatelessWidget {
             )
           else
             FluentButton(
-              label: vm.isConnecting ? '连接中...' : '连接',
+              label: vm.isConnecting ? l10n.ch34xConnecting : l10n.ch34xConnect,
               icon: FluentAppIcons.link,
               variant: FluentButtonVariant.accent,
               size: FluentButtonSize.md,

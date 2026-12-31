@@ -34,6 +34,7 @@ class TerminalSessionController extends ChangeNotifier {
     // 历史回放期间产生的旧查询回包不得发送给当前设备
     _engine!.clearPendingPtyWrites();
     _subscription = session.packets.listen(_onPacket);
+    _noticeSubscription = session.sessionNotices.listen(_onSessionNotice);
     // 立即同步首屏（含回放内容）
     _syncNow();
   }
@@ -68,6 +69,7 @@ class TerminalSessionController extends ChangeNotifier {
   bool _hibernated = false;
   Timer? _hibernateTimer;
   StreamSubscription<RawPacket>? _subscription;
+  StreamSubscription<String>? _noticeSubscription;
 
   TerminalEngine get engine => _wakeIfHibernated();
   bool get isHibernated => _hibernated;
@@ -499,6 +501,22 @@ class TerminalSessionController extends ChangeNotifier {
     _markDirty();
   }
 
+  void _onSessionNotice(String message) {
+    if (_disposed || message.isEmpty) return;
+    final ansiColor = message.contains('失败') || message.contains('错误') || message.contains('中止')
+        ? '\x1B[31m'
+        : message.contains('完成') || message.contains('成功')
+        ? '\x1B[32m'
+        : '\x1B[36m';
+    final formatted = '\r\n$ansiColor$message\x1B[0m\r\n';
+    if (_hibernated) {
+      _wakeIfHibernated();
+    }
+    engine.writeString(formatted);
+    engine.clearPendingPtyWrites();
+    _markDirty();
+  }
+
   void resize(
     int cols,
     int rows, {
@@ -720,6 +738,8 @@ class TerminalSessionController extends ChangeNotifier {
     _renderHoldWatchdog = null;
     unawaited(_subscription?.cancel());
     _subscription = null;
+    unawaited(_noticeSubscription?.cancel());
+    _noticeSubscription = null;
     _scrollbarListenable.dispose();
     _repaintListenable.dispose();
     _engine?.dispose();

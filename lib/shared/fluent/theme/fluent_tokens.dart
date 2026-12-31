@@ -416,9 +416,13 @@ class FluentDesignTokens {
     required this.shadowColor,
     required this.dataPalette,
     required this.code,
+    this.softwareRendering = false,
   });
 
   final bool isDark;
+
+  /// 是否处于 CPU 软件渲染模式（用于关闭模糊阴影与冗余过渡动画）。
+  final bool softwareRendering;
 
   /// 是否为默认中性主题（`winc-day` / `winc-night`），用于决定 Mica 透出浓度。
   final bool isDefaultNeutralChrome;
@@ -512,11 +516,22 @@ class FluentDesignTokens {
     return bgSidebar.withValues(alpha: isDark ? 0.62 : 0.52);
   }
 
+  /// 软件渲染模式下跳过高斯模糊阴影以降低 CPU 光栅化开销。
+  List<BoxShadow>? shadowsOrNull(List<BoxShadow> shadows) =>
+      softwareRendering ? null : shadows;
+
+  /// 软件渲染模式下关闭隐式过渡动画，减少全窗口提交次数。
+  Duration motionDuration(Duration normal) =>
+      softwareRendering ? Duration.zero : normal;
+
   /// 按索引稳定获取语义数据可视化色板颜色。
   Color dataColorAt(int index) => dataPalette[index.abs() % dataPalette.length];
 
   /// 由 Winc 主题定义经单一感知均匀表面阶梯派生完整语义令牌（ADR-0012）。
-  factory FluentDesignTokens.fromWinc(WincThemeDefinition theme) {
+  factory FluentDesignTokens.fromWinc(
+    WincThemeDefinition theme, {
+    bool softwareRendering = false,
+  }) {
     final t = theme.tokens;
     final palette = theme.buildPalette();
     final isDark = t.dark;
@@ -699,6 +714,7 @@ class FluentDesignTokens {
       shadowColor: palette.shadow,
       dataPalette: dataPalette,
       code: CodeSyntaxTokens.fromWinc(t, palette),
+      softwareRendering: softwareRendering,
     );
   }
 

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 
 class BinLinkSegmentCard extends StatefulWidget {
   const BinLinkSegmentCard({
@@ -80,7 +81,7 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
       '0x${address.toRadixString(16).toUpperCase()}';
 
   static String _formatAlignment(int alignment) {
-    if (alignment <= 0) return '无';
+    if (alignment <= 0) return AppL10n.isZh ? '无' : 'None';
     if (alignment >= 1048576 && alignment % 1048576 == 0) {
       return '${alignment ~/ 1048576} MB';
     }
@@ -244,12 +245,12 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
           spacing: 12,
           runSpacing: 2,
           children: [
-            _infoTag(context, '大小', seg.sizeFormatted),
+            _infoTag(context, context.l10n.binLinkTagSize, seg.sizeFormatted),
             _infoTag(context, 'CRC', seg.crcHex),
             if (seg.alignedEndAddress > seg.endAddress)
               _infoTag(
                 context,
-                '填充',
+                context.l10n.binLinkTagFill,
                 _formatAlignment(seg.alignedEndAddress - seg.endAddress),
               ),
           ],
@@ -266,7 +267,7 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
               const SizedBox(width: 4),
               Expanded(
                 child: Text(
-                  '与 ${widget.overlapName} 重叠',
+                  context.l10n.binLinkOverlapWith(widget.overlapName!),
                   overflow: TextOverflow.ellipsis,
                   style: fluentText(
                     size: FluentFontSizes.bodyXs,
@@ -311,7 +312,7 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
               maxLines: 3,
               expand: true,
               inputFormatters: const [_HexDataInputFormatter()],
-              placeholder: '输入HEX数据，如: 48 65 6C 6C 6F',
+              placeholder: context.l10n.binLinkHexInputPlaceholder,
               errorText: _dataError,
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
               onChanged: _onDataChanged,
@@ -401,7 +402,9 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
               GestureDetector(
                 onTap: widget.onToggleEnabled,
                 child: FluentTooltip(
-                  message: seg.enabled ? '点击禁用' : '点击启用',
+                  message: seg.enabled
+                      ? context.l10n.binLinkToggleDisable
+                      : context.l10n.binLinkToggleEnable,
                   child: Container(
                     width: 14,
                     decoration: BoxDecoration(
@@ -435,6 +438,7 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
   }
 
   Widget _topControlsRow(BuildContext context, FluentDesignTokens tokens) {
+    final l10n = context.l10n;
     const controlHeight = 26.0;
     final seg = widget.segment;
     final labelStyle = fluentText(
@@ -445,7 +449,7 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Text('地址', style: labelStyle),
+        Text(l10n.binLinkAddressLabel, style: labelStyle),
         const SizedBox(width: 5),
         Expanded(
           child: FluentTextBox(
@@ -459,8 +463,8 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
             onSubmitted: (_) => _addrFocus.unfocus(),
             suffix: FluentTooltip(
               message: seg.addressLocked
-                  ? '已锁定地址（点击解锁）'
-                  : '锁定地址（自动排列/拖拽排序时保持不变）',
+                  ? l10n.binLinkAddressLockedTooltip
+                  : l10n.binLinkAddressUnlockTooltip,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: widget.onToggleAddressLocked == null
@@ -499,7 +503,7 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
           ),
         ),
         const SizedBox(width: 8),
-        Text('对齐', style: labelStyle),
+        Text(l10n.binLinkAlignLabel, style: labelStyle),
         const SizedBox(width: 5),
         SizedBox(
           width: 88,
@@ -510,13 +514,15 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
             height: controlHeight,
             mono: true,
             fontSize: FluentFontSizes.bodySm,
-            placeholder: seg.isOverwrite ? '不对齐' : '无 / 4K',
+            placeholder: seg.isOverwrite
+                ? l10n.binLinkAlignDisabledPlaceholder
+                : l10n.binLinkAlignPlaceholder,
             padding: const EdgeInsets.fromLTRB(7, 0, 2, 0),
             onSubmitted: (_) => _alignFocus.unfocus(),
             suffix: FluentMenuButton<int>(
               tooltip: seg.isOverwrite
-                  ? '覆盖模式不参与对齐填充'
-                  : '选择对齐挡位（亦支持直接输入，如 4K / 0x1000）',
+                  ? l10n.binLinkAlignOverwriteTooltip
+                  : l10n.binLinkAlignSelectTooltip,
               enabled: widget.onAlignmentChanged != null && !seg.isOverwrite,
               alignEnd: true,
               minWidth: 108,
@@ -524,7 +530,7 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
                 for (final (value, label) in _alignPresets)
                   FluentMenuItem<int>(
                     value: value,
-                    label: label,
+                    label: value == 0 ? l10n.binLinkAlignNone : label,
                     selected: seg.alignment == value,
                   ),
               ],
@@ -547,7 +553,7 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
         const SizedBox(width: 4),
         FluentButton.icon(
           onPressed: widget.onRemove,
-          tooltip: '删除片段',
+          tooltip: l10n.binLinkDeleteSegmentTooltip,
           size: FluentButtonSize.sm,
           icon: FluentAppIcons.close,
         ),
@@ -556,11 +562,12 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
   }
 
   Widget _writeModeToggle(BuildContext context, FluentDesignTokens tokens) {
+    final l10n = context.l10n;
     final isOverwrite = widget.segment.isOverwrite;
     return FluentTooltip(
       message: isOverwrite
-          ? '当前：覆盖模式（允许与已有片段重合，点击切换为插入）'
-          : '当前：插入模式（独立占用地址，点击切换为覆盖）',
+          ? l10n.binLinkModeOverwriteTooltip
+          : l10n.binLinkModeInsertTooltip,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onToggleWriteMode,
@@ -584,7 +591,7 @@ class _BinLinkSegmentCardState extends State<BinLinkSegmentCard> {
               ),
             ),
             child: Text(
-              isOverwrite ? '覆盖' : '插入',
+              isOverwrite ? l10n.binLinkModeOverwrite : l10n.binLinkModeInsert,
               style: fluentText(
                 size: FluentFontSizes.bodyXs,
                 weight: isOverwrite ? FontWeight.w600 : FontWeight.w500,

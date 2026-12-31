@@ -9,7 +9,7 @@ class SessionWorkspaceLayout {
     this.sidebarWeights = const [],
   });
 
-  static const defaultSidebarWidth = 248.0;
+  static const defaultSidebarWidth = 268.0;
   static const minSidebarWidth = 170.0;
   static const maxSidebarWidth = 480.0;
 

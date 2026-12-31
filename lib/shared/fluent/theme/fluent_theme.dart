@@ -6,6 +6,7 @@ library;
 
 import 'package:flutter/widgets.dart';
 
+import '../../l10n/l10n.dart';
 import 'fluent_tokens.dart';
 import 'terminal_color_schemes.dart';
 import 'winc_themes.dart';
@@ -13,11 +14,14 @@ import 'winc_themes.dart';
 /// 主题明暗模式枚举（取代 Material `ThemeMode`）。
 enum FluentThemeMode { system, light, dark }
 
-String fluentThemeModeLabel(FluentThemeMode mode) => switch (mode) {
-  FluentThemeMode.system => '系统',
-  FluentThemeMode.light => '浅色',
-  FluentThemeMode.dark => '深色',
-};
+String fluentThemeModeLabel(FluentThemeMode mode) {
+  final isZh = AppL10n.isZh;
+  return switch (mode) {
+    FluentThemeMode.system => isZh ? '系统' : 'System',
+    FluentThemeMode.light => isZh ? '浅色' : 'Light',
+    FluentThemeMode.dark => isZh ? '深色' : 'Dark',
+  };
+}
 
 /// 完整 Fluent 2 主题数据快照。
 @immutable
@@ -29,6 +33,7 @@ class FluentThemeData {
     required this.terminalScheme,
     required this.selectionColor,
     required this.micaActive,
+    this.softwareRendering = false,
   });
 
   final WincThemeDefinition wincTheme;
@@ -37,26 +42,36 @@ class FluentThemeData {
   final TerminalColorScheme terminalScheme;
   final Color selectionColor;
   final bool micaActive;
+  final bool softwareRendering;
 
   bool get isDark => tokens.isDark;
   Brightness get brightness => isDark ? Brightness.dark : Brightness.light;
 
   static final Map<String, FluentThemeData> _cache = {};
 
-  /// 按 Winc 主题与 Mica 状态构造并缓存 [FluentThemeData]。
+  /// 按 Winc 主题、Mica 与软件渲染状态构造并缓存 [FluentThemeData]。
   factory FluentThemeData.fromWinc(
     WincThemeDefinition theme, {
     bool micaActive = false,
+    bool softwareRendering = false,
   }) {
-    final key = '${theme.cacheKey}:mica=$micaActive';
-    return _cache[key] ??= _build(theme, micaActive: micaActive);
+    final key = '${theme.cacheKey}:mica=$micaActive:sw=$softwareRendering';
+    return _cache[key] ??= _build(
+      theme,
+      micaActive: micaActive,
+      softwareRendering: softwareRendering,
+    );
   }
 
   static FluentThemeData _build(
     WincThemeDefinition theme, {
     required bool micaActive,
+    required bool softwareRendering,
   }) {
-    final tokens = FluentDesignTokens.fromWinc(theme);
+    final tokens = FluentDesignTokens.fromWinc(
+      theme,
+      softwareRendering: softwareRendering,
+    );
     return FluentThemeData(
       wincTheme: theme,
       tokens: tokens,
@@ -64,6 +79,7 @@ class FluentThemeData {
       terminalScheme: theme.toTerminalColorScheme(),
       selectionColor: theme.tokens.selection,
       micaActive: micaActive,
+      softwareRendering: softwareRendering,
     );
   }
 
@@ -96,7 +112,8 @@ class FluentTheme extends InheritedWidget {
   bool updateShouldNotify(FluentTheme oldWidget) =>
       !identical(oldWidget.data, data) &&
       (oldWidget.data.wincTheme.cacheKey != data.wincTheme.cacheKey ||
-          oldWidget.data.micaActive != data.micaActive);
+          oldWidget.data.micaActive != data.micaActive ||
+          oldWidget.data.softwareRendering != data.softwareRendering);
 }
 
 /// 便捷访问当前 Fluent 2 主题令牌、排版与终端配色。
@@ -106,4 +123,5 @@ extension FluentThemeContext on BuildContext {
   FluentDesignTokens get tokens => FluentTheme.of(this).tokens;
   FluentTypography get typography => FluentTheme.of(this).typography;
   TerminalColorScheme get terminalScheme => FluentTheme.of(this).terminalScheme;
+  bool get softwareRendering => FluentTheme.of(this).softwareRendering;
 }

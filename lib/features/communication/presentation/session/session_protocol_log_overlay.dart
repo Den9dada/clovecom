@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 import '../../../../shared/platform/core_listenable_bridge.dart';
 import '../../application/communication_sessions.dart';
 import 'session_gutter_kernel.dart';
@@ -43,7 +44,10 @@ class _SessionProtocolLogOverlayState extends State<SessionProtocolLogOverlay> {
     super.dispose();
   }
 
-  List<ProtocolLogEntry> _buildEntries(ProtocolTaskSnapshot? task) {
+  List<ProtocolLogEntry> _buildEntries(
+    ProtocolTaskSnapshot? task,
+    AppLocalizations l10n,
+  ) {
     if (task == null) return const [];
     final entries = <ProtocolLogEntry>[
       if (task.logEntries.isNotEmpty)
@@ -62,7 +66,7 @@ class _SessionProtocolLogOverlayState extends State<SessionProtocolLogOverlay> {
       entries.add(
         ProtocolLogEntry(
           timestamp: tailTime,
-          message: '保存路径：${task.savedPath!}',
+          message: l10n.commProtocolLogSavedPath(task.savedPath!),
         ),
       );
     }
@@ -70,7 +74,7 @@ class _SessionProtocolLogOverlayState extends State<SessionProtocolLogOverlay> {
       entries.add(
         ProtocolLogEntry(
           timestamp: tailTime,
-          message: '状态说明：${task.reason!}',
+          message: l10n.commProtocolLogReason(task.reason!),
         ),
       );
     }
@@ -96,12 +100,16 @@ class _SessionProtocolLogOverlayState extends State<SessionProtocolLogOverlay> {
         .join('\n');
     await Clipboard.setData(ClipboardData(text: text));
     if (mounted) {
-      showFluentToast('已复制协议日志', kind: FluentToastKind.success);
+      showFluentToast(
+        context.l10n.commProtocolLogCopied,
+        kind: FluentToastKind.success,
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
     return CoreListenableBuilder(
       listenable: widget.session.runtime.taskChangesFor(widget.session.id),
@@ -109,7 +117,7 @@ class _SessionProtocolLogOverlayState extends State<SessionProtocolLogOverlay> {
         final task = widget.session.runtime.protocolTasks.taskFor(
           widget.session.id,
         );
-        final entries = _buildEntries(task);
+        final entries = _buildEntries(task, l10n);
         _scheduleAutoScroll(entries.length);
         final taskActive = task?.isActive == true;
 
@@ -151,7 +159,7 @@ class _SessionProtocolLogOverlayState extends State<SessionProtocolLogOverlay> {
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          '协议日志',
+                          l10n.commProtocolLogTitle,
                           style: fluentText(
                             size: FluentFontSizes.bodySm,
                             weight: FontWeight.w600,
@@ -163,7 +171,7 @@ class _SessionProtocolLogOverlayState extends State<SessionProtocolLogOverlay> {
                           key: ValueKey(
                             'session-protocol-log-copy-${widget.session.id}',
                           ),
-                          tooltip: '复制日志',
+                          tooltip: l10n.commProtocolLogCopyTooltip,
                           size: FluentButtonSize.sm,
                           onPressed: entries.isEmpty
                               ? null
@@ -175,7 +183,7 @@ class _SessionProtocolLogOverlayState extends State<SessionProtocolLogOverlay> {
                             key: ValueKey(
                               'session-protocol-log-clear-${widget.session.id}',
                             ),
-                            tooltip: '清除日志',
+                            tooltip: l10n.ch34xClearLogTooltip,
                             size: FluentButtonSize.sm,
                             onPressed: () => widget
                                 .session
@@ -188,7 +196,7 @@ class _SessionProtocolLogOverlayState extends State<SessionProtocolLogOverlay> {
                           key: ValueKey(
                             'session-protocol-log-close-${widget.session.id}',
                           ),
-                          tooltip: '关闭协议日志',
+                          tooltip: l10n.commProtocolLogCloseTooltip,
                           size: FluentButtonSize.sm,
                           onPressed: widget.onClose,
                           icon: FluentAppIcons.close,
@@ -202,8 +210,8 @@ class _SessionProtocolLogOverlayState extends State<SessionProtocolLogOverlay> {
                         ? Center(
                             child: Text(
                               task == null
-                                  ? '暂无协议日志，启动传输后在此实时查看打印'
-                                  : '当前任务暂无日志打印',
+                                  ? l10n.commProtocolLogEmptyIdle
+                                  : l10n.commProtocolLogEmptyRunning,
                               style: fluentText(
                                 size: FluentFontSizes.bodySm,
                                 color: tokens.textMuted,
@@ -236,7 +244,8 @@ class _SessionProtocolLogOverlayState extends State<SessionProtocolLogOverlay> {
                                     children: [
                                       SelectionContainer.disabled(
                                         child: FluentTooltip(
-                                          message: '双击定位数据区到该时间戳',
+                                          message:
+                                              l10n.commProtocolLogJumpTooltip,
                                           child: MouseRegion(
                                             cursor:
                                                 widget.onJumpToTimestamp != null

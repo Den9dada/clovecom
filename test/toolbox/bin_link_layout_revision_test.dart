@@ -206,6 +206,43 @@ void main() {
     expect(vm.previewBytes, [0x00, 0x11, 0xAA, 0xEE, 0xFF, 0x55, 0x66, 0x77]);
   });
 
+  test('倒序添加重叠覆盖段后，自动排列仍保留后段覆盖前段的优先级与输出字节', () {
+    // 基底段 Base：0x0..0x7 = [00, 11, 22, 33, 44, 55, 66, 77]
+    vm.addManualHex(addressText: '0x0', hexText: '00 11 22 33 44 55 66 77');
+    vm.updateSegmentName(0, 'Base');
+
+    // 先添加高地址覆盖段 0x03: EE FF
+    vm.addEmptyDataSegment();
+    vm.updateSegmentName(1, 'PatchHigh');
+    vm.updateSegmentAddress(1, '0x3');
+    vm.updateSegmentHexData(1, 'EE FF');
+    vm.toggleSegmentWriteMode(1);
+
+    // 再添加低地址覆盖段 0x02: AA BB CC（靠后，应覆盖 PatchHigh 的 0x03..0x04）
+    vm.addEmptyDataSegment();
+    vm.updateSegmentName(2, 'PatchLow');
+    vm.updateSegmentAddress(2, '0x2');
+    vm.updateSegmentHexData(2, 'AA BB CC');
+    vm.toggleSegmentWriteMode(2);
+
+    const expectedBytes = [0x00, 0x11, 0xAA, 0xBB, 0xCC, 0x55, 0x66, 0x77];
+    final expectedCrc = BinLinkService.computeOutputCrc(expectedBytes);
+    expect(vm.hasConflicts, isFalse);
+    expect(vm.previewBytes, expectedBytes);
+    expect(vm.outputCrc32, expectedCrc);
+
+    // 自动排列后，覆盖段相对顺序、输出字节与 CRC 均必须保持不变
+    vm.autoArrange();
+    expect(vm.segments.map((s) => s.name).toList(), [
+      'Base',
+      'PatchHigh',
+      'PatchLow',
+    ]);
+    expect(vm.hasConflicts, isFalse);
+    expect(vm.previewBytes, expectedBytes);
+    expect(vm.outputCrc32, expectedCrc);
+  });
+
   test('数据段 HEX 输入支持自动前补0与多种分隔符格式', () {
     vm.addEmptyDataSegment();
     expect(vm.updateSegmentHexData(0, '12 22 1'), isNull);

@@ -4,6 +4,9 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'bin_link_segment.dart';
+import 'overlay_index.dart';
+
+part 'sparse_bytes.dart';
 
 /// 只读随机访问与分块流式字节源接缝。
 ///
@@ -80,15 +83,8 @@ abstract base class _BaseByteSource implements ByteSource {
       throw ArgumentError.value(chunkSize, 'chunkSize', '分块大小必须大于 0');
     }
     if (length == 0) return;
-    final step = math.min(chunkSize, length);
-    var offset = 0;
-    while (offset < length) {
-      final end = math.min(offset + step, length);
-      final chunk = Uint8List(end - offset);
-      copyRange(offset, end, chunk, 0);
-      sink.add(chunk);
-      offset = end;
-    }
+    // 让下游暂停信号传回分块生成器，避免慢盘上积压整份镜像。
+    await sink.addStream(openStream(chunkSize: chunkSize));
   }
 
   @override
@@ -265,9 +261,7 @@ final class ConcatByteSource extends _BaseByteSource {
   @override
   List<int> asListView() => _listView;
 
-  @override
-  int byteAt(int index) {
-    RangeError.checkValidIndex(index, this);
+  int _partAt(int index) {
     var lo = 0;
     var hi = _parts.length - 1;
     while (lo <= hi) {
@@ -277,21 +271,28 @@ final class ConcatByteSource extends _BaseByteSource {
       } else if (index >= _offsets[mid + 1]) {
         lo = mid + 1;
       } else {
-        return _parts[mid][index - _offsets[mid]] & 0xFF;
+        return mid;
       }
     }
     throw RangeError.index(index, this);
   }
 
   @override
+  int byteAt(int index) {
+    RangeError.checkValidIndex(index, this);
+    final part = _partAt(index);
+    return _parts[part][index - _offsets[part]] & 0xFF;
+  }
+
+  @override
   void copyRange(int start, int end, Uint8List dst, [int dstOffset = 0]) {
     RangeError.checkValidRange(start, end, length);
+    if (start == end) return;
     var cursor = start;
     var dstCursor = dstOffset;
-    for (var i = 0; i < _parts.length && cursor < end; i++) {
+    for (var i = _partAt(start); cursor < end; i++) {
       final partStart = _offsets[i];
       final partEnd = _offsets[i + 1];
-      if (partEnd <= cursor) continue;
       final copyEnd = math.min(end, partEnd);
       final len = copyEnd - cursor;
       dst.setRange(dstCursor, dstCursor + len, _parts[i], cursor - partStart);

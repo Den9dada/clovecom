@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 import '../../../../shared/workbench/status_bar_service.dart';
 import '../../application/crc_viewmodel.dart';
 import '../toolbox_tool_registry.dart';
@@ -17,13 +18,16 @@ class CrcTool extends StatelessWidget {
   Widget build(BuildContext context) {
     return ToolboxToolShell<CrcViewModel>(
       toolId: ToolboxToolRegistry.crcId,
-      toolTitle: 'CRC计算',
+      toolTitle: context.l10n.toolboxToolCrc,
       createViewModel: CrcViewModel.new,
       errorOf: (vm) => vm.calculationError,
-      buildStatus: (_, vm) {
+      buildStatus: (ctx, vm) {
+        final l10n = ctx.l10n;
         final selected = vm.selectedFiles;
         final text = selected.isEmpty
-            ? (vm.files.isEmpty ? '就绪 — 拖入或打开文件' : '未选中文件')
+            ? (vm.files.isEmpty
+                  ? l10n.crcStatusReady
+                  : l10n.crcStatusNoSelection)
             : selected.map((f) => f.path).join(' | ');
         return StatusBarInfo(
           text: text,
@@ -57,7 +61,11 @@ class _CrcToolContent extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: Text(
-              '文件预览: ${viewModel.selectedFiles.length} / ${viewModel.files.length} 个文件 · ${CrcViewModel.formatFileSize(viewModel.selectedFileSize)}',
+              context.l10n.crcFilePreview(
+                viewModel.selectedFiles.length,
+                viewModel.files.length,
+                CrcViewModel.formatFileSize(viewModel.selectedFileSize),
+              ),
               style: fluentText(
                 size: FluentFontSizes.bodySm,
                 color: tokens.textSecondary,
@@ -102,6 +110,7 @@ class _CrcToolContent extends StatelessWidget {
   }
 
   Widget _buildInputCard(BuildContext context, CrcViewModel viewModel) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
     return FluentCard(
       padding: const EdgeInsets.all(12),
@@ -109,7 +118,7 @@ class _CrcToolContent extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '数据输入',
+            l10n.crcDataInputTitle,
             style: fluentText(
               size: FluentFontSizes.headingXs,
               weight: FontWeight.w600,
@@ -120,20 +129,20 @@ class _CrcToolContent extends StatelessWidget {
           FluentSegmentedControl<DataInputMode>(
             selected: viewModel.inputMode,
             onChanged: viewModel.setInputMode,
-            items: const [
-              (
+            items: [
+              const (
                 value: DataInputMode.hex,
-                label: 'Hex',
+                label: 'HEX',
                 icon: FluentAppIcons.hexagon,
               ),
-              (
+              const (
                 value: DataInputMode.ascii,
                 label: 'ASCII',
                 icon: FluentAppIcons.textFields,
               ),
               (
                 value: DataInputMode.file,
-                label: '文件',
+                label: l10n.crcInputModeFile,
                 icon: FluentAppIcons.file,
               ),
             ],
@@ -146,6 +155,7 @@ class _CrcToolContent extends StatelessWidget {
   }
 
   Widget _buildInputContent(BuildContext context, CrcViewModel viewModel) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
     switch (viewModel.inputMode) {
       case DataInputMode.hex:
@@ -154,7 +164,7 @@ class _CrcToolContent extends StatelessWidget {
           minLines: 4,
           mono: true,
           fontSize: FluentFontSizes.bodyCompact,
-          placeholder: '例如: 31 32 33 34',
+          placeholder: l10n.crcHexPlaceholder,
           padding: const EdgeInsets.all(10),
           onChanged: viewModel.setHexText,
         );
@@ -162,7 +172,7 @@ class _CrcToolContent extends StatelessWidget {
         return FluentTextBox(
           maxLines: 4,
           minLines: 4,
-          placeholder: '例如: hello world',
+          placeholder: l10n.crcAsciiPlaceholder,
           padding: const EdgeInsets.all(10),
           onChanged: viewModel.setAsciiText,
         );
@@ -171,8 +181,8 @@ class _CrcToolContent extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             FileDropZone(
-              title: '导入文件',
-              subtitle: '拖入或点击选择文件，计算 CRC（支持多选）',
+              title: l10n.crcImportFilesTitle,
+              subtitle: l10n.crcImportFilesSubtitle,
               allowedExtensions: const [],
               allowMultiple: true,
               onFilesSelected: onImportFiles,
@@ -199,9 +209,15 @@ class _CrcToolContent extends StatelessWidget {
   }
 
   Widget _buildParamsCard(BuildContext context, CrcViewModel viewModel) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
     final presetItems = CrcPresets.presetNames
-        .map((name) => FluentComboItem<String>(value: name, label: name))
+        .map(
+          (name) => FluentComboItem<String>(
+            value: name,
+            label: name == '自定义' ? l10n.crcCustomModel : name,
+          ),
+        )
         .toList();
 
     return FluentCard(
@@ -210,7 +226,7 @@ class _CrcToolContent extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'CRC 参数',
+            l10n.crcParamsTitle,
             style: fluentText(
               size: FluentFontSizes.headingXs,
               weight: FontWeight.w600,
@@ -224,7 +240,7 @@ class _CrcToolContent extends StatelessWidget {
               Expanded(
                 child: FluentComboBox<String>(
                   key: ValueKey(viewModel.selectedPreset),
-                  label: '预设模型',
+                  label: l10n.crcPresetModel,
                   value: viewModel.selectedPreset ?? '自定义',
                   expand: true,
                   items: presetItems,
@@ -234,16 +250,16 @@ class _CrcToolContent extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 6),
-              _buildAboutButton(viewModel, tokens),
+              _buildAboutButton(context, viewModel, tokens),
             ],
           ),
           if (!viewModel.isCustomMode) ...[
             const SizedBox(height: 10),
-            _buildPresetParams(viewModel, tokens),
+            _buildPresetParams(context, viewModel, tokens),
           ],
           if (viewModel.isCustomMode) ...[
             const SizedBox(height: 10),
-            _buildCustomParams(viewModel),
+            _buildCustomParams(context, viewModel),
           ],
         ],
       ),
@@ -251,9 +267,11 @@ class _CrcToolContent extends StatelessWidget {
   }
 
   Widget _buildPresetParams(
+    BuildContext context,
     CrcViewModel viewModel,
     FluentDesignTokens tokens,
   ) {
+    final l10n = context.l10n;
     final p = viewModel.effectiveParams;
     final hexLen = (p.width + 3) ~/ 4;
     String hexVal(int v) =>
@@ -277,38 +295,38 @@ class _CrcToolContent extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _paramRow('宽度 WIDTH', '${p.width}', labelStyle, valueStyle),
+          _paramRow(l10n.crcParamWidth, '${p.width}', labelStyle, valueStyle),
           const SizedBox(height: 4),
           _paramRow(
-            '多项式 POLY（Hex）',
+            l10n.crcParamPoly,
             '0x${hexVal(p.poly)}',
             labelStyle,
             valueStyle,
           ),
           const SizedBox(height: 4),
           _paramRow(
-            '初始值 INIT（Hex）',
+            l10n.crcParamInit,
             '0x${hexVal(p.init)}',
             labelStyle,
             valueStyle,
           ),
           const SizedBox(height: 4),
           _paramRow(
-            '结果异或值 XOROUT（Hex）',
+            l10n.crcParamXorOut,
             '0x${hexVal(p.xorout)}',
             labelStyle,
             valueStyle,
           ),
           const SizedBox(height: 4),
           _paramRow(
-            '输入数据反转 REFIN',
+            l10n.crcParamRefIn,
             p.refin ? 'true' : 'false',
             labelStyle,
             valueStyle,
           ),
           const SizedBox(height: 4),
           _paramRow(
-            '输出数据反转 REFOUT',
+            l10n.crcParamRefOut,
             p.refout ? 'true' : 'false',
             labelStyle,
             valueStyle,
@@ -333,6 +351,7 @@ class _CrcToolContent extends StatelessWidget {
   }
 
   Widget _buildAboutButton(
+    BuildContext context,
     CrcViewModel viewModel,
     FluentDesignTokens tokens,
   ) {
@@ -345,7 +364,7 @@ class _CrcToolContent extends StatelessWidget {
           onEnter: (_) => viewModel.enterAboutHover(),
           onExit: (_) => viewModel.exitAboutHover(),
           child: FluentTooltip(
-            message: '查看 CRC 参数模型列表',
+            message: context.l10n.crcPresetListTooltip,
             child: Icon(
               FluentAppIcons.info,
               size: 20,
@@ -401,7 +420,7 @@ class _CrcToolContent extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    'CRC 参数模型列表',
+                    context.l10n.crcPresetListTitle,
                     style: fluentText(
                       size: FluentFontSizes.headingXs,
                       weight: FontWeight.w600,
@@ -413,7 +432,7 @@ class _CrcToolContent extends StatelessWidget {
                   onPressed: () => viewModel.dismissAbout(),
                   icon: FluentAppIcons.close,
                   size: FluentButtonSize.sm,
-                  tooltip: '关闭',
+                  tooltip: context.l10n.commonClose,
                 ),
               ],
             ),
@@ -423,34 +442,19 @@ class _CrcToolContent extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('CRC校验（循环冗余校验）小知识', style: headingStyle),
+                    Text(context.l10n.crcDocTitle, style: headingStyle),
                     const SizedBox(height: 4),
-                    Text(
-                      'CRC即循环冗余校验码（Cyclic Redundancy Check）：是数据通信领域中最常用的一种查错校验码，其特征是信息字段和校验字段的长度可以任意选定。循环冗余检查（CRC）是一种数据传输检错功能，对数据进行多项式计算，并将得到的结果附在帧的后面，接收设备也执行类似的算法，以保证数据传输的正确性和完整性。',
-                      style: bodyStyle,
-                    ),
+                    Text(context.l10n.crcDocIntro, style: bodyStyle),
                     const SizedBox(height: 10),
-                    Text('CRC算法参数模型解释：', style: headingStyle),
+                    Text(context.l10n.crcDocModelHeading, style: headingStyle),
                     const SizedBox(height: 4),
-                    Text('NAME：参数模型名称。', style: bodyStyle),
-                    Text('WIDTH：宽度，即CRC比特数。', style: bodyStyle),
-                    Text(
-                      'POLY：生成项的简写，以16进制表示。例如：CRC-32即是0x04C11DB7，忽略了最高位的"1"，即完整的生成项是0x104C11DB7。',
-                      style: bodyStyle,
-                    ),
-                    Text(
-                      'INIT：这是算法开始时寄存器（crc）的初始化预置值，十六进制表示。',
-                      style: bodyStyle,
-                    ),
-                    Text(
-                      'REFIN：待测数据的每个字节是否按位反转，True或False。',
-                      style: bodyStyle,
-                    ),
-                    Text(
-                      'REFOUT：在计算后之后，异或输出之前，整个数据是否按位反转，True或False。',
-                      style: bodyStyle,
-                    ),
-                    Text('XOROUT：计算结果与此参数异或后得到最终的CRC值。', style: bodyStyle),
+                    Text(context.l10n.crcDocName, style: bodyStyle),
+                    Text(context.l10n.crcDocWidth, style: bodyStyle),
+                    Text(context.l10n.crcDocPoly, style: bodyStyle),
+                    Text(context.l10n.crcDocInit, style: bodyStyle),
+                    Text(context.l10n.crcDocRefIn, style: bodyStyle),
+                    Text(context.l10n.crcDocRefOut, style: bodyStyle),
+                    Text(context.l10n.crcDocXorOut, style: bodyStyle),
                     const SizedBox(height: 14),
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
@@ -467,13 +471,35 @@ class _CrcToolContent extends StatelessWidget {
                           TableRow(
                             decoration: BoxDecoration(color: tokens.bgSidebar),
                             children: [
-                              cell('名称', headerCellStyle),
-                              cell('宽度', headerCellStyle, right: true),
-                              cell('多项式(Poly)', headerCellStyle),
-                              cell('初始值(Init)', headerCellStyle),
-                              cell('异或值(XorOut)', headerCellStyle),
-                              cell('输入反转', headerCellStyle),
-                              cell('输出反转', headerCellStyle),
+                              cell(
+                                context.l10n.crcTableColName,
+                                headerCellStyle,
+                              ),
+                              cell(
+                                context.l10n.crcTableColWidth,
+                                headerCellStyle,
+                                right: true,
+                              ),
+                              cell(
+                                context.l10n.crcTableColPoly,
+                                headerCellStyle,
+                              ),
+                              cell(
+                                context.l10n.crcTableColInit,
+                                headerCellStyle,
+                              ),
+                              cell(
+                                context.l10n.crcTableColXorOut,
+                                headerCellStyle,
+                              ),
+                              cell(
+                                context.l10n.crcTableColRefIn,
+                                headerCellStyle,
+                              ),
+                              cell(
+                                context.l10n.crcTableColRefOut,
+                                headerCellStyle,
+                              ),
                             ],
                           ),
                           for (final preset in CrcPresets.all)
@@ -514,7 +540,8 @@ class _CrcToolContent extends StatelessWidget {
     );
   }
 
-  Widget _buildCustomParams(CrcViewModel viewModel) {
+  Widget _buildCustomParams(BuildContext context, CrcViewModel viewModel) {
+    final l10n = context.l10n;
     final widthItems = List.generate(32, (i) => i + 1)
         .map((w) => FluentComboItem<int>(value: w, label: '$w'))
         .toList();
@@ -540,7 +567,7 @@ class _CrcToolContent extends StatelessWidget {
             Expanded(
               child: FluentTextBox(
                 label: 'POLY',
-                placeholder: '例如: 8005',
+                placeholder: l10n.crcPolyPlaceholder,
                 mono: true,
                 fontSize: FluentFontSizes.bodyCompact,
                 onChanged: viewModel.setCustomPoly,
@@ -554,7 +581,7 @@ class _CrcToolContent extends StatelessWidget {
             Expanded(
               child: FluentTextBox(
                 label: 'INIT',
-                placeholder: '例如: FFFF',
+                placeholder: l10n.crcInitPlaceholder,
                 mono: true,
                 fontSize: FluentFontSizes.bodyCompact,
                 onChanged: viewModel.setCustomInit,
@@ -564,7 +591,7 @@ class _CrcToolContent extends StatelessWidget {
             Expanded(
               child: FluentTextBox(
                 label: 'XOROUT',
-                placeholder: '例如: 0000',
+                placeholder: l10n.crcXorOutPlaceholder,
                 mono: true,
                 fontSize: FluentFontSizes.bodyCompact,
                 onChanged: viewModel.setCustomXorout,
@@ -596,6 +623,7 @@ class _CrcToolContent extends StatelessWidget {
   }
 
   Widget _buildResultCard(BuildContext context, CrcViewModel viewModel) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
     final monoStyle = fluentMono(
       size: FluentFontSizes.bodyBase,
@@ -608,7 +636,7 @@ class _CrcToolContent extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '计算结果',
+            l10n.crcResultTitle,
             style: fluentText(
               size: FluentFontSizes.headingXs,
               weight: FontWeight.w600,
@@ -621,11 +649,11 @@ class _CrcToolContent extends StatelessWidget {
               child: Center(
                 child: Text(
                   viewModel.calculating
-                      ? '正在计算 CRC…'
+                      ? l10n.crcCalculating
                       : viewModel.calculationError ??
                             (viewModel.currentBytes == null
-                                ? '请输入数据'
-                                : '无法计算（请检查输入）'),
+                                ? l10n.crcInputPrompt
+                                : l10n.crcCannotCalculate),
                   style: fluentText(
                     size: FluentFontSizes.bodyMd,
                     color: tokens.textSecondary,
@@ -655,7 +683,7 @@ class _CrcToolContent extends StatelessWidget {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      '字节长度: ${viewModel.currentBytes?.length ?? 0} bytes',
+                      l10n.crcByteLength(viewModel.currentBytes?.length ?? 0),
                       style: fluentText(
                         size: FluentFontSizes.bodySm,
                         color: tokens.textSecondary,
@@ -707,7 +735,7 @@ class _CrcToolContent extends StatelessWidget {
             onPressed: () => vm.removeFile(index),
             icon: FluentAppIcons.close,
             size: FluentButtonSize.sm,
-            tooltip: '移除',
+            tooltip: context.l10n.crcRemoveFileTooltip,
           ),
         ],
       ),

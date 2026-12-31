@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart';
 abstract final class AppWindowMetrics {
   static const Size minimumSize = Size(1120, 640);
   static const Size preferredSize = Size(1440, 900);
-  static const double navMinWidth = 148;
+  static const double navMinWidth = 168;
   static const double navWidth = navMinWidth;
   static const double navMaxWidth = 360;
   static const double navCollapseOvershoot = navMinWidth;

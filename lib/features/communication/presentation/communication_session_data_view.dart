@@ -3,7 +3,8 @@ import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart'
     show
@@ -33,16 +34,21 @@ import 'package:flutter/rendering.dart'
         ViewportOffset;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart'
-    show AttributedString, SemanticsConfiguration, SemanticsProperties;
+    show
+        AttributedString,
+        SemanticsAction,
+        SemanticsConfiguration,
+        SemanticsProperties;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
+import '../../../shared/workbench/workspace_surface.dart';
 import '../../protocol_editor/protocol_editor.dart';
 import '../application/communication_sessions.dart';
 import '../application/debug_session_controller.dart';
-import '../application/debug_viewport_anchor_model.dart';
 import '../application/session_history.dart';
 import '../application/session_history_search.dart';
 import 'terminal/terminal_text_highlighter.dart';
@@ -204,7 +210,9 @@ class _DataViewState extends State<CommunicationSessionDataView>
   int _correctingToken = 0;
   bool get _following => _debug.following;
   bool _active = true, _refreshPending = false;
-  bool _tailLayout = false, _tailSyncScheduled = false;
+  bool _tailSyncScheduled = false;
+  bool get _tailLayout => _debug.tailLayout;
+  set _tailLayout(bool value) => _debug.setTailLayout(value);
   bool? _towardsOlder;
   OpenCommunicationSession get session => widget.session;
   SessionDisplay get display => session.display;
@@ -311,6 +319,8 @@ class _DataViewState extends State<CommunicationSessionDataView>
 
   void _seekToSequence(int target) {
     if (!mounted) return;
+    _cancelDrag();
+    _scrollbarPreview.value = null;
     if (_debug.beginSeekToSequence(target)) {
       _prepareScrollForSeek();
     }
@@ -361,7 +371,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
     if (protocols.isEmpty) {
       if (mounted) {
         showFluentToast(
-          '协议库中暂无已保存的解析协议，请先在协议编辑页保存',
+          context.l10n.commNoSavedParserProtocols,
           kind: FluentToastKind.warning,
         );
       }
@@ -371,7 +381,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
       context: context,
       builder: (context) => FluentDialog(
         maxWidth: 380,
-        title: const Text('选择解析协议'),
+        title: Text(context.l10n.commSelectParserProtocolTitle),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 320),
           child: SingleChildScrollView(
@@ -389,7 +399,10 @@ class _DataViewState extends State<CommunicationSessionDataView>
           ),
         ),
         actions: [
-          FluentButton(label: '取消', onPressed: () => Navigator.pop(context)),
+          FluentButton(
+            label: context.l10n.commonCancel,
+            onPressed: () => Navigator.pop(context),
+          ),
         ],
       ),
     );
@@ -400,12 +413,22 @@ class _DataViewState extends State<CommunicationSessionDataView>
     _chromeChanges.value++;
   }
 
-  void _cancelDrag() {
+  ({int sequence, int byteOffset, double offset})? _dragAnchor;
+
+  void _cancelDrag({bool restore = false}) {
     _pendingLocalSeekFraction = null;
     if (!_draggingScrollbar) return;
-    _debug.endHistoryDrag(atTail: false);
+    final anchor = _dragAnchor;
+    _dragAnchor = null;
+    _debug.cancelHistoryDrag();
     _historyThumbModel.endDrag();
     _scrollbarPreview.value = null;
+    if (!restore || !mounted || _debug.historyChanged) return;
+    _prepareScrollForSeek();
+    session.historyAnchor = anchor;
+    if (anchor != null) _recenter(anchor);
+    _viewportChanges.value++;
+    _chromeChanges.value++;
   }
 
   @override
@@ -506,7 +529,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
     );
     final issueChanged = issue != _chromeIssue;
     _chromeIssue = issue;
-    if (_following || issueChanged) {
+    if (issueChanged) {
       _chromeTimer?.cancel();
       _chromeTimer = null;
       _chromeChanges.value++;
@@ -514,7 +537,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
     }
     _chromeTimer ??= Timer(const Duration(milliseconds: 100), () {
       _chromeTimer = null;
-      _chromeChanges.value++;
+      if (mounted) _chromeChanges.value++;
     });
   }
 
@@ -588,24 +611,21 @@ class _DataViewState extends State<CommunicationSessionDataView>
 
   void _returnToLatest({bool preserveSelection = true, bool follow = true}) {
     if (!preserveSelection) _selectableRegionKey.currentState?.clearSelection();
+    _cancelDrag();
     _debug.returnToLatest(follow: follow);
     setState(() => _resetViewportShell(preserveSelection: preserveSelection));
     _scrollToTail(force: true);
   }
 
-  static const _anchorModel = DebugViewportAnchorModel(
-    unmeasuredViewportRows: _unmeasuredViewportRows,
-  );
-
   bool _estimatedOverflow() {
     final viewport = _scroll.hasClients && _scroll.position.hasViewportDimension
         ? _scroll.position.viewportDimension
         : null;
-    return _anchorModel.estimateOverflow(
-      rows: _projection,
+    return _debug.estimateViewportOverflow(
       fontSize: display.fontSize,
       hex: display.hex,
       viewportHeight: viewport,
+      unmeasuredViewportRows: _unmeasuredViewportRows,
     );
   }
 
@@ -629,9 +649,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
     // 历史定位后，窗口放大或行高缩小时，中心行以下可能不再铺满视口。
     final checkGap =
         !_following && _center != null && metrics.extentAfter < 0.5;
-    final action = _anchorModel.evaluateTailTransition(
-      tailLayout: _tailLayout,
-      following: _following,
+    final action = _debug.evaluateTailTransition(
       minScrollExtent: metrics.minScrollExtent,
       maxScrollExtent: metrics.maxScrollExtent,
     );
@@ -725,7 +743,9 @@ class _DataViewState extends State<CommunicationSessionDataView>
     }
   }
 
-  ({int sequence, int byteOffset, double offset})? _visibleAnchor() {
+  ({int sequence, int byteOffset, double offset})? _visibleAnchor({
+    double scrollDelta = 0,
+  }) {
     final viewport = _viewportKey.currentContext?.findRenderObject();
     if (viewport is! RenderBox || !viewport.hasSize) return null;
     // 行按记录序号与字节偏移排列，第一个可见行就是锚点。
@@ -739,11 +759,15 @@ class _DataViewState extends State<CommunicationSessionDataView>
       }
       final row = entry.value.findRenderObject();
       if (row is! RenderBox || !row.attached || !row.hasSize) continue;
-      final top = row.localToGlobal(Offset.zero, ancestor: viewport).dy;
+      final top =
+          row.localToGlobal(Offset.zero, ancestor: viewport).dy - scrollDelta;
       if (top >= viewport.size.height - 1e-6 || top + row.size.height <= 1e-6) {
         continue;
       }
-      best = (sequence: key.$1, byteOffset: key.$2, offset: top);
+      final anchor = (sequence: key.$1, byteOffset: key.$2, offset: top);
+      // 已布局行覆盖视口顶边时可直接确定锚点。跨出缓存的位移等新行布局。
+      if (top <= 1e-6) return anchor;
+      if (scrollDelta == 0) best = anchor;
     }
     return best;
   }
@@ -752,7 +776,10 @@ class _DataViewState extends State<CommunicationSessionDataView>
     if (_following) return;
     if (_visibleAnchor() case final anchor?) {
       session.historyAnchor = anchor;
-      _scrollbarAnchor.value = anchor.sequence;
+      // 窗口包含全部记录时滑块按像素定位，序号变化无需额外请求一帧。
+      if (_scrollbarDimensions.value?.pixels == null) {
+        _scrollbarAnchor.value = anchor.sequence;
+      }
     }
   }
 
@@ -807,12 +834,19 @@ class _DataViewState extends State<CommunicationSessionDataView>
     return true;
   }
 
-  void _recenter(({int sequence, int byteOffset, double offset}) anchor) {
-    _scroll.cancelPendingWheel();
+  void _recenter(
+    ({int sequence, int byteOffset, double offset}) anchor, {
+    bool preserveScroll = false,
+  }) {
+    if (preserveScroll) {
+      _scroll.rebasePage(-anchor.offset);
+    } else {
+      _scroll.cancelPendingWheel();
+      _scroll.nextLayoutOffset = -anchor.offset;
+    }
     _fixedHeightWindow = null;
     _tailLayout = false;
     _center = (anchor.sequence, anchor.byteOffset);
-    _scroll.nextLayoutOffset = -anchor.offset;
     final generation = _generation;
     final token = ++_correctingToken;
     _correcting = true;
@@ -873,7 +907,9 @@ class _DataViewState extends State<CommunicationSessionDataView>
         if (outcome.anchorFound) {
           _recenter(anchor);
         } else if (outcome.fallbackSequence case final fallbackSeq?) {
-          if (outcome.expired) showFluentToast('部分较早历史已轮换');
+          if (outcome.expired && mounted) {
+      showFluentToast(context.l10n.commHistoryRotatedToast);
+    }
           _recenter((sequence: fallbackSeq, byteOffset: 0, offset: 0));
         }
       });
@@ -995,13 +1031,18 @@ class _DataViewState extends State<CommunicationSessionDataView>
     if (event is! PointerScrollEvent ||
         HardwareKeyboard.instance.isControlPressed ||
         HardwareKeyboard.instance.isShiftPressed ||
-        _scrollbarPreview.value != null ||
+        _draggingScrollbar ||
         !_scroll.hasClients ||
         !_scroll.position.hasContentDimensions) {
       return;
     }
     final delta = event.scrollDelta.dy;
     if (delta == 0) return;
+    if (_scrollbarPreview.value != null) {
+      _debug.discardSeek();
+      _scrollbarPreview.value = null;
+      _prepareScrollForSeek();
+    }
     _discardOppositeWheel(delta);
     if (delta < 0 && !_canScrollOlder) return;
     final position = _scroll.position as _HistoryScrollPosition;
@@ -1035,16 +1076,38 @@ class _DataViewState extends State<CommunicationSessionDataView>
 
   ({int first, int last})? get _historyRange => _debug.windowRange;
 
-  void _seekFraction(double fraction, int first, int last) {
-    final plan = _debug.beginSeekToFraction(fraction, first: first, last: last);
-    if (plan.returnToLatest) {
-      _scrollbarPreview.value = 1;
-      // 点击与拖动都交由松手路径统一处理。
-      return;
+  void _seekFraction(double value) {
+    final current = _historyRange;
+    if (current == null) return;
+    final fraction = value.clamp(0.0, 1.0);
+    final position = _scroll.hasClients ? _scroll.position : null;
+    final action = _debug.beginSeekToFraction(
+      fraction,
+      first: current.first,
+      last: current.last,
+      local: position != null && position.hasContentDimensions && _debug.coversHistory(current),
+    );
+    // 拖动期间滑块只读预览值，避免变高行的估算高度反向拉动滑块。
+    if (_draggingScrollbar) _scrollbarPreview.value = fraction;
+    switch (action) {
+      case DebugSeekAction.none:
+      case DebugSeekAction.preview:
+        return;
+      case DebugSeekAction.follow:
+        _returnToLatest();
+      case DebugSeekAction.move:
+        if (_draggingScrollbar) {
+          _scheduleLocalSeek(fraction);
+        } else {
+          _scrollbarPreview.value = null;
+          _prepareScrollForSeek();
+          _applyLocalSeek(fraction);
+          _chromeChanges.value++;
+        }
+      case DebugSeekAction.seek:
+        _scrollbarPreview.value = fraction;
+        _prepareScrollForSeek();
     }
-    _scrollbarPreview.value = fraction;
-    if (!plan.started) return;
-    _prepareScrollForSeek();
   }
 
   void _requestHistorySeek() {
@@ -1189,10 +1252,6 @@ class _DataViewState extends State<CommunicationSessionDataView>
       return;
     }
     _wheelRemainder = 0;
-    if (value < 0.999 && _following) {
-      _debug.enterBrowseMode();
-      _chromeChanges.value++;
-    }
     final min = currentPosition.minScrollExtent;
     final extent = currentPosition.maxScrollExtent - min;
     if (extent > 0) {
@@ -1216,6 +1275,8 @@ class _DataViewState extends State<CommunicationSessionDataView>
   }
 
   void _endHistoryDrag() {
+    if (!_draggingScrollbar) return;
+    _dragAnchor = null;
     final endedAtTail = _scrollbarPreview.value == 1;
     final pendingLocal = _pendingLocalSeekFraction;
     _pendingLocalSeekFraction = null;
@@ -1257,6 +1318,17 @@ class _DataViewState extends State<CommunicationSessionDataView>
     final position = _scroll.position;
     if (position.hasViewportDimension && position.hasContentDimensions) {
       _updateScrollbarDimensions(position);
+      if (!_following &&
+          !_correcting &&
+          _scrollbarPreview.value == null &&
+          _scrollbarDimensions.value?.pixels == null &&
+          position is _HistoryScrollPosition &&
+          position.layoutDelta != 0) {
+        // 在正文绘制前同步滑块。真正的历史锚点仍在布局后读取和保存。
+        final anchor = _visibleAnchor(scrollDelta: position.layoutDelta);
+        _scrollbarAnchor.value =
+            anchor?.sequence ?? session.historyAnchor?.sequence;
+      }
     }
   }
 
@@ -1323,9 +1395,12 @@ class _DataViewState extends State<CommunicationSessionDataView>
           position?.hasContentDimensions == true &&
           position!.extentBefore < 1 &&
           (_window.firstOrNull?.sequence ?? range.last) <= range.first;
+      final moving =
+          position is _HistoryScrollPosition && position.layoutDelta != 0;
       final sequence = atBeginning
           ? range.first
-          : session.historyAnchor?.sequence ??
+          : (moving ? _scrollbarAnchor.value : null) ??
+                session.historyAnchor?.sequence ??
                 _window.lastOrNull?.sequence ??
                 range.last;
       final scrollableRecords = math.max(1.0, total - visible);
@@ -1355,29 +1430,6 @@ class _DataViewState extends State<CommunicationSessionDataView>
         );
       }
       _lastStableFraction = fraction;
-      void seekFraction(double value) {
-        final current = _historyRange;
-        if (current == null) return;
-        final clamped = value.clamp(0.0, 1.0);
-        // 拖拽期间无论 local 真假，滑块位置 100% 由 _scrollbarPreview 驱动，
-        // 彻底切断变高 SliverList 估算漂移对滑块的反向拉扯，实现 1:1 跟手。
-        if (_draggingScrollbar) {
-          _scrollbarPreview.value = clamped;
-        }
-        final currentPosition = _scroll.hasClients ? _scroll.position : null;
-        if (currentPosition != null &&
-            currentPosition.hasContentDimensions &&
-            _debug.coversHistory(current)) {
-          if (_draggingScrollbar) {
-            _scheduleLocalSeek(clamped);
-          } else {
-            _applyLocalSeek(clamped);
-          }
-        } else {
-          _seekFraction(clamped, current.first, current.last);
-        }
-      }
-
       return LayoutBuilder(
         builder: (context, constraints) {
           final height = constraints.maxHeight;
@@ -1400,13 +1452,13 @@ class _DataViewState extends State<CommunicationSessionDataView>
           final top = travel * fraction;
           void seek(double y) {
             if (travel > 0) {
-              seekFraction(((y - _dragOffset) / travel).clamp(0.0, 1.0));
+              _seekFraction((y - _dragOffset) / travel);
             }
           }
 
           return Semantics(
             container: true,
-            label: '会话历史滚动条',
+            label: context.l10n.commHistoryScrollbarSemantics,
             value: '${(fraction * 100).round()}%',
             increasedValue: travel > 0
                 ? '${math.min(100, (fraction * 100).round() + 10)}%'
@@ -1415,10 +1467,10 @@ class _DataViewState extends State<CommunicationSessionDataView>
                 ? '${math.max(0, (fraction * 100).round() - 10)}%'
                 : null,
             onIncrease: travel > 0
-                ? () => seekFraction(math.min(1.0, fraction + 0.1))
+                ? () => _seekFraction(fraction + 0.1)
                 : null,
             onDecrease: travel > 0
-                ? () => seekFraction(math.max(0.0, fraction - 0.1))
+                ? () => _seekFraction(fraction - 0.1)
                 : null,
             child: MouseRegion(
               cursor: travel > 0 ? SystemMouseCursors.click : MouseCursor.defer,
@@ -1444,9 +1496,9 @@ class _DataViewState extends State<CommunicationSessionDataView>
                 onTapUp: (event) {
                   _dragOffset = thumb / 2;
                   seek(event.localPosition.dy);
-                  _endHistoryDrag();
                 },
                 onVerticalDragStart: (event) {
+                  _dragAnchor = _visibleAnchor() ?? session.historyAnchor;
                   _debug.beginHistoryDrag();
                   _prepareScrollForSeek();
                   _historyThumbModel.beginDrag(fallbackThumbLength: thumb);
@@ -1461,7 +1513,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
                 },
                 onVerticalDragUpdate: (event) => seek(event.localPosition.dy),
                 onVerticalDragEnd: (_) => _endHistoryDrag(),
-                onVerticalDragCancel: _endHistoryDrag,
+                onVerticalDragCancel: () => _cancelDrag(restore: true),
                 child: Stack(
                   children: [
                     Positioned.fill(
@@ -1574,7 +1626,9 @@ class _DataViewState extends State<CommunicationSessionDataView>
         }
         return;
       }
-      if (outcome.expired) showFluentToast('部分较早历史已轮换');
+      if (outcome.expired && mounted) {
+      showFluentToast(context.l10n.commHistoryRotatedToast);
+    }
       final center = _center;
       final tailMoved =
           _tailLayout && _window.last.sequence != outcome.previousLast;
@@ -1583,7 +1637,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
         final capturedAnchor = anchor;
         if (capturedAnchor != null &&
             _debug.containsSequence(capturedAnchor.sequence)) {
-          _recenter(capturedAnchor);
+          _recenter(capturedAnchor, preserveScroll: true);
         } else {
           final wasTail = _tailLayout;
           _tailLayout = false;
@@ -1635,7 +1689,10 @@ class _DataViewState extends State<CommunicationSessionDataView>
   }
 
   void _reportReadError(Object error) {
-    showFluentToast('读取历史失败：$error', kind: FluentToastKind.error);
+    showFluentToast(
+      context.l10n.commReadHistoryFailed(error.toString()),
+      kind: FluentToastKind.error,
+    );
   }
 
   void _changeRows(VoidCallback change) {
@@ -1754,7 +1811,10 @@ class _DataViewState extends State<CommunicationSessionDataView>
       }
     } catch (error) {
       if (mounted) {
-        showFluentToast('清空历史失败：$error', kind: FluentToastKind.error);
+        showFluentToast(
+        context.l10n.commClearHistoryFailed(error.toString()),
+        kind: FluentToastKind.error,
+      );
       }
     }
   }
@@ -1833,7 +1893,10 @@ class _DataViewState extends State<CommunicationSessionDataView>
     if (parsed == null ||
         parsed < SessionDisplay.minFrameGapMs ||
         parsed > SessionDisplay.maxFrameGapMs) {
-      return '请输入 ${SessionDisplay.minFrameGapMs} ~ ${SessionDisplay.maxFrameGapMs} 之间的整数';
+      return context.l10n.commFrameGapRangeError(
+        SessionDisplay.minFrameGapMs,
+        SessionDisplay.maxFrameGapMs,
+      );
     }
     _applyTimeoutFraming(parsed);
     return null;
@@ -1843,6 +1906,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
     final hex = _selection.menuHex;
     final text = _selection.menuText;
     return buildDebugSessionMenu(
+      l10n: context.l10n,
       session: session,
       debug: _debug,
       copy: hex != null
@@ -2045,6 +2109,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
                   child: Listener(
                     behavior: HitTestBehavior.opaque,
                     onPointerSignal: _handleScrollbarPointerSignal,
+                    onPointerCancel: (_) => _cancelDrag(restore: true),
                     child: RepaintBoundary(
                       child: _historyScrollbar(tokens, scheme),
                     ),
@@ -2072,7 +2137,8 @@ class _DataViewState extends State<CommunicationSessionDataView>
         return scheme.background != null
             ? ColoredBox(
                 key: ValueKey('session-terminal-bg-${session.id}'),
-                color: scheme.background!,
+                color: WorkspaceSurface.fill(context, scheme.background!),
+                isAntiAlias: false,
                 child: terminalBody,
               )
             : terminalBody;
@@ -2210,7 +2276,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
           final packet = record.packet;
           return record.notice == null &&
               packet != null &&
-              packet.peer == null &&
+              packet.peer == null && !packet.sourceUnconfirmed &&
               packet.bytes.isNotEmpty;
         });
     _fixedHeightWindow = fixedHexRows ? _window : null;
@@ -2314,7 +2380,9 @@ class _DataViewState extends State<CommunicationSessionDataView>
       final pausedBacklog = _debug.pausedBacklog;
       return FluentButton(
         key: ValueKey('session-pause-${session.id}'),
-        label: pausedBacklog > 0 ? '已暂停 +$pausedBacklog' : '已暂停',
+        label: pausedBacklog > 0
+            ? context.l10n.commPausedBadgeWithCount(pausedBacklog)
+            : context.l10n.commPausedBadge,
         icon: FluentAppIcons.play,
         variant: FluentButtonVariant.accent,
         onPressed: _togglePause,
@@ -2322,7 +2390,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
     }
     if (!_following && _window.isNotEmpty) {
       return FluentButton(
-        label: '回到最新',
+        label: context.l10n.commJumpToLatest,
         icon: FluentAppIcons.arrowDown,
         variant: FluentButtonVariant.accent,
         onPressed: _returnToLatest,
@@ -2394,6 +2462,7 @@ class _DataViewState extends State<CommunicationSessionDataView>
         ? ColoredBox(
             color: (style.scheme.warning ?? fallbackTokens.statusWarning)
                 .withValues(alpha: isActiveHit ? 0.34 : 0.16),
+            isAntiAlias: false,
             child: content,
           )
         : content;
@@ -2411,8 +2480,8 @@ class _DataViewState extends State<CommunicationSessionDataView>
       controller: _searchController,
       focusNode: _searchFocus,
       hintText: _debug.searchKind == SessionSearchKind.hex
-          ? 'HEX 如 AA 55'
-          : '跨历史查找...',
+          ? context.l10n.commSearchHexPlaceholder
+          : context.l10n.commSearchHistoryPlaceholder,
       counterText: _debug.searchCounterText,
       inputWidth: 170,
       onChanged: _debug.scheduleSearch,
@@ -2422,21 +2491,29 @@ class _DataViewState extends State<CommunicationSessionDataView>
       onClose: _toggleSearch,
       filters: [
         FluentMenuButton<SessionSearchKind>(
-          tooltip: '匹配模式',
+          tooltip: context.l10n.commSearchMatchModeTooltip,
           minWidth: 112,
           onSelected: _debug.setSearchKind,
           entries: [
             for (final k in SessionSearchKind.values)
               FluentMenuItem<SessionSearchKind>(
                 value: k,
-                label: k.label,
+                label: switch (k) {
+                  SessionSearchKind.text => context.l10n.commFormatText,
+                  SessionSearchKind.hex => 'HEX',
+                  SessionSearchKind.regex => context.l10n.commSearchKindRegex,
+                },
                 selected: _debug.searchKind == k,
               ),
           ],
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
             child: Text(
-              _debug.searchKind.label,
+              switch (_debug.searchKind) {
+                SessionSearchKind.text => context.l10n.commFormatText,
+                SessionSearchKind.hex => 'HEX',
+                SessionSearchKind.regex => context.l10n.commSearchKindRegex,
+              },
               style: fluentText(
                 size: FluentFontSizes.bodySm,
                 color: tokens.accentPrimary,
@@ -2445,21 +2522,33 @@ class _DataViewState extends State<CommunicationSessionDataView>
           ),
         ),
         FluentMenuButton<SessionSearchDirection>(
-          tooltip: '方向筛选',
+          tooltip: context.l10n.commSearchDirectionTooltip,
           minWidth: 112,
           onSelected: _debug.setSearchDirection,
           entries: [
             for (final d in SessionSearchDirection.values)
               FluentMenuItem<SessionSearchDirection>(
                 value: d,
-                label: d.label,
+                label: switch (d) {
+                  SessionSearchDirection.all => context.l10n.rttAllLabel,
+                  SessionSearchDirection.rxOnly =>
+                    context.l10n.commSearchDirRxOnly,
+                  SessionSearchDirection.txOnly =>
+                    context.l10n.commSearchDirTxOnly,
+                },
                 selected: _debug.searchDirection == d,
               ),
           ],
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
             child: Text(
-              _debug.searchDirection.label,
+              switch (_debug.searchDirection) {
+                SessionSearchDirection.all => context.l10n.rttAllLabel,
+                SessionSearchDirection.rxOnly =>
+                  context.l10n.commSearchDirRxOnly,
+                SessionSearchDirection.txOnly =>
+                  context.l10n.commSearchDirTxOnly,
+              },
               style: fluentText(
                 size: FluentFontSizes.bodySm,
                 color: tokens.textSecondary,
@@ -2475,13 +2564,16 @@ class _DataViewState extends State<CommunicationSessionDataView>
     final copied = snapshot ?? _selection.copyHex();
     if (copied == null) {
       _selection.hex.value = null;
-      showFluentToast('选中报文没有可复制的字节');
+      showFluentToast(context.l10n.commCopyNoBytes);
       return;
     }
     await Clipboard.setData(ClipboardData(text: copied.text));
     if (mounted) {
       showFluentToast(
-        '已复制 ${copied.byteCount} 字节 (${copied.fromAscii ? "ASCII" : "HEX"})',
+        context.l10n.commCopiedBytesToast(
+          copied.byteCount,
+          copied.fromAscii ? 'ASCII' : 'HEX',
+        ),
         kind: FluentToastKind.success,
       );
     }
@@ -2495,7 +2587,19 @@ class _HistoryScrollController extends ScrollController {
 
   final bool Function() canBatchWheel;
   final ValueChanged<double>? onCtrlWheelZoom;
-  double? nextLayoutOffset;
+  ({double offset, bool preserveScroll})? _layoutTarget;
+
+  double? get nextLayoutOffset => _layoutTarget?.offset;
+
+  set nextLayoutOffset(double? offset) {
+    _layoutTarget = offset == null
+        ? null
+        : (offset: offset, preserveScroll: false);
+  }
+
+  void rebasePage(double offset) {
+    _layoutTarget = (offset: offset, preserveScroll: true);
+  }
 
   void cancelPendingWheel() {
     if (hasClients) (position as _HistoryScrollPosition).cancelPendingWheel();
@@ -2519,6 +2623,37 @@ class _HistoryScrollController extends ScrollController {
   );
 }
 
+/// 纯位移已通过 ScrollPosition 的监听器更新滚动语义。把布局后的同一次
+/// 度量通知从 Scrollable 外层发给工作台，避免内部再为相同语义绘制整窗。
+/// 首次布局、视口变化、范围变化及其他滚动通知仍走原路径。
+class _OffsetMetricsContext implements ScrollContext {
+  _OffsetMetricsContext(this.delegate);
+
+  final ScrollContext delegate;
+
+  @override
+  BuildContext? get notificationContext =>
+      delegate.notificationContext == null ? null : delegate.storageContext;
+
+  @override
+  BuildContext get storageContext => delegate.storageContext;
+  @override
+  TickerProvider get vsync => delegate.vsync;
+  @override
+  AxisDirection get axisDirection => delegate.axisDirection;
+  @override
+  double get devicePixelRatio => delegate.devicePixelRatio;
+  @override
+  void setIgnorePointer(bool value) => delegate.setIgnorePointer(value);
+  @override
+  void setCanDrag(bool value) => delegate.setCanDrag(value);
+  @override
+  void setSemanticsActions(Set<SemanticsAction> actions) =>
+      delegate.setSemanticsActions(actions);
+  @override
+  void saveOffset(double offset) => delegate.saveOffset(offset);
+}
+
 class _HistoryScrollPosition extends ScrollPositionWithSingleContext {
   _HistoryScrollPosition({
     required this.controller,
@@ -2528,10 +2663,50 @@ class _HistoryScrollPosition extends ScrollPositionWithSingleContext {
   }) : super(keepScrollOffset: false);
 
   final _HistoryScrollController controller;
+  late final _offsetMetricsContext = _OffsetMetricsContext(super.context);
+  bool _publishingOffset = false;
+  (double, double, double, AxisDirection)? _lastRange;
+  double? _notifiedPixels;
   double _pendingWheel = 0;
   int? _wheelFrame;
+  double? _laidOutPixels;
 
   double get projectedWheelOffset => pixels + _pendingWheel;
+  double get layoutDelta => pixels - (_laidOutPixels ?? pixels);
+
+  // 仅在分发重复度量的同步调用中改变通知起点。滚动状态迁移仍使用
+  // 原始 ScrollContext，保证切换面板、布局和滚动物理规则时身份不变。
+  @override
+  ScrollContext get context =>
+      _publishingOffset ? _offsetMetricsContext : super.context;
+
+  @override
+  void didUpdateScrollPositionBy(double delta) {
+    _notifiedPixels = pixels;
+    super.didUpdateScrollPositionBy(delta);
+  }
+
+  @override
+  void didUpdateScrollMetrics() {
+    final range = (
+      minScrollExtent,
+      maxScrollExtent,
+      viewportDimension,
+      axisDirection,
+    );
+    _publishingOffset =
+        defaultTargetPlatform == TargetPlatform.windows &&
+        super.context is ScrollableState &&
+        _notifiedPixels == pixels &&
+        _lastRange == range;
+    _lastRange = range;
+    _notifiedPixels = null;
+    try {
+      super.didUpdateScrollMetrics();
+    } finally {
+      _publishingOffset = false;
+    }
+  }
 
   @override
   void pointerScroll(double delta) {
@@ -2601,12 +2776,27 @@ class _HistoryScrollPosition extends ScrollPositionWithSingleContext {
   }
 
   @override
+  bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    final accepted = super.applyContentDimensions(
+      minScrollExtent,
+      maxScrollExtent,
+    );
+    if (accepted) _laidOutPixels = pixels;
+    return accepted;
+  }
+
+  @override
   bool applyViewportDimension(double viewportDimension) {
-    final target = controller.nextLayoutOffset;
+    final target = controller._layoutTarget;
     if (target != null) {
+      // 补页锚点取自上次布局。读取期间可能既有已改变 pixels 的滚动，
+      // 又有同帧合并、尚未提交的滚轮消息。切换中心时只补上两者的净位移。
+      final movement = target.preserveScroll
+          ? projectedWheelOffset - (_laidOutPixels ?? pixels)
+          : 0.0;
       controller.nextLayoutOffset = null;
       cancelPendingWheel();
-      correctBy(target - pixels);
+      correctBy(target.offset + movement - pixels);
     }
     return super.applyViewportDimension(viewportDimension);
   }

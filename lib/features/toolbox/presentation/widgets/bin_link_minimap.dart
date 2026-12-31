@@ -1,10 +1,11 @@
 import 'dart:math' as math;
 
-import 'package:clovecom_core/shared/binary/bin_link_segment.dart';
+import 'package:clovecom_core/shared/binary/bin_link_service.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 import 'bin_link_segment_colors.dart';
 
 /// 融合了 BIN 片段色彩映射、纤细精准滚动滑块与左侧分界快跳标记的 Minimap 控件。
@@ -14,7 +15,8 @@ import 'bin_link_segment_colors.dart';
 class BinLinkMinimap extends StatefulWidget {
   const BinLinkMinimap({
     super.key,
-    required this.segments,
+    required this.segmentSpans,
+    required this.fillIntervals,
     required this.previewBaseAddress,
     required this.previewEndAddress,
     required this.layoutRevision,
@@ -25,7 +27,8 @@ class BinLinkMinimap extends StatefulWidget {
     this.width = 44,
   });
 
-  final List<BinLinkSegment> segments;
+  final List<BinLinkSegmentSpan> segmentSpans;
+  final List<BinLinkAddressInterval> fillIntervals;
   final int previewBaseAddress;
   final int previewEndAddress;
   final int layoutRevision;
@@ -141,47 +144,36 @@ class _BinLinkMinimapState extends State<BinLinkMinimap> {
     final markers = <_BoundaryMarker>[];
     final seenAddresses = <int>{};
 
-    final enabled = [
-      for (var i = 0; i < widget.segments.length; i++)
-        if (widget.segments[i].enabled) (index: i, seg: widget.segments[i]),
-    ]..sort((a, b) => a.seg.address.compareTo(b.seg.address));
-
-    for (final entry in enabled) {
-      final seg = entry.seg;
-      if (seg.bytes.isEmpty) continue;
-      final addr = seg.address;
+    for (final span in widget.segmentSpans) {
+      final addr = span.address;
       if (addr < widget.previewBaseAddress || addr >= widget.previewEndAddress) {
         continue;
       }
       if (seenAddresses.add(addr)) {
         final hex = '0x${addr.toRadixString(16).toUpperCase()}';
-        final suffix = seg.isOverwrite ? ' [覆盖]' : '';
+        final segLabel = span.isOverwrite
+            ? context.l10n.binLinkOverwriteTag(span.name)
+            : span.name;
         markers.add((
           address: addr,
-          color: resolveBinLinkSegmentColor(
-            seg,
-            widget.segments,
+          color: binLinkSegmentColor(
+            span.resolvedColorIndex,
             tokens: tokens,
           ),
-          label: '${seg.name}$suffix ($hex)',
+          label: '$segLabel ($hex)',
         ));
       }
     }
-    // 为每个自动填充区间起点提供快跳标记（含对齐填充与段间间隙）
-    final fillIntervals = computeBinLinkFillIntervals(
-      widget.segments,
-      widget.previewBaseAddress,
-      widget.previewEndAddress,
-    );
+    // 直接消费规划产出的自动填充区间起点作为快跳标记
     final fillColor = binLinkFillHighlightColor(tokens);
-    for (final gap in fillIntervals) {
+    for (final gap in widget.fillIntervals) {
       if (seenAddresses.add(gap.start)) {
         final hex = '0x${gap.start.toRadixString(16).toUpperCase()}';
         final count = gap.end - gap.start;
         markers.add((
           address: gap.start,
           color: fillColor,
-          label: '填充 $count B ($hex)',
+          label: context.l10n.binLinkPaddingHexLabel(count, hex),
         ));
       }
     }
@@ -410,7 +402,8 @@ class _BinLinkMinimapState extends State<BinLinkMinimap> {
                             child: CustomPaint(
                               size: Size.infinite,
                               painter: _MinimapPainter(
-                                segments: widget.segments,
+                                segmentSpans: widget.segmentSpans,
+                                fillIntervals: widget.fillIntervals,
                                 markers: markers,
                                 hoveredMarkerIndex: _hoveredMarkerIndex,
                                 markerGutterWidth: _kMarkerGutterWidth,
@@ -434,7 +427,9 @@ class _BinLinkMinimapState extends State<BinLinkMinimap> {
 
                     if (hoveredMarker != null) {
                       body = FluentTooltip(
-                        message: '跳转至 ${hoveredMarker.label}',
+                        message: context.l10n.binLinkMinimapJump(
+                          hoveredMarker.label,
+                        ),
                         child: body,
                       );
                     }
@@ -452,7 +447,8 @@ class _BinLinkMinimapState extends State<BinLinkMinimap> {
 
 class _MinimapPainter extends CustomPainter {
   _MinimapPainter({
-    required this.segments,
+    required this.segmentSpans,
+    required this.fillIntervals,
     required this.markers,
     required this.hoveredMarkerIndex,
     required this.markerGutterWidth,
@@ -469,7 +465,8 @@ class _MinimapPainter extends CustomPainter {
     required this.tokens,
   });
 
-  final List<BinLinkSegment> segments;
+  final List<BinLinkSegmentSpan> segmentSpans;
+  final List<BinLinkAddressInterval> fillIntervals;
   final List<_BoundaryMarker> markers;
   final int? hoveredMarkerIndex;
   final double markerGutterWidth;
@@ -498,12 +495,7 @@ class _MinimapPainter extends CustomPainter {
     final barInnerW = barRight - barLeft;
 
     if (totalRange > 0 && size.height > 0) {
-      // 1a. 填充区斜线色块（统一覆盖对齐填充与段间间隙）
-      final fillIntervals = computeBinLinkFillIntervals(
-        segments,
-        previewBaseAddress,
-        previewEndAddress,
-      );
+      // 1a. 直接绘制规范化填充区斜线色块
       final fillTint = binLinkFillHighlightColor(tokens);
       final fillBgPaint = Paint()..color = fillTint.withValues(alpha: 0.16);
       final fillHatchPaint = Paint()
@@ -530,26 +522,24 @@ class _MinimapPainter extends CustomPainter {
         canvas.restore();
       }
 
-      // 1b. 右侧彩色数据映射条（先画插入基底段，再在顶层叠绘覆盖段）
-      final ordered = <BinLinkSegment>[
-        for (final s in segments)
-          if (s.enabled && s.bytes.isNotEmpty && !s.isOverwrite) s,
-        for (final s in segments)
-          if (s.enabled && s.bytes.isNotEmpty && s.isOverwrite) s,
-      ];
+      // 1b. 按规范化层级绘制右侧彩色数据映射条（基底插入段在前，覆盖段在后）
       final minDataH = math.min(1.5, size.height);
-      for (final s in ordered) {
-        final color = resolveBinLinkSegmentColor(s, segments, tokens: tokens);
-        final rawY = (s.address - previewBaseAddress) / totalRange * size.height;
-        final rawH = s.bytes.length / totalRange * size.height;
+      for (final span in segmentSpans) {
+        final color = binLinkSegmentColor(
+          span.resolvedColorIndex,
+          tokens: tokens,
+        );
+        final rawY =
+            (span.address - previewBaseAddress) / totalRange * size.height;
+        final rawH = span.length / totalRange * size.height;
         final dataH = rawH.clamp(minDataH, size.height).toDouble();
         final y = rawY.clamp(0.0, math.max(0.0, size.height - dataH)).toDouble();
         final rect = Rect.fromLTWH(barLeft, y, barInnerW, dataH);
         canvas.drawRect(
           rect,
-          Paint()..color = color.withValues(alpha: s.isOverwrite ? 0.95 : 0.80),
+          Paint()..color = color.withValues(alpha: span.isOverwrite ? 0.95 : 0.80),
         );
-        if (s.isOverwrite) {
+        if (span.isOverwrite) {
           canvas.drawRect(
             rect,
             Paint()

@@ -4,6 +4,7 @@ export 'shared/binary/binary.dart';
 export 'shared/checksum/crc32_combine.dart';
 export 'shared/checksum/crc_calculator.dart';
 export 'shared/checksum/crc_params.dart';
+export 'shared/l10n/core_message.dart';
 export 'shared/platform/app_data_directory.dart';
 export 'shared/platform/configuration_file.dart';
 export 'shared/platform/file_lock.dart';

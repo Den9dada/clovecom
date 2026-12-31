@@ -12,6 +12,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../l10n/l10n.dart';
 import '../theme/fluent_icons.dart';
 import '../theme/fluent_theme.dart';
 import '../theme/fluent_tokens.dart';
@@ -603,13 +604,13 @@ class _FluentMenuSurface<T> extends StatelessWidget {
         color: tokens.bgElevated,
         borderRadius: FluentRadius.overlayBorder,
         border: Border.all(color: tokens.surfaceStrokeFlyout),
-        boxShadow: [
+        boxShadow: tokens.shadowsOrNull([
           BoxShadow(
             color: tokens.shadowColor,
             blurRadius: 14,
             offset: const Offset(0, 6),
           ),
-        ],
+        ]),
       ),
       child: Padding(
         padding: const EdgeInsets.all(4),
@@ -1255,7 +1256,7 @@ class FluentComboBox<T> extends StatefulWidget {
     required this.items,
     required this.value,
     this.onChanged,
-    this.placeholder = '请选择',
+    this.placeholder,
     this.label,
     this.errorText,
     this.enabled = true,
@@ -1267,7 +1268,7 @@ class FluentComboBox<T> extends StatefulWidget {
   final List<FluentComboItem<T>> items;
   final T? value;
   final ValueChanged<T>? onChanged;
-  final String placeholder;
+  final String? placeholder;
   final String? label;
   final String? errorText;
   final bool enabled;
@@ -1376,7 +1377,7 @@ class _FluentComboBoxState<T> extends State<FluentComboBox<T>> {
       container: true,
       button: true,
       enabled: enabled,
-      label: widget.label ?? widget.placeholder,
+      label: widget.label ?? widget.placeholder ?? (AppL10n.isZh ? '请选择' : 'Select'),
       value: selected?.label,
       child: MouseRegion(
         cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
@@ -1434,7 +1435,7 @@ class _FluentComboBoxState<T> extends State<FluentComboBox<T>> {
                 Flexible(
                   fit: widget.expand ? FlexFit.tight : FlexFit.loose,
                   child: Text(
-                    selected?.label ?? widget.placeholder,
+                    selected?.label ?? widget.placeholder ?? (AppL10n.isZh ? '请选择' : 'Select'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: fluentText(
@@ -1514,10 +1515,10 @@ class FluentListDeleteMenu extends StatelessWidget {
         context: context,
         globalPosition: details.globalPosition,
         minWidth: 120,
-        entries: const [
+        entries: [
           FluentMenuItem<bool>(
             value: true,
-            label: '删除',
+            label: AppL10n.isZh ? '删除' : 'Delete',
             icon: FluentAppIcons.delete,
             danger: true,
           ),

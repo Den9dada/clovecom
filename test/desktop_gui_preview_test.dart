@@ -29,6 +29,8 @@ void main() {
   });
 
   testWidgets('桌面页面截图与布局验证', (tester) async {
+    tester.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -39,7 +41,7 @@ void main() {
     final pages = {
       'interface': '接口通信',
       'toolbox': '工具箱',
-      'ch34x': 'CH34x调试',
+      'ch34x': 'CH34x 调试',
       'protocol': '协议编辑',
     };
     for (final page in pages.entries) {

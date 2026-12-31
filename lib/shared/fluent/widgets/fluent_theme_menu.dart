@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../l10n/generated/app_localizations.dart';
 import '../theme/fluent_icons.dart';
 import '../theme/fluent_theme.dart';
 import '../theme/fluent_tokens.dart';
@@ -12,6 +13,7 @@ import 'fluent_flyout.dart';
 
 /// 构建 Winc 外观切换菜单项列表。
 List<FluentMenuEntry<String>> buildFluentThemeMenuEntries({
+  AppLocalizations? l10n,
   required FluentThemeMode mode,
   required String lightThemeId,
   required String darkThemeId,
@@ -57,7 +59,10 @@ List<FluentMenuEntry<String>> buildFluentThemeMenuEntries({
             selected: theme.id == selectedId,
             leading: FluentThemeColorSwatch(theme: theme),
             trailing: theme.isCustom
-                ? const FluentTag(label: '自定义', variant: FluentTagVariant.brand)
+                ? FluentTag(
+                    label: l10n?.themeCustomTag ?? '自定义',
+                    variant: FluentTagVariant.brand,
+                  )
                 : null,
             onTap: () => onSelected(theme.id),
           ),
@@ -73,17 +78,26 @@ List<FluentMenuEntry<String>> buildFluentThemeMenuEntries({
       onOpenThemesDir != null ||
       onReloadThemes != null;
 
+  String modeLabel(FluentThemeMode option) {
+    if (l10n == null) return fluentThemeModeLabel(option);
+    return switch (option) {
+      FluentThemeMode.system => l10n.themeModeSystem,
+      FluentThemeMode.light => l10n.themeModeLight,
+      FluentThemeMode.dark => l10n.themeModeDark,
+    };
+  }
+
   return [
     FluentMenuSubmenu<String>(
       key: const ValueKey('theme-mode-submenu'),
-      label: '明暗模式',
+      label: l10n?.themeModeTitle ?? '明暗模式',
       icon: FluentAppIcons.themeContrast,
       minWidth: 140,
       children: [
         for (final option in FluentThemeMode.values)
           FluentMenuItem<String>(
             key: ValueKey('theme-mode-${option.name}'),
-            label: fluentThemeModeLabel(option),
+            label: modeLabel(option),
             value: 'mode:${option.name}',
             selected: option == mode,
             onTap: () => onModeChanged(option),
@@ -92,7 +106,7 @@ List<FluentMenuEntry<String>> buildFluentThemeMenuEntries({
     ),
     FluentMenuSubmenu<String>(
       key: const ValueKey('theme-light-submenu'),
-      label: '浅色主题',
+      label: l10n?.themeLightSection ?? '浅色主题',
       icon: FluentAppIcons.lightMode,
       minWidth: 220,
       children: buildGroupedEntries(
@@ -104,7 +118,7 @@ List<FluentMenuEntry<String>> buildFluentThemeMenuEntries({
     ),
     FluentMenuSubmenu<String>(
       key: const ValueKey('theme-dark-submenu'),
-      label: '深色主题',
+      label: l10n?.themeDarkSection ?? '深色主题',
       icon: FluentAppIcons.darkMode,
       minWidth: 220,
       children: buildGroupedEntries(
@@ -118,28 +132,28 @@ List<FluentMenuEntry<String>> buildFluentThemeMenuEntries({
     if (onImportTheme != null)
       FluentMenuItem<String>(
         key: const ValueKey('theme-action-import'),
-        label: '导入主题 JSON…',
+        label: l10n?.themeImportJson ?? '导入主题 JSON…',
         icon: FluentAppIcons.importFile,
         onTap: onImportTheme,
       ),
     if (onExportTemplate != null)
       FluentMenuItem<String>(
         key: const ValueKey('theme-action-export'),
-        label: '导出当前主题模板…',
+        label: l10n?.themeExportTemplate ?? '导出当前主题模板…',
         icon: FluentAppIcons.exportFile,
         onTap: onExportTemplate,
       ),
     if (onOpenThemesDir != null)
       FluentMenuItem<String>(
         key: const ValueKey('theme-action-open-dir'),
-        label: '打开主题目录',
+        label: l10n?.themeOpenDir ?? '打开主题目录',
         icon: FluentAppIcons.folderOpen,
         onTap: onOpenThemesDir,
       ),
     if (onReloadThemes != null)
       FluentMenuItem<String>(
         key: const ValueKey('theme-action-reload'),
-        label: '刷新自定义主题',
+        label: l10n?.themeReloadCustom ?? '刷新自定义主题',
         icon: FluentAppIcons.refresh,
         onTap: onReloadThemes,
       ),

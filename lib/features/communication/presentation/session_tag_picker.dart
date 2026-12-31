@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
 import '../application/communication_sessions.dart';
 
 const Color _kWhite = Color(0xFFFFFFFF);
@@ -14,6 +15,22 @@ class SessionTagIconOption {
   final String key;
   final String label;
   final IconData icon;
+
+  String localizedLabel(AppLocalizations l10n) => switch (key) {
+    'square' => l10n.tagIconSquare,
+    'circle' => l10n.tagIconCircle,
+    'terminal' => l10n.tagIconTerminal,
+    'usb' => l10n.tagIconSerial,
+    'memory' => l10n.tagIconChip,
+    'developer_board' => l10n.tagIconBoard,
+    'router' => l10n.tagIconNetwork,
+    'lan' => l10n.tagIconLan,
+    'sensors' => l10n.tagIconSensor,
+    'bolt' => l10n.tagIconPower,
+    'bug_report' => l10n.tagIconDebug,
+    'bookmark' => l10n.tagIconBookmark,
+    _ => label,
+  };
 }
 
 /// 面向通信调试场景的会话标签图标集合。
@@ -96,6 +113,7 @@ class _SessionTagFieldState extends State<SessionTagField> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
     final previewColor = _previewColor;
     return Column(
@@ -103,7 +121,7 @@ class _SessionTagFieldState extends State<SessionTagField> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          '会话标签',
+          l10n.tagFieldLabel,
           style: fluentText(
             size: FluentFontSizes.bodySm,
             weight: FontWeight.w500,
@@ -114,7 +132,7 @@ class _SessionTagFieldState extends State<SessionTagField> {
         Row(
           children: [
             FluentTooltip(
-              message: '选择标签图标',
+              message: l10n.tagPickIconTooltip,
               child: SizedBox(
                 width: 34,
                 height: 34,
@@ -122,7 +140,7 @@ class _SessionTagFieldState extends State<SessionTagField> {
                   key: const ValueKey('session-tag-icon-button'),
                   variant: FluentInteractionVariant.standard,
                   semanticsButton: true,
-                  semanticsLabel: '选择标签图标',
+                  semanticsLabel: l10n.tagPickIconTooltip,
                   borderRadius: FluentRadius.mdBorder,
                   onTap: () async {
                     final picked = await showSessionTagIconPicker(
@@ -155,14 +173,14 @@ class _SessionTagFieldState extends State<SessionTagField> {
                 mono: true,
                 placeholder: '#RRGGBB',
                 prefix: FluentTooltip(
-                  message: '打开取色板',
+                  message: l10n.tagPickColorTooltip,
                   child: SizedBox(
                     width: 22,
                     height: 22,
                     child: FluentInteraction(
                       key: const ValueKey('session-tag-color-picker-button'),
                       semanticsButton: true,
-                      semanticsLabel: '打开取色板',
+                      semanticsLabel: l10n.tagPickColorTooltip,
                       borderRadius: FluentRadius.smBorder,
                       onTap: () async {
                         final picked = await showSessionTagColorPicker(
@@ -214,6 +232,7 @@ Future<String?> showSessionTagIconPicker(
   return showFluentDialog<String>(
     context: context,
     builder: (context) {
+      final l10n = context.l10n;
       final tokens = context.fluentTokens;
       return FluentDialog(
         minWidth: 320,
@@ -221,10 +240,10 @@ Future<String?> showSessionTagIconPicker(
         insetPadding: const EdgeInsets.all(20),
         title: Row(
           children: [
-            const Expanded(child: Text('选择标签图标')),
+            Expanded(child: Text(l10n.tagPickIconTooltip)),
             FluentButton.icon(
               icon: FluentAppIcons.close,
-              tooltip: '关闭',
+              tooltip: l10n.commonClose,
               size: FluentButtonSize.sm,
               onPressed: () => Navigator.pop(context),
             ),
@@ -269,9 +288,11 @@ class _IconOptionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final label = option.localizedLabel(l10n);
     final isSquare = option.key == 'square';
     return FluentTooltip(
-      message: option.label,
+      message: label,
       child: SizedBox(
         width: 42,
         height: 42,
@@ -280,7 +301,7 @@ class _IconOptionTile extends StatelessWidget {
           selected: selected,
           variant: FluentInteractionVariant.standard,
           semanticsButton: true,
-          semanticsLabel: option.label,
+          semanticsLabel: label,
           borderRadius: FluentRadius.mdBorder,
           onTap: onTap,
           child: Center(
@@ -331,6 +352,7 @@ class _SessionTagColorPickerDialogState
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
     final currentColor = _current;
     final currentArgb = currentColor.toARGB32();
@@ -342,10 +364,10 @@ class _SessionTagColorPickerDialogState
       insetPadding: const EdgeInsets.all(20),
       title: Row(
         children: [
-          const Expanded(child: Text('选择标签颜色')),
+          Expanded(child: Text(l10n.tagPickColorTitle)),
           FluentButton.icon(
             icon: FluentAppIcons.close,
-            tooltip: '关闭',
+            tooltip: l10n.commonClose,
             size: FluentButtonSize.sm,
             onPressed: () => Navigator.pop(context),
           ),
@@ -455,9 +477,12 @@ class _SessionTagColorPickerDialogState
         ],
       ),
       actions: [
-        FluentButton(label: '取消', onPressed: () => Navigator.pop(context)),
         FluentButton(
-          label: '确定',
+          label: l10n.commonCancel,
+          onPressed: () => Navigator.pop(context),
+        ),
+        FluentButton(
+          label: l10n.commonOk,
           variant: FluentButtonVariant.accent,
           onPressed: () => Navigator.pop(context, currentArgb),
         ),

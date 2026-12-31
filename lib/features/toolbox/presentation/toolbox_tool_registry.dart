@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
 import 'tools/bin_link_tool.dart';
 import 'tools/crc_tool.dart';
 import 'tools/hxe_tool.dart';
@@ -11,14 +12,18 @@ class ToolboxToolDefinition {
   const ToolboxToolDefinition({
     required this.id,
     required this.title,
+    this.localizedTitle,
     required this.icon,
     required this.builder,
   });
 
   final String id;
   final String title;
+  final String Function(AppLocalizations l10n)? localizedTitle;
   final IconData icon;
   final WidgetBuilder builder;
+
+  String label(AppLocalizations l10n) => localizedTitle?.call(l10n) ?? title;
 }
 
 class ToolboxToolRegistry {
@@ -29,6 +34,9 @@ class ToolboxToolRegistry {
   static const String binLinkId = 'binLink';
   static const String crcId = 'crc';
 
+  static String _binLinkTitle(AppLocalizations l10n) => l10n.toolboxToolBinLink;
+  static String _crcTitle(AppLocalizations l10n) => l10n.toolboxToolCrc;
+
   static final tools = <ToolboxToolDefinition>[
     ToolboxToolDefinition(
       id: hxeId,
@@ -38,13 +46,15 @@ class ToolboxToolRegistry {
     ),
     ToolboxToolDefinition(
       id: binLinkId,
-      title: 'BIN拼接',
+      title: 'BIN 拼接',
+      localizedTitle: _binLinkTitle,
       icon: FluentAppIcons.merge,
       builder: (_) => const BinLinkTool(),
     ),
     ToolboxToolDefinition(
       id: crcId,
-      title: 'CRC计算',
+      title: 'CRC 计算',
+      localizedTitle: _crcTitle,
       icon: FluentAppIcons.calculator,
       builder: (_) => const CrcTool(),
     ),

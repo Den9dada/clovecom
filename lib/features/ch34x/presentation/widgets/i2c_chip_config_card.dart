@@ -3,6 +3,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 import '../../domain/i2c_register_map.dart';
 
 class I2cChipConfigCard extends StatelessWidget {
@@ -58,24 +59,32 @@ class I2cChipConfigCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 4),
-            _infoRow(context, '接口', config.interfaceType),
-            _infoRow(context, '设备地址', config.deviceAddressHex),
+            _infoRow(context, context.l10n.ch34xInfoInterface, config.interfaceType),
             _infoRow(
               context,
-              '速率',
+              context.l10n.ch34xInfoDeviceAddr,
+              config.deviceAddressHex,
+            ),
+            _infoRow(
+              context,
+              context.l10n.ch34xInfoSpeed,
               '${config.speed} kHz${speedLabel.isNotEmpty ? ' → $speedLabel' : ''}',
             ),
             _infoRow(
               context,
-              '基地址',
+              context.l10n.ch34xInfoBaseAddr,
               '0x${config.baseAddress.toRadixString(16).toUpperCase().padLeft(8, '0')}',
             ),
             _infoRow(
               context,
-              '字节序',
+              context.l10n.ch34xInfoByteOrder,
               config.littleEndian ? 'Little-Endian' : 'Big-Endian',
             ),
-            _infoRow(context, '寄存器数', '$registerCount 个'),
+            _infoRow(
+              context,
+              context.l10n.ch34xInfoRegCount,
+              context.l10n.ch34xRegCountValue(registerCount),
+            ),
           ],
         ),
       ),
@@ -84,14 +93,17 @@ class I2cChipConfigCard extends StatelessWidget {
 
   Widget _infoRow(BuildContext context, String label, String value) {
     final tokens = context.fluentTokens;
+    final labelWidth = context.l10n.localeName == 'zh' ? 60.0 : 88.0;
     return Padding(
       padding: const EdgeInsets.only(top: 2),
       child: Row(
         children: [
           SizedBox(
-            width: 56,
+            width: labelWidth,
             child: Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: fluentText(
                 size: FluentFontSizes.bodyMd,
                 color: tokens.textSecondary,

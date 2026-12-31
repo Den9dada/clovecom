@@ -231,6 +231,61 @@ void main() {
       reason: 'portable-exe 单 EXE 启动器不应包含不可达的 cli 组件',
     );
   });
+
+  test('lib/features/**/presentation/ 禁止直接调用无类型 read/writeConnectionRuntime', () {
+    final untypedRuntime = RegExp(
+      r'\b(?:read|write)ConnectionRuntime\s*\(',
+    );
+    final violations = <String>[];
+    final featuresDir = Directory('lib/features');
+    if (featuresDir.existsSync()) {
+      for (final file
+          in featuresDir.listSync(recursive: true).whereType<File>()) {
+        final norm = file.path.replaceAll('\\', '/');
+        if (!norm.endsWith('.dart') || !norm.contains('/presentation/')) {
+          continue;
+        }
+        final lines = file.readAsLinesSync();
+        for (var i = 0; i < lines.length; i++) {
+          final line = lines[i].trim();
+          if (line.startsWith('//')) continue;
+          if (untypedRuntime.hasMatch(line)) {
+            violations.add('$norm:${i + 1}: $line');
+          }
+        }
+      }
+    }
+    expect(
+      violations,
+      isEmpty,
+      reason:
+          '展示层须通过强类型运行态接口（如 readRttRuntime / writeRttRuntime）交互：\n${violations.join('\n')}',
+    );
+  });
+
+  test('lib/ 禁止使用 BackdropFilter 与 Opacity(opacity: 0) 隐式 saveLayer', () {
+    final forbiddenBackdrop = RegExp(r'\bBackdropFilter\s*\(');
+    final zeroOpacity = RegExp(
+      r'\bOpacity\s*\(\s*opacity\s*:\s*0(?:\.0)?\s*,',
+    );
+    final violations = <String>[];
+    final libDir = Directory('lib');
+    for (final file in libDir.listSync(recursive: true).whereType<File>()) {
+      if (!file.path.endsWith('.dart')) continue;
+      final content = file.readAsStringSync();
+      if (forbiddenBackdrop.hasMatch(content)) {
+        violations.add('${file.path}: 禁止使用 BackdropFilter');
+      }
+      if (zeroOpacity.hasMatch(content)) {
+        violations.add('${file.path}: 占位请改用 Visibility(maintainSize: true)');
+      }
+    }
+    expect(
+      violations,
+      isEmpty,
+      reason: 'Impeller 纯 CPU/WARP 场景禁止隐式离屏 saveLayer：\n${violations.join('\n')}',
+    );
+  });
 }
 
 List<String>? _projectPath(

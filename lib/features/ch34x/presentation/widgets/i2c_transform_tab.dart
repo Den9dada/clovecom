@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 import '../../application/i2c_tool_viewmodel.dart';
 
 class I2cTransformTab extends StatefulWidget {
@@ -73,7 +74,7 @@ class _I2cTransformTabState extends State<I2cTransformTab> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'I2C 通信配置',
+                      context.l10n.ch34xI2cConfigTitle,
                       style: fluentText(
                         size: FluentFontSizes.headingXs,
                         weight: FontWeight.w600,
@@ -84,28 +85,45 @@ class _I2cTransformTabState extends State<I2cTransformTab> {
                     Row(
                       children: [
                         Expanded(
-                          child: _hexField('设备地址', _devAddrCtrl, 2, tokens),
+                          child: _hexField(
+                            context.l10n.ch34xInfoDeviceAddr,
+                            _devAddrCtrl,
+                            2,
+                            tokens,
+                          ),
                         ),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: _hexField('寄存器地址', _regAddrCtrl, 2, tokens),
+                          child: _hexField(
+                            context.l10n.ch34xFieldRegAddr,
+                            _regAddrCtrl,
+                            2,
+                            tokens,
+                          ),
                         ),
                         const SizedBox(width: 8),
                         SizedBox(
                           width: 70,
-                          child: _numField('读取长度', _readLenCtrl, tokens),
+                          child: _numField(
+                            context.l10n.ch34xFieldReadLength,
+                            _readLenCtrl,
+                            tokens,
+                          ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 8),
-                    Text('写入数据 (HEX)', style: _labelStyle(tokens)),
+                    Text(
+                      context.l10n.ch34xWriteDataHexLabel,
+                      style: _labelStyle(tokens),
+                    ),
                     const SizedBox(height: 4),
                     FluentTextBox(
                       controller: _writeDataCtrl,
                       maxLines: 3,
                       minLines: 3,
                       mono: true,
-                      placeholder: '例: 1A FF 00',
+                      placeholder: context.l10n.ch34xWriteDataHexPlaceholder,
                       fontSize: FluentFontSizes.bodyCompact,
                       padding: const EdgeInsets.all(8),
                       inputFormatters: [
@@ -123,7 +141,7 @@ class _I2cTransformTabState extends State<I2cTransformTab> {
                 children: [
                   Expanded(
                     child: FluentButton(
-                      label: '读取',
+                      label: context.l10n.ch34xRead,
                       icon: FluentAppIcons.download,
                       variant: FluentButtonVariant.accent,
                       expand: true,
@@ -133,7 +151,7 @@ class _I2cTransformTabState extends State<I2cTransformTab> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: FluentButton(
-                      label: '写入',
+                      label: context.l10n.ch34xWrite,
                       icon: FluentAppIcons.upload,
                       expand: true,
                       onPressed: vm.isBusy || !vm.isConnected ? null : _doWrite,
@@ -151,7 +169,7 @@ class _I2cTransformTabState extends State<I2cTransformTab> {
                     Row(
                       children: [
                         Text(
-                          'I2C 设备探测',
+                          context.l10n.ch34xBusScanTitle,
                           style: fluentText(
                             size: FluentFontSizes.headingXs,
                             weight: FontWeight.w600,
@@ -163,7 +181,7 @@ class _I2cTransformTabState extends State<I2cTransformTab> {
                           const FluentProgressRing(size: 14, strokeWidth: 2)
                         else
                           FluentButton(
-                            label: '开始扫描',
+                            label: context.l10n.ch34xStartScan,
                             icon: FluentAppIcons.radar,
                             variant: FluentButtonVariant.subtle,
                             size: FluentButtonSize.sm,
@@ -178,8 +196,12 @@ class _I2cTransformTabState extends State<I2cTransformTab> {
                       const SizedBox(height: 4),
                       Text(
                         vm.isBusScanning
-                            ? '扫描中... ${vm.busScanProgress}/128'
-                            : '发现 ${vm.foundBusAddresses.length} 个设备',
+                            ? context.l10n.ch34xScanningProgress(
+                                vm.busScanProgress,
+                              )
+                            : context.l10n.ch34xFoundDevices(
+                                vm.foundBusAddresses.length,
+                              ),
                         style: fluentText(
                           size: FluentFontSizes.bodySm,
                           color: tokens.textPrimary,
@@ -210,9 +232,9 @@ class _I2cTransformTabState extends State<I2cTransformTab> {
         );
 
         // 日志
-        final logs = List.unmodifiable(vm.operationLog);
+        final logs = vm.operationLog;
         final okCount = logs.where((l) => l.success).length;
-        final failCount = logs.where((l) => !l.success).length;
+        final failCount = logs.length - okCount;
         final logPanel = FluentCard(
           padding: EdgeInsets.zero,
           child: Column(
@@ -231,7 +253,7 @@ class _I2cTransformTabState extends State<I2cTransformTab> {
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      '通信日志',
+                      context.l10n.ch34xCommLogTitle,
                       style: fluentText(
                         size: FluentFontSizes.bodyMd,
                         weight: FontWeight.w600,
@@ -251,7 +273,7 @@ class _I2cTransformTabState extends State<I2cTransformTab> {
                       FluentButton.icon(
                         icon: FluentAppIcons.deleteSweep,
                         size: FluentButtonSize.sm,
-                        tooltip: '清除日志',
+                        tooltip: context.l10n.ch34xClearLogTooltip,
                         onPressed: () =>
                             context.read<I2cToolViewModel>().clearLog(),
                       ),
@@ -264,7 +286,7 @@ class _I2cTransformTabState extends State<I2cTransformTab> {
                 child: logs.isEmpty
                     ? Center(
                         child: Text(
-                          '等待操作...',
+                          context.l10n.ch34xWaitingOp,
                           style: fluentText(
                             size: FluentFontSizes.bodyMd,
                             color: tokens.textSecondary,

@@ -30,6 +30,7 @@ part 'communication_connection_lifecycle.dart';
 part 'communication_gateway.dart';
 part 'communication_loop.dart';
 part 'communication_task.dart';
+part 'communication_rtt.dart';
 
 class CommunicationSnapshot {
   CommunicationSnapshot(Iterable<ConnectionSnapshot> connections)
@@ -312,8 +313,11 @@ class CommunicationRuntime extends CoreChangeNotifier implements CommGateway {
 
   void _ingress(RawPacket packet) {
     final channel = _connections[packet.connectionId];
-    (channel?.task as ProtocolTaskChannel?)?._offer(packet);
-    channel?.deliverPacket(packet);
+    // 来源未确认的 RTT 字节仅供会话原始记录使用，禁止进入协议或通信网关。
+    if (!packet.sourceUnconfirmed) {
+      (channel?.task as ProtocolTaskChannel?)?._offer(packet);
+      channel?.deliverPacket(packet);
+    }
     if (_packets.hasListener) _packets.add(packet);
   }
 
@@ -400,6 +404,9 @@ class CommunicationRuntime extends CoreChangeNotifier implements CommGateway {
     final id = run.connection.id;
     if (!_disposed && identical(_loops[id], run)) {
       _connections[id]?.notifyLoopProgress();
+      if (!run.active && _connections[id]?.definition.rtt != null) {
+        _bindingsChanged();
+      }
     }
   }
 
@@ -452,11 +459,17 @@ class CommunicationRuntime extends CoreChangeNotifier implements CommGateway {
     notifyListeners();
   }
 
-  Future<void> openConnection(String id) =>
-      _connectionLifecycle.open(_connections[id]!);
+  Future<void> openConnection(String id) {
+    final c = _connections[id]!;
+    c.lifecycle.releasedForBlur = false;
+    return _connectionLifecycle.open(c);
+  }
 
-  Future<void> closeConnection(String id) =>
-      _connectionLifecycle.close(_connections[id]!);
+  Future<void> closeConnection(String id) {
+    final c = _connections[id]!;
+    c.forgetRttSession();
+    return _connectionLifecycle.close(c);
+  }
 
   /// 读取底层传输适配器暴露的运行时状态（如 RTT 控制块地址、通道、Halt 状态）。
   Future<Map<String, dynamic>?> readConnectionRuntime(String id) async {
@@ -472,11 +485,24 @@ class CommunicationRuntime extends CoreChangeNotifier implements CommGateway {
     String id,
     Map<String, dynamic> patch,
   ) async {
-    final transport = _connections[id]?.transport;
+    final c = _connections[id];
+    final transport = c?.transport;
     if (transport case final RuntimeControlCommunicationTransport ctrl) {
+      if (c != null && c.definition.rtt != null) {
+        return _writeRttRuntime(c, ctrl, patch);
+      }
       return ctrl.writeRuntime(patch);
     }
     return null;
+  }
+
+  /// 订阅底层传输适配器上报的实时运行时操作日志（如 RTT 固件烧录进度日志）。
+  Stream<String> runtimeLogsFor(String id) {
+    final transport = _connections[id]?.transport;
+    if (transport case final RuntimeLogCommunicationTransport logTransport) {
+      return logTransport.runtimeLogs;
+    }
+    return const Stream.empty();
   }
 
   Future<SerialWriteResult> _enqueue(
@@ -503,6 +529,7 @@ class CommunicationRuntime extends CoreChangeNotifier implements CommGateway {
       scope: scope,
       onWritten: _writeObserverFor(id),
       onIdleForWorkerLoop: () {
+        _notifyRttIdle(c);
         final run = _loops[c.definition.id];
         if (run != null && run.active && run.waitingForWorker) {
           _startWorkerLoop(c, run);
@@ -519,6 +546,7 @@ class CommunicationRuntime extends CoreChangeNotifier implements CommGateway {
 
   void _pump(ConnectionChannel c) => c.pumpWrites(
     onIdleForWorkerLoop: () {
+      _notifyRttIdle(c);
       final run = _loops[c.definition.id];
       if (run != null && run.active && run.waitingForWorker) {
         _startWorkerLoop(c, run);

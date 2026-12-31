@@ -3,8 +3,10 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
 import '../../../shared/workbench/page_module_host.dart';
 import '../../../shared/workbench/status_bar_service.dart';
+import '../../../shared/workbench/workspace_surface.dart';
 import '../application/toolbox_file_pool.dart';
 import 'toolbox_tool_registry.dart';
 import 'widgets/toolbox_file_pool_drawer.dart';
@@ -66,11 +68,13 @@ class _ToolboxViewState extends State<ToolboxView> {
     );
     if (!mounted) return;
     if (result.rejectedPaths.isNotEmpty) {
+      final l10n = context.l10n;
+      final toolTitle = active.label(l10n);
       final count = result.rejectedPaths.length;
       showFluentToast(
         result.importedCount > 0
-            ? '已收入右侧文件列表；另有 $count 个文件不适用于「${active.title}」'
-            : '已收入右侧文件列表；「${active.title}」不支持所拖入的文件格式',
+            ? l10n.toolboxFilePoolPartialUnsupported(count, toolTitle)
+            : l10n.toolboxFilePoolAllUnsupported(toolTitle),
         kind: FluentToastKind.warning,
       );
     }
@@ -84,8 +88,9 @@ class _ToolboxViewState extends State<ToolboxView> {
     );
     if (!mounted) return;
     if (result.rejectedPaths.isNotEmpty) {
+      final l10n = context.l10n;
       showFluentToast(
-        '「${entry.name}」不适用于「${active.title}」',
+        l10n.toolboxFileEntryUnsupported(entry.name, active.label(l10n)),
         kind: FluentToastKind.warning,
       );
     }
@@ -93,8 +98,10 @@ class _ToolboxViewState extends State<ToolboxView> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tools = ToolboxToolRegistry.tools;
     final active = _activeTool;
+    final activeTitle = active.label(l10n);
     final tokens = context.fluentTokens;
     final isVisiblePage = TickerMode.valuesOf(context).enabled;
 
@@ -117,7 +124,8 @@ class _ToolboxViewState extends State<ToolboxView> {
           await _handleGlobalDrop(paths);
         },
         child: ColoredBox(
-          color: tokens.bgPanel,
+          color: WorkspaceSurface.fill(context, tokens.bgPanel),
+          isAntiAlias: false,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -132,7 +140,7 @@ class _ToolboxViewState extends State<ToolboxView> {
                   for (final tool in tools)
                     FluentSubTabItem(
                       id: tool.id,
-                      label: tool.title,
+                      label: tool.label(l10n),
                       icon: tool.icon,
                     ),
                 ],
@@ -141,7 +149,9 @@ class _ToolboxViewState extends State<ToolboxView> {
                   builder: (context, _) {
                     final count = _filePool.length;
                     return FluentTooltip(
-                      message: _filePoolOpen ? '收起悬浮文件列表' : '打开悬浮文件列表',
+                      message: _filePoolOpen
+                          ? l10n.toolboxFilePoolCloseTooltip
+                          : l10n.toolboxFilePoolOpenTooltip,
                       child: SizedBox(
                         height: 26,
                         child: FluentInteraction(
@@ -165,7 +175,9 @@ class _ToolboxViewState extends State<ToolboxView> {
                               ),
                               const SizedBox(width: 6),
                               Text(
-                                count > 0 ? '文件列表 ($count)' : '文件列表',
+                                count > 0
+                                    ? l10n.toolboxFilePoolCount(count)
+                                    : l10n.toolboxFilePoolTitle,
                                 style: fluentText(
                                   size: FluentFontSizes.bodySm,
                                   weight: FontWeight.w500,
@@ -207,7 +219,7 @@ class _ToolboxViewState extends State<ToolboxView> {
                         width: 296,
                         child: ToolboxFilePoolDrawer(
                           activeToolId: active.id,
-                          activeToolTitle: active.title,
+                          activeToolTitle: activeTitle,
                           onOpenEntry: _handleOpenPoolEntry,
                           onClose: () => setState(() => _filePoolOpen = false),
                         ),
@@ -250,7 +262,7 @@ class _ToolboxViewState extends State<ToolboxView> {
                                   ),
                                   const SizedBox(height: 10),
                                   Text(
-                                    '松开以收入文件列表并载入「${active.title}」',
+                                    l10n.toolboxFilePoolDropBanner(activeTitle),
                                     style: fluentText(
                                       size: FluentFontSizes.headingSm,
                                       weight: FontWeight.w600,
@@ -259,7 +271,7 @@ class _ToolboxViewState extends State<ToolboxView> {
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
-                                    '各工具工作区彼此隔离，可在右侧文件列表中双击复用',
+                                    l10n.toolboxFilePoolIsolationHint,
                                     style: fluentText(
                                       size: FluentFontSizes.bodySm,
                                       color: tokens.textMuted,

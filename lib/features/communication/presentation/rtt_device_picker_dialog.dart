@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
 
 /// 类似 J-Flash Target Device Settings 的 Fluent 2 目标芯片选择弹窗。
 ///
@@ -184,7 +185,7 @@ class _RttDevicePickerDialogState extends State<_RttDevicePickerDialog> {
                   child: Row(
                     children: [
                       Text(
-                        '选择目标芯片',
+                        context.l10n.rttPickerTitle,
                         style: fluentText(
                           size: FluentFontSizes.headingSm,
                           weight: FontWeight.w600,
@@ -196,14 +197,17 @@ class _RttDevicePickerDialogState extends State<_RttDevicePickerDialog> {
                         FluentTag(
                           label: _allDevices.isEmpty
                               ? _sourceLabel
-                              : '$_sourceLabel · ${_allDevices.length} 颗',
+                              : context.l10n.rttPickerSummary(
+                                  _sourceLabel,
+                                  _allDevices.length,
+                                ),
                           variant: FluentTagVariant.info,
                         ),
                       ],
                       const Spacer(),
                       FluentButton.icon(
                         icon: FluentAppIcons.refresh,
-                        tooltip: '重新读取芯片库',
+                        tooltip: context.l10n.rttPickerReloadTooltip,
                         size: FluentButtonSize.sm,
                         onPressed: _loading
                             ? null
@@ -212,7 +216,7 @@ class _RttDevicePickerDialogState extends State<_RttDevicePickerDialog> {
                       const SizedBox(width: 4),
                       FluentButton.icon(
                         icon: FluentAppIcons.close,
-                        tooltip: '关闭',
+                        tooltip: context.l10n.commonClose,
                         size: FluentButtonSize.sm,
                         onPressed: () => Navigator.of(context).pop(),
                       ),
@@ -235,9 +239,9 @@ class _RttDevicePickerDialogState extends State<_RttDevicePickerDialog> {
                           expand: true,
                           height: 30,
                           items: [
-                            const FluentComboItem<String>(
+                            FluentComboItem<String>(
                               value: _kAll,
-                              label: '全部厂商',
+                              label: context.l10n.rttPickerAllVendors,
                             ),
                             for (final manu in _manufacturers)
                               FluentComboItem<String>(
@@ -258,7 +262,7 @@ class _RttDevicePickerDialogState extends State<_RttDevicePickerDialog> {
                           key: const ValueKey('rtt-device-filter-query'),
                           controller: _queryController,
                           autofocus: true,
-                          placeholder: '输入芯片型号筛选（如 APM32F107 / STM32F4）',
+                          placeholder: context.l10n.rttPickerSearchPlaceholder,
                           prefix: Padding(
                             padding: const EdgeInsets.only(left: 8),
                             child: Icon(
@@ -285,9 +289,9 @@ class _RttDevicePickerDialogState extends State<_RttDevicePickerDialog> {
                           expand: true,
                           height: 30,
                           items: [
-                            const FluentComboItem<String>(
+                            FluentComboItem<String>(
                               value: _kAll,
-                              label: '全部内核',
+                              label: context.l10n.rttPickerAllCores,
                             ),
                             for (final core in _cores)
                               FluentComboItem<String>(
@@ -320,17 +324,26 @@ class _RttDevicePickerDialogState extends State<_RttDevicePickerDialog> {
                     children: [
                       Expanded(
                         flex: 2,
-                        child: _headerText('厂商', tokens),
+                        child: _headerText(
+                          context.l10n.rttPickerColVendor,
+                          tokens,
+                        ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         flex: 3,
-                        child: _headerText('芯片型号', tokens),
+                        child: _headerText(
+                          context.l10n.rttPickerColDevice,
+                          tokens,
+                        ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         flex: 2,
-                        child: _headerText('内核', tokens),
+                        child: _headerText(
+                          context.l10n.rttPickerColCore,
+                          tokens,
+                        ),
                       ),
                       const SizedBox(width: 8),
                       SizedBox(
@@ -365,11 +378,18 @@ class _RttDevicePickerDialogState extends State<_RttDevicePickerDialog> {
                       Expanded(
                         child: Text(
                           _loading
-                              ? '正在读取芯片库...'
+                              ? context.l10n.rttPickerLoading
                               : _error != null
-                              ? '读取失败'
-                              : '已匹配 ${_filtered.length} / ${_allDevices.length} 颗芯片'
-                                    '${_selectedDeviceName != null ? ' · 当前已选：$_selectedDeviceName' : ''}',
+                              ? context.l10n.rttPickerLoadFailed
+                              : context.l10n.rttPickerMatchedCount(
+                                  _filtered.length,
+                                  _allDevices.length,
+                                  _selectedDeviceName != null
+                                      ? context.l10n.rttPickerSelectedSuffix(
+                                          _selectedDeviceName!,
+                                        )
+                                      : '',
+                                ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: fluentText(
@@ -380,13 +400,13 @@ class _RttDevicePickerDialogState extends State<_RttDevicePickerDialog> {
                       ),
                       const SizedBox(width: 12),
                       FluentButton(
-                        label: '取消',
+                        label: context.l10n.commonCancel,
                         onPressed: () => Navigator.of(context).pop(),
                       ),
                       const SizedBox(width: 8),
                       FluentButton(
                         key: const ValueKey('rtt-device-picker-confirm'),
-                        label: '确定',
+                        label: context.l10n.commonOk,
                         variant: FluentButtonVariant.accent,
                         onPressed:
                             _selectedDeviceName != null &&
@@ -429,18 +449,18 @@ class _RttDevicePickerDialogState extends State<_RttDevicePickerDialog> {
           padding: const EdgeInsets.all(24),
           child: FluentEmptyState(
             icon: FluentAppIcons.warning,
-            title: '无法加载芯片列表',
+            title: context.l10n.rttPickerLoadErrorTitle,
             description: _error!,
           ),
         ),
       );
     }
     if (_filtered.isEmpty) {
-      return const Center(
+      return Center(
         child: FluentEmptyState(
           icon: FluentAppIcons.search,
-          title: '未找到匹配的芯片',
-          description: '请调整厂商、内核或型号关键词，或在表单中直接手动输入型号',
+          title: context.l10n.rttPickerEmptyTitle,
+          description: context.l10n.rttPickerEmptyDesc,
         ),
       );
     }

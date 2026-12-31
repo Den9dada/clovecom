@@ -155,8 +155,7 @@ class JlinkRttBackendAdapter implements RttBackendAdapter {
     this._exitPort,
     this._exited,
     this._params,
-    this._upChannelCount,
-    this._downChannelCount,
+    this.channels,
   ) {
     _eventSub = _eventPort.listen(_handleWorkerEvent);
   }
@@ -167,12 +166,13 @@ class JlinkRttBackendAdapter implements RttBackendAdapter {
   final ReceivePort _exitPort;
   final Completer<void> _exited;
   final RttInterfaceParams _params;
-  final _rawIncoming = StreamController<Uint8List>.broadcast(sync: true);
+  final _rawIncoming = StreamController<RttBackendInput>.broadcast(sync: true);
   final _errors = StreamController<RttBackendFailure>.broadcast();
+  final _flashLogs = StreamController<String>.broadcast();
   final Map<int, Completer<Map<String, dynamic>>> _pendingRequests = {};
   StreamSubscription<dynamic>? _eventSub;
-  final int _upChannelCount;
-  final int _downChannelCount;
+  @override
+  final RttChannels channels;
   bool _closed = false;
   int _nextReqId = 1;
 
@@ -230,8 +230,8 @@ class JlinkRttBackendAdapter implements RttBackendAdapter {
       );
       await firstEventSub.cancel();
       final commandPort = ready['commandPort'] as SendPort;
-      final upCount = (ready['upChannelCount'] as int?) ?? 1;
-      final downCount = (ready['downChannelCount'] as int?) ?? 1;
+      final upCount = (ready['upChannelCount'] as int?) ?? 0;
+      final downCount = (ready['downChannelCount'] as int?) ?? 0;
       final runtimePort = ReceivePort();
       commandPort.send({'type': 'attachEventPort', 'port': runtimePort.sendPort});
       eventPort.close();
@@ -242,8 +242,7 @@ class JlinkRttBackendAdapter implements RttBackendAdapter {
         exitPort,
         exited,
         params,
-        upCount,
-        downCount,
+        RttChannels.indexed(upCount, downCount),
       );
     } catch (_) {
       await firstEventSub.cancel();
@@ -264,7 +263,7 @@ class JlinkRttBackendAdapter implements RttBackendAdapter {
     final type = message['type'];
     if (type == 'rx') {
       final ttd = message['data'] as TransferableTypedData;
-      _rawIncoming.add(ttd.materialize().asUint8List());
+      _rawIncoming.add((bytes: ttd.materialize().asUint8List(), channel: message['channel'] as int?));
       return;
     }
     if (type == 'response') {
@@ -272,6 +271,13 @@ class JlinkRttBackendAdapter implements RttBackendAdapter {
       final completer = id == null ? null : _pendingRequests.remove(id);
       if (completer != null && !completer.isCompleted) {
         completer.complete(Map<String, dynamic>.from(message));
+      }
+      return;
+    }
+    if (type == 'flashLog') {
+      final msg = message['message'] as String?;
+      if (msg != null && msg.isNotEmpty) {
+        _flashLogs.add(msg);
       }
       return;
     }
@@ -297,7 +303,7 @@ class JlinkRttBackendAdapter implements RttBackendAdapter {
       timeout,
       onTimeout: () {
         _pendingRequests.remove(id);
-        return {'ok': false, 'error': 'J-Link 操作超时'};
+        return {'ok': false, 'timeout': true, 'error': 'J-Link 操作超时'};
       },
     );
   }
@@ -319,12 +325,6 @@ class JlinkRttBackendAdapter implements RttBackendAdapter {
       : '自动扫描 (${_params.targetDevice})';
 
   @override
-  int get upChannelCount => _upChannelCount;
-
-  @override
-  int get downChannelCount => _downChannelCount;
-
-  @override
   bool get supportsTargetControl => true;
 
   @override
@@ -334,16 +334,22 @@ class JlinkRttBackendAdapter implements RttBackendAdapter {
   bool get supportsServerShare => true;
 
   @override
+  bool get supportsFlash => true;
+
+  @override
   String? get endpoint => null;
 
   @override
   String? get targetDevice => _params.targetDevice;
 
   @override
-  Stream<Uint8List> get rawIncoming => _rawIncoming.stream;
+  Stream<RttBackendInput> get rawIncoming => _rawIncoming.stream;
 
   @override
   Stream<RttBackendFailure> get errors => _errors.stream;
+
+  @override
+  Stream<String> get flashLogs => _flashLogs.stream;
 
   @override
   Future<SerialWriteResult> writeChannel(
@@ -369,12 +375,16 @@ class JlinkRttBackendAdapter implements RttBackendAdapter {
   }
 
   @override
-  Future<void> setChannels({
-    required int upChannel,
-    required int downChannel,
-  }) async {
-    await _sendRequest({'type': 'setUpChannel', 'channel': upChannel});
-  }
+  Future<RttChannelSelection> setChannels(RttChannelSelection requested) async =>
+      decodeRttSelection(await _sendRequest({
+        'type': 'setChannels',
+        'upChannel': requested.up,
+        'downChannel': requested.down,
+      }));
+
+  @override
+  Future<RttChannelSelection> readChannels() async =>
+      decodeRttSelection(await _sendRequest({'type': 'readChannels'}));
 
   @override
   Future<RttBackendActionResult> performAction(RttRuntimeAction action) async {
@@ -391,8 +401,32 @@ class JlinkRttBackendAdapter implements RttBackendAdapter {
           : (action == RttRuntimeAction.go || action == RttRuntimeAction.reset
                 ? false
                 : null),
-      upChannelCount: res['upChannelCount'] as int?,
-      downChannelCount: res['downChannelCount'] as int?,
+      channels: RttChannels.indexed(
+        res['upChannelCount'] as int? ?? 0, res['downChannelCount'] as int? ?? 0),
+    );
+  }
+
+  @override
+  Future<RttBackendActionResult> flashFirmware({
+    required String firmwarePath,
+    String? baseAddress,
+  }) async {
+    final res = await _sendRequest(
+      {
+        'type': 'flash',
+        'firmwarePath': firmwarePath,
+        if (baseAddress != null && baseAddress.trim().isNotEmpty)
+          'baseAddress': baseAddress.trim(),
+      },
+      timeout: const Duration(seconds: 120),
+    );
+    if (res['ok'] != true) {
+      throw StateError(res['error']?.toString() ?? 'J-Link 固件烧录失败');
+    }
+    return RttBackendActionResult(
+      halted: false,
+      channels: RttChannels.indexed(
+        res['upChannelCount'] as int? ?? 0, res['downChannelCount'] as int? ?? 0),
     );
   }
 
@@ -421,6 +455,7 @@ class JlinkRttBackendAdapter implements RttBackendAdapter {
       _exitPort.close();
       await _rawIncoming.close();
       await _errors.close();
+      await _flashLogs.close();
     } finally {
       if (!cleanup.isCompleted) cleanup.complete();
     }
@@ -473,6 +508,9 @@ typedef _JlinkRttWriteNative =
     Int32 Function(Uint32 bufIndex, Pointer<Uint8> buf, Uint32 numBytes);
 typedef _JlinkRttWriteDart =
     int Function(int bufIndex, Pointer<Uint8> buf, int numBytes);
+typedef _JlinkDownloadFileNative =
+    Int32 Function(Pointer<Utf8> fileName, Uint32 addr);
+typedef _JlinkDownloadFileDart = int Function(Pointer<Utf8> fileName, int addr);
 
 Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
   final params = RttInterfaceParams.fromJson(config.paramsJson);
@@ -507,6 +545,7 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
   _JlinkStatusQueryDart? jlinkEmuIsConnected;
   _JlinkStatusQueryDart? jlinkIsConnected;
   _JlinkStatusQueryDart? jlinkIsHalted;
+  _JlinkDownloadFileDart? jlinkDownloadFile;
 
   try {
     jlinkOpen = lib.lookupFunction<_JlinkOpenNative, _JlinkOpenDart>('JLINKARM_Open');
@@ -559,6 +598,12 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
             'JLINKARM_IsHalted',
           );
     } catch (_) {}
+    try {
+      jlinkDownloadFile =
+          lib.lookupFunction<_JlinkDownloadFileNative, _JlinkDownloadFileDart>(
+            'JLINK_DownloadFile',
+          );
+    } catch (_) {}
   } catch (error) {
     config.replyPort.send({
       'type': 'initError',
@@ -595,7 +640,7 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
 
   int queryNumBuf(int direction) {
     final n = queryNumBufRaw(direction);
-    return n > 0 ? n : 1;
+    return n > 0 ? n : 0;
   }
 
   void configureRttSearch({bool checkResult = false}) {
@@ -689,6 +734,7 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
   }
 
   var upChannel = params.upChannel;
+  int? downChannel = params.downChannel < queryNumBuf(1) ? params.downChannel : null;
   var running = true;
   var usbDisconnected = false;
   var userRequestedHalt = false;
@@ -711,6 +757,10 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
     'downChannelCount': queryNumBuf(1),
   });
 
+  final recovery = JlinkPostFlashRecovery(
+    initiallyAttached: queryNumBufRaw(0) > 0,
+  );
+
   final cmdSub = commandPort.listen((message) {
     if (message is! Map) return;
     final type = message['type'];
@@ -723,13 +773,30 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
       return;
     }
     final reqId = message['id'];
-    if (type == 'setUpChannel') {
-      upChannel = (message['channel'] as int?) ?? 0;
-      eventPort.send({'type': 'response', 'id': reqId, 'ok': true});
+    if (type == 'setChannels' || type == 'readChannels') {
+      final upCount = queryNumBuf(0);
+      final downCount = queryNumBuf(1);
+      final nextUp = type == 'setChannels' ? message['upChannel'] as int : upChannel;
+      final nextDown = type == 'setChannels' ? message['downChannel'] as int? : downChannel;
+      final valid = nextUp >= 0 && nextUp < upCount &&
+          (nextDown == null || (nextDown >= 0 && nextDown < downCount));
+      if (valid) {
+        upChannel = nextUp;
+        downChannel = nextDown;
+      }
+      eventPort.send({
+        'type': 'response', 'id': reqId, 'ok': valid,
+        'upChannel': upChannel, 'downChannel': downChannel,
+        if (!valid) 'error': 'J-Link RTT 目标通道不可用',
+      });
       return;
     }
     if (type == 'write') {
-      final ch = (message['channel'] as int?) ?? 0;
+      final ch = message['channel'] as int?;
+      if (ch == null || ch != downChannel || ch >= queryNumBuf(1)) {
+        eventPort.send({'type':'response','id':reqId,'ok':false,'error':'RTT 下行通道不可用或已切换'});
+        return;
+      }
       final ttd = message['data'] as TransferableTypedData;
       final data = ttd.materialize().asUint8List();
       final nativeBuf = calloc<Uint8>(data.length);
@@ -778,14 +845,112 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
         'upChannelCount': queryNumBuf(0),
         'downChannelCount': queryNumBuf(1),
       });
+      return;
+    }
+    if (type == 'flash') {
+      void emitLog(String message) {
+        eventPort.send({'type': 'flashLog', 'message': message});
+      }
+      final downloadFn = jlinkDownloadFile;
+      if (downloadFn == null) {
+        eventPort.send({
+          'type': 'response',
+          'id': reqId,
+          'ok': false,
+          'error': '当前 JLink_x64.dll 未导出 JLINK_DownloadFile 符号，无法执行内置烧录',
+        });
+        return;
+      }
+      final firmwarePath = (message['firmwarePath'] as String? ?? '').trim();
+      final firmwareFile = File(firmwarePath);
+      if (firmwarePath.isEmpty || !firmwareFile.existsSync()) {
+        eventPort.send({
+          'type': 'response',
+          'id': reqId,
+          'ok': false,
+          'error': '固件文件不存在：$firmwarePath',
+        });
+        return;
+      }
+      final flashWatch = Stopwatch()..start();
+      final fileSize = firmwareFile.lengthSync();
+      final fileName = firmwarePath.split(RegExp(r'[/\\]')).last;
+      final baseAddrRaw = (message['baseAddress'] as String? ?? '').trim();
+      final lower = firmwarePath.toLowerCase();
+      final isBin = lower.endsWith('.bin');
+      final formatLabel = lower.endsWith('.hex') || lower.endsWith('.ihex')
+          ? 'Intel HEX'
+          : isBin
+          ? 'RAW BIN'
+          : lower.endsWith('.axf')
+          ? 'ARM AXF (ELF)'
+          : 'ELF';
+      final addr = isBin
+          ? (RttInterfaceParams.parseAddress(baseAddrRaw) ?? 0x08000000)
+          : 0;
+      emitLog(
+        '[1/5] 准备烧录：$fileName（$fileSize 字节，格式：$formatLabel，目标芯片：${params.targetDevice}）',
+      );
+      if (isBin) {
+        emitLog('BIN 烧录起始地址：0x${addr.toRadixString(16).toUpperCase().padLeft(8, '0')}');
+      }
+      emitLog('[2/5] 暂停 RTT 轮询并挂起目标内核（Halt）…');
+      rttControl(_kRttCmdStop, nullptr);
+      jlinkHalt();
+      emitLog('[3/5] 正在通过 JLINK_DownloadFile 擦写并编程 Flash…');
+      final dlWatch = Stopwatch()..start();
+      final pathPtr = firmwarePath.toNativeUtf8();
+      int rc;
+      try {
+        rc = downloadFn(pathPtr, addr);
+      } finally {
+        calloc.free(pathPtr);
+      }
+      dlWatch.stop();
+      if (rc < 0) {
+        emitLog('错误：JLINK_DownloadFile 返回错误码 $rc（耗时 ${dlWatch.elapsedMilliseconds} ms）');
+        configureRttSearch();
+        rttControl(_kRttCmdStart, nullptr);
+        eventPort.send({
+          'type': 'response',
+          'id': reqId,
+          'ok': false,
+          'error': 'J-Link 固件烧录失败（JLINK_DownloadFile 返回 $rc）',
+        });
+        return;
+      }
+      final dlMs = dlWatch.elapsedMilliseconds;
+      final kbps = dlMs > 0 ? (fileSize / 1024.0) / (dlMs / 1000.0) : 0.0;
+      emitLog(
+        'Flash 编程完成（返回码 $rc，耗时 $dlMs ms，估算速率 ${kbps.toStringAsFixed(1)} KB/s）',
+      );
+      emitLog('[4/5] 复位目标芯片并恢复运行（Reset + Go）…');
+      userRequestedHalt = false;
+      jlinkReset();
+      jlinkGo();
+      emitLog('[5/5] 等待目标启动并重新挂接 _SEGGER_RTT…');
+      // 等待新固件完成启动并初始化 _SEGGER_RTT 控制块
+      sleep(const Duration(milliseconds: 120));
+      configureRttSearch();
+      rttControl(_kRttCmdStart, nullptr);
+      recovery.onRxData();
+      final upCount = queryNumBuf(0);
+      final downCount = queryNumBuf(1);
+      emitLog(
+        'RTT 续接成功（${upCount}U / ${downCount}D），总耗时 ${flashWatch.elapsedMilliseconds} ms',
+      );
+      eventPort.send({
+        'type': 'response',
+        'id': reqId,
+        'ok': true,
+        'upChannelCount': upCount,
+        'downChannelCount': downCount,
+      });
     }
   });
 
   try {
     final healthWatch = Stopwatch()..start();
-    final recovery = JlinkPostFlashRecovery(
-      initiallyAttached: queryNumBufRaw(0) > 0,
-    );
     while (running) {
       final readCount = rttRead(upChannel, readBuf, _kRttReadChunkSize);
       if (readCount > 0) {
@@ -794,6 +959,7 @@ Future<void> _jlinkWorkerEntry(_JlinkWorkerConfig config) async {
         final copy = Uint8List.fromList(readBuf.asTypedList(readCount));
         eventPort.send({
           'type': 'rx',
+          'channel': upChannel,
           'data': TransferableTypedData.fromList([copy]),
         });
         // 高吞吐突发期间零退避连续排空，让出微任务以响应写入/关闭指令

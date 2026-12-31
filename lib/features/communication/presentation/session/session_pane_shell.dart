@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 import '../../application/communication_sessions.dart';
 import 'session_pane_metrics.dart';
 import 'session_pane_scope.dart';
@@ -140,10 +141,14 @@ class _SessionPaneShellState extends State<SessionPaneShell> {
 
   void _checkSessionIssues() {
     if (!mounted) return;
+    final l10n = context.l10n;
     final error = session.history.error;
     if (error != null && error != _lastHistoryError) {
       _lastHistoryError = error;
-      showFluentToast('$error。请检查磁盘空间和写入权限，再右键选择「恢复记录」。', kind: FluentToastKind.error);
+      showFluentToast(
+        l10n.commHistoryWriteErrorToast(error),
+        kind: FluentToastKind.error,
+      );
     } else if (error == null) {
       _lastHistoryError = null;
     }
@@ -151,13 +156,19 @@ class _SessionPaneShellState extends State<SessionPaneShell> {
     final missed = session.missedInputPackets;
     if (missed > _lastMissedPackets) {
       _lastMissedPackets = missed;
-      showFluentToast('历史有缺口 · 覆盖 $missed 条接收记录', kind: FluentToastKind.error);
+      showFluentToast(
+        l10n.commHistoryGapMissedToast(missed),
+        kind: FluentToastKind.error,
+      );
     }
 
     final overruns = session.serialReceiveOverruns;
     if (overruns > _lastOverruns) {
       _lastOverruns = overruns;
-      showFluentToast('历史有缺口 · 串口接收溢出 $overruns 次', kind: FluentToastKind.error);
+      showFluentToast(
+        l10n.commHistoryGapOverrunToast(overruns),
+        kind: FluentToastKind.error,
+      );
     }
   }
 

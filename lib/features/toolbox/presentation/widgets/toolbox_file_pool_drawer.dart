@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 import '../../application/toolbox_file_pool.dart';
 
 /// 工具箱右侧悬浮文件列表面板（浮层展示，打开/关闭不改变下方工具区尺寸）。
@@ -93,7 +94,7 @@ class _ToolboxFilePoolDrawerState extends State<ToolboxFilePoolDrawer> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    '文件列表 (${pool.length})',
+                    context.l10n.toolboxFilePoolCount(pool.length),
                     overflow: TextOverflow.ellipsis,
                     style: fluentText(
                       size: FluentFontSizes.bodyMd,
@@ -104,21 +105,21 @@ class _ToolboxFilePoolDrawerState extends State<ToolboxFilePoolDrawer> {
                 ),
                 FluentButton.icon(
                   key: const ValueKey('toolbox-file-pool-add'),
-                  tooltip: '添加文件到列表',
+                  tooltip: context.l10n.toolboxFilePoolAddTooltip,
                   size: FluentButtonSize.sm,
                   onPressed: () => _pickFiles(pool),
                   icon: FluentAppIcons.add,
                 ),
                 FluentButton.icon(
                   key: const ValueKey('toolbox-file-pool-clear'),
-                  tooltip: '清空文件列表',
+                  tooltip: context.l10n.toolboxFilePoolClearTooltip,
                   size: FluentButtonSize.sm,
                   onPressed: pool.isEmpty ? null : pool.clear,
                   icon: FluentAppIcons.deleteSweep,
                 ),
                 FluentButton.icon(
                   key: const ValueKey('toolbox-file-pool-close'),
-                  tooltip: '收起文件列表',
+                  tooltip: context.l10n.toolboxFilePoolCollapseTooltip,
                   size: FluentButtonSize.sm,
                   onPressed: widget.onClose,
                   icon: FluentAppIcons.close,
@@ -135,7 +136,7 @@ class _ToolboxFilePoolDrawerState extends State<ToolboxFilePoolDrawer> {
               border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
             ),
             child: Text(
-              '双击载入当前页：${widget.activeToolTitle}',
+              context.l10n.toolboxFilePoolHint(widget.activeToolTitle),
               style: fluentText(
                 size: FluentFontSizes.bodyXs,
                 color: tokens.textMuted,
@@ -152,7 +153,7 @@ class _ToolboxFilePoolDrawerState extends State<ToolboxFilePoolDrawer> {
                 onChanged: (v) => setState(() => _query = v),
                 height: 28,
                 fontSize: FluentFontSizes.bodySm,
-                placeholder: '筛选文件名或路径...',
+                placeholder: context.l10n.toolboxFilePoolFilterPlaceholder,
                 prefix: Padding(
                   padding: const EdgeInsets.only(left: 6),
                   child: Icon(
@@ -190,7 +191,9 @@ class _ToolboxFilePoolDrawerState extends State<ToolboxFilePoolDrawer> {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            pool.isEmpty ? '拖入任意文件到此页，或点击右上角 + 添加' : '无匹配文件',
+                            pool.isEmpty
+                                ? context.l10n.toolboxFilePoolEmpty
+                                : context.l10n.toolboxFilePoolNoMatch,
                             textAlign: TextAlign.center,
                             style: fluentText(
                               size: FluentFontSizes.bodySm,
@@ -254,8 +257,14 @@ class _FilePoolItemTile extends StatelessWidget {
 
     return FluentTooltip(
       message: supported
-          ? '${entry.path}\n双击载入「$activeToolTitle」'
-          : '${entry.path}\n当前页「$activeToolTitle」不支持此扩展名',
+          ? context.l10n.toolboxFileEntryLoadTooltip(
+              entry.path,
+              activeToolTitle,
+            )
+          : context.l10n.toolboxFileEntryUnsupportedTooltip(
+              entry.path,
+              activeToolTitle,
+            ),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: supported
@@ -318,7 +327,9 @@ class _FilePoolItemTile extends StatelessWidget {
                       Text(
                         supported
                             ? entry.formattedSize
-                            : '${entry.formattedSize} · 不适用',
+                            : context.l10n.toolboxFileEntryNotApplicable(
+                                entry.formattedSize,
+                              ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: fluentText(
@@ -330,13 +341,15 @@ class _FilePoolItemTile extends StatelessWidget {
                   ),
                 ),
                 FluentButton.icon(
-                  tooltip: '载入到「$activeToolTitle」',
+                  tooltip: context.l10n.toolboxFileEntryLoadAction(
+                    activeToolTitle,
+                  ),
                   size: FluentButtonSize.sm,
                   onPressed: onOpen,
                   icon: FluentAppIcons.input,
                 ),
                 FluentButton.icon(
-                  tooltip: '从列表移除',
+                  tooltip: context.l10n.toolboxFileEntryRemoveTooltip,
                   size: FluentButtonSize.sm,
                   onPressed: onRemove,
                   icon: FluentAppIcons.close,

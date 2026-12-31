@@ -8,10 +8,13 @@ import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../shared/fluent/fluent.dart';
+import '../../shared/l10n/l10n.dart';
 import '../../shared/workbench/page_module_host.dart';
 import '../../shared/workbench/page_module_id.dart';
+import '../../shared/workbench/rectangular_border_painter.dart';
 import '../../shared/workbench/status_bar_service.dart';
 import '../../shared/workbench/window_chrome_insets.dart';
+import '../../shared/workbench/workspace_surface.dart';
 import '../application/app_update.dart';
 import 'app_module_registry.dart';
 import 'app_settings_dialog.dart';
@@ -181,9 +184,17 @@ class _HomeViewState extends State<HomeView> with WindowListener {
       trailingInset: isDesktop ? kDesktopCaptionButtonsInset : 0,
     );
 
-    final workspacePane = ColoredBox(
+    final sidebarSurface = micaActive
+        ? tokens.micaChromeSurface(true)
+        : tokens.bgSidebar;
+    // 让 Impeller 直接以整窗工作区底色清屏，仅给周边区域补色。
+    // Mica 等半透明主题仍先铺侧栏底色，避免遮住系统材质。
+    final panelAsBase = sidebarSurface.a == 1 && tokens.bgPanel.a == 1;
+    final chromeColor = panelAsBase ? sidebarSurface : const Color(0x00000000);
+    final workspacePane = WorkspaceSurface(
       key: const ValueKey('home-content'),
       color: tokens.bgPanel,
+      paintedByWindow: panelAsBase,
       child: WindowChromeInsets(
         data: chromeInsets,
         child: Stack(
@@ -216,7 +227,7 @@ class _HomeViewState extends State<HomeView> with WindowListener {
                     child: FluentButton.icon(
                       key: const ValueKey('sidebar-expand-button'),
                       icon: FluentAppIcons.menu,
-                      tooltip: '展开导航',
+                      tooltip: context.l10n.windowExpandNav,
                       onPressed: _toggleNavigation,
                     ),
                   ),
@@ -235,42 +246,51 @@ class _HomeViewState extends State<HomeView> with WindowListener {
       ),
     );
 
-    final sidebarSurface = micaActive
-        ? tokens.micaChromeSurface(true)
-        : tokens.bgSidebar;
-
     final content = ColoredBox(
-      color: sidebarSurface,
+      color: panelAsBase ? tokens.bgPanel : sidebarSurface,
+      isAntiAlias: false,
       child: Column(
         children: [
           Expanded(
             child: Row(
               children: [
-                if (_navigationExpanded) ...[
-                  ValueListenableBuilder<double>(
-                    valueListenable: _navigationWidth,
-                    builder: (context, width, _) => _ModuleNavigation(
-                      key: const ValueKey('home-navigation'),
-                      width: width,
-                      activeModule: _activeModule,
-                      onSelected: _selectModule,
-                      onCollapse: _toggleNavigation,
+                if (_navigationExpanded)
+                  ColoredBox(
+                    color: chromeColor,
+                    isAntiAlias: false,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ValueListenableBuilder<double>(
+                          valueListenable: _navigationWidth,
+                          builder: (context, width, _) => _ModuleNavigation(
+                            key: const ValueKey('home-navigation'),
+                            width: width,
+                            activeModule: _activeModule,
+                            onSelected: _selectModule,
+                            onCollapse: _toggleNavigation,
+                          ),
+                        ),
+                        _NavigationResizeGap(
+                          onResize: _resizeNavigation,
+                          onResizeEnd: _endNavigationResize,
+                          onResetWidth: _resetNavigationWidth,
+                        ),
+                      ],
                     ),
                   ),
-                  _NavigationResizeGap(
-                    onResize: _resizeNavigation,
-                    onResizeEnd: _endNavigationResize,
-                    onResetWidth: _resetNavigationWidth,
-                  ),
-                ],
                 Expanded(child: workspacePane),
               ],
             ),
           ),
-          _StatusBarWidget(
-            moduleId: _activeModule,
-            updateController: widget.updateController,
-            onExitForUpdate: widget.onExitForUpdate,
+          ColoredBox(
+            color: chromeColor,
+            isAntiAlias: false,
+            child: _StatusBarWidget(
+              moduleId: _activeModule,
+              updateController: widget.updateController,
+              onExitForUpdate: widget.onExitForUpdate,
+            ),
           ),
         ],
       ),
@@ -282,15 +302,11 @@ class _HomeViewState extends State<HomeView> with WindowListener {
       child: content,
       builder: (context, winState, child) {
         final t = context.tokens;
-        return DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: winState.maximized
-              ? const BoxDecoration()
-              : BoxDecoration(
-                  border: Border.all(
-                    color: winState.focused ? t.borderDefault : t.borderSubtle,
-                    width: 1,
-                  ),
+        return CustomPaint(
+          foregroundPainter: winState.maximized
+              ? null
+              : RectangularBorderPainter(
+                  color: winState.focused ? t.borderDefault : t.borderSubtle,
                 ),
           child: child,
         );
@@ -315,13 +331,15 @@ class _ModuleNavigation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.tokens;
     final showShortcut = width >= 176;
     final children = <Widget>[];
     String? previousGroup;
     for (var i = 0; i < AppModuleRegistry.modules.length; i++) {
       final module = AppModuleRegistry.modules[i];
-      if (previousGroup != module.group) {
+      final group = module.group(l10n);
+      if (previousGroup != group) {
         children.add(
           Padding(
             padding: EdgeInsets.fromLTRB(
@@ -331,7 +349,7 @@ class _ModuleNavigation extends StatelessWidget {
               6,
             ),
             child: Text(
-              module.group,
+              group,
               style: fluentText(
                 size: FluentFontSizes.sectionLabel,
                 weight: FontWeight.w600,
@@ -342,7 +360,7 @@ class _ModuleNavigation extends StatelessWidget {
           ),
         );
       }
-      previousGroup = module.group;
+      previousGroup = group;
       final selected = module.id == activeModule;
       children.add(
         FluentListItem(
@@ -362,7 +380,7 @@ class _ModuleNavigation extends StatelessWidget {
               const SizedBox(width: 9),
               Expanded(
                 child: Text(
-                  module.title,
+                  module.title(l10n),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: fluentText(
@@ -458,7 +476,7 @@ class _NavigationResizeGapState extends State<_NavigationResizeGap> {
         onExit: (_) => setState(() => _hovered = false),
         child: Semantics(
           container: true,
-          label: '调整导航栏宽度，双击复位',
+          label: context.l10n.windowResizeNavSemantics,
           onTap: widget.onResetWidth,
           child: GestureDetector(
             key: const ValueKey('navigation-resize'),

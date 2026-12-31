@@ -7,6 +7,8 @@ import 'package:flutter/widgets.dart';
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
+import '../../../shared/workbench/workspace_surface.dart';
 import '../application/communication_sessions.dart';
 import '../application/session_layout.dart';
 import 'connection_editor.dart';
@@ -30,32 +32,33 @@ Future<void> showSessionContextMenu({
   ConnectionSnapshot? findById(String id) =>
       runtime.snapshot.connections.where((item) => item.id == id).firstOrNull;
 
+  final l10n = context.l10n;
   final action = await showFluentContextMenu<_SessionAction>(
     context: context,
     globalPosition: globalPosition,
     entries: [
-      const FluentMenuItem<_SessionAction>(
+      FluentMenuItem<_SessionAction>(
         value: _SessionAction.create,
-        label: '新建会话',
+        label: l10n.commActionNewSession,
       ),
       if (connection != null) ...[
-        const FluentMenuItem<_SessionAction>(
+        FluentMenuItem<_SessionAction>(
           value: _SessionAction.open,
-          label: '打开会话',
+          label: l10n.commActionOpenSession,
         ),
-        const FluentMenuItem<_SessionAction>(
+        FluentMenuItem<_SessionAction>(
           value: _SessionAction.duplicate,
-          label: '复制会话',
+          label: l10n.commActionDuplicateSession,
         ),
         FluentMenuItem<_SessionAction>(
           value: _SessionAction.delete,
-          label: '删除会话',
+          label: l10n.commActionDeleteSession,
           enabled: connection.completelyClosed,
           danger: true,
         ),
-        const FluentMenuItem<_SessionAction>(
+        FluentMenuItem<_SessionAction>(
           value: _SessionAction.configure,
-          label: '会话配置',
+          label: l10n.commActionSessionConfig,
         ),
       ],
     ],
@@ -86,7 +89,7 @@ Future<void> showSessionContextMenu({
       }
     case _SessionAction.duplicate:
       final id = 'connection-${DateTime.now().microsecondsSinceEpoch}';
-      final name = '${current.definition.name}（副本）';
+      final name = l10n.commDuplicateNameSuffix(current.definition.name);
       runtime.addConnection(
         current.definition.withIdentity(id: id, name: name),
       );
@@ -155,17 +158,18 @@ Future<void> showSessionConfigureDialog({
           onError: (failure) =>
               setDialogState(() => error = failure.toString()),
           onSubmit: (value) {
+            final dialogL10n = context.l10n;
             final color = parseTagColor(colorDraft ?? initialHex);
             if (color == null) {
-              throw const FormatException('请输入六位十六进制颜色，例如 #3A78D4');
+              throw FormatException(dialogL10n.commErrColorFormat);
             }
             if (definition == null) {
               runtime.addConnection(value);
             } else {
               final current = findById(definition.id);
-              if (current == null) throw StateError('会话已删除');
+              if (current == null) throw StateError(dialogL10n.commErrSessionDeleted);
               if (!identical(current.definition, definition)) {
-                throw StateError('会话配置已变更，请重新打开');
+                throw StateError(dialogL10n.commErrSessionChanged);
               }
               runtime.updateConnection(value);
             }
@@ -210,7 +214,9 @@ Future<void> showSessionConfigureDialog({
                           children: [
                             Expanded(
                               child: Text(
-                                definition == null ? '新建会话' : '会话配置',
+                                definition == null
+                                    ? context.l10n.commActionNewSession
+                                    : context.l10n.commActionSessionConfig,
                                 style: fluentText(
                                   size: FluentFontSizes.headingSm,
                                   weight: FontWeight.w600,
@@ -220,7 +226,7 @@ Future<void> showSessionConfigureDialog({
                             ),
                             FluentButton.icon(
                               icon: FluentAppIcons.close,
-                              tooltip: '关闭',
+                              tooltip: context.l10n.commonClose,
                               size: FluentButtonSize.sm,
                               onPressed: () => Navigator.pop(context),
                             ),
@@ -258,7 +264,7 @@ Future<void> showSessionConfigureDialog({
                                       const SizedBox(width: 8),
                                       Expanded(
                                         child: Text(
-                                          '请在会话中断开连接后再编辑。',
+                                          context.l10n.commEditDisconnectHint,
                                           style: fluentText(
                                             size: FluentFontSizes.bodySm,
                                             color: tokens.textSecondary,
@@ -301,13 +307,17 @@ Future<void> showSessionConfigureDialog({
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
                             FluentButton(
-                              label: editable ? '取消' : '关闭',
+                              label: editable
+                                  ? context.l10n.commonCancel
+                                  : context.l10n.commonClose,
                               onPressed: () => Navigator.pop(context),
                             ),
                             if (editable) ...[
                               const SizedBox(width: 8),
                               FluentButton(
-                                label: definition == null ? '连接' : '保存',
+                                label: definition == null
+                                    ? context.l10n.ch34xConnect
+                                    : context.l10n.commonSave,
                                 variant: FluentButtonVariant.accent,
                                 onPressed: () {
                                   if (error != null) {
@@ -407,7 +417,8 @@ class CommunicationSessionListState extends State<CommunicationSessionList> {
         .toList();
     return ColoredBox(
       key: const ValueKey('communication-session-list'),
-      color: tokens.bgSidebar,
+      color: WorkspaceSurface.fill(context, tokens.bgSidebar),
+      isAntiAlias: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -419,7 +430,7 @@ class CommunicationSessionListState extends State<CommunicationSessionList> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      '会话',
+                      context.l10n.commSidebarTabSessions,
                       style: fluentText(
                         size: FluentFontSizes.bodyMd,
                         weight: FontWeight.w600,
@@ -429,13 +440,13 @@ class CommunicationSessionListState extends State<CommunicationSessionList> {
                   ),
                   FluentButton.icon(
                     icon: FluentAppIcons.add,
-                    tooltip: '新建会话',
+                    tooltip: context.l10n.commNewSessionTooltip,
                     size: FluentButtonSize.sm,
                     onPressed: () => _configure(context),
                   ),
                   FluentButton.icon(
                     icon: FluentAppIcons.chevronRight,
-                    tooltip: '折叠会话列表',
+                    tooltip: context.l10n.commCollapseSessionListTooltip,
                     size: FluentButtonSize.sm,
                     onPressed: onCollapse,
                   ),
@@ -464,7 +475,7 @@ class CommunicationSessionListState extends State<CommunicationSessionList> {
                     expand: true,
                     height: 24,
                     fontSize: FluentFontSizes.bodySm,
-                    placeholder: '筛选',
+                    placeholder: context.l10n.commFilterPlaceholder,
                     padding: const EdgeInsets.symmetric(horizontal: 6),
                     suffix: _filter.isNotEmpty
                         ? SizedBox(
@@ -472,7 +483,8 @@ class CommunicationSessionListState extends State<CommunicationSessionList> {
                             height: 18,
                             child: FluentInteraction(
                               semanticsButton: true,
-                              semanticsLabel: '清除筛选',
+                              semanticsLabel:
+                                  context.l10n.commClearFilterSemantics,
                               borderRadius: FluentRadius.smBorder,
                               onTap: () {
                                 _filterController.clear();

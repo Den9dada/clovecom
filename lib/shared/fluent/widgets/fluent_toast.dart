@@ -206,13 +206,13 @@ class _FluentToastCardState extends State<_FluentToastCard>
                       color: tokens.bgElevated,
                       borderRadius: FluentRadius.overlayBorder,
                       border: Border.all(color: tokens.surfaceStrokeFlyout),
-                      boxShadow: [
+                      boxShadow: tokens.shadowsOrNull([
                         BoxShadow(
                           color: tokens.shadowColor,
                           blurRadius: 14,
                           offset: const Offset(0, 6),
                         ),
-                      ],
+                      ]),
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,

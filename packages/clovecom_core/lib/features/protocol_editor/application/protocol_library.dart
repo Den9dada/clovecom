@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 
+import '../../../shared/binary/hex_text_parser.dart';
 import '../../lua/lua.dart';
 import '../domain/protocol.dart';
 import 'drafts.dart';
@@ -371,12 +372,9 @@ class ProtocolLibrary extends CoreChangeNotifier {
         fieldValues: fieldValues,
         frameLength: frameLength,
       );
-      final hex = bytes
-          .map((b) => b.toRadixString(16).padLeft(2, '0').toUpperCase())
-          .join(' ');
       return ProtocolFrameBuildResult(
         bytes: bytes,
-        hexPreview: hex,
+        hexPreview: formatHexBytes(bytes),
         error: null,
       );
     } catch (e) {

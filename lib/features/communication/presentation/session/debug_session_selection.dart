@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:clovecom_core/shared/binary/hex_lookup_tables.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../application/communication_session_rows.dart';
@@ -111,20 +112,29 @@ class DebugSessionSelection {
     final high = math
         .max(selection.anchorByte, selection.focusByte)
         .clamp(0, bytes.length - 1);
-    final selected = bytes.sublist(low, high + 1);
-    final text = selection.fromAscii
-        ? String.fromCharCodes([
-            for (final byte in selected)
-              byte >= 0x20 && byte <= 0x7e ? byte : 0x2e,
-          ])
-        : selected
-              .map(
-                (byte) => byte.toRadixString(16).padLeft(2, '0').toUpperCase(),
-              )
-              .join(' ');
+    final String text;
+    if (bytes is Uint8List) {
+      text = selection.fromAscii
+          ? HexLookupTables.asciiLine(bytes, low, high + 1)
+          : HexLookupTables.hexLine(bytes, low, high + 1);
+    } else {
+      // 普通列表可能含非字节整数，保持与调试视窗一致，不静默截断。
+      final selected = bytes.getRange(low, high + 1);
+      text = selection.fromAscii
+          ? String.fromCharCodes(
+              selected.map((b) => b >= 32 && b <= 126 ? b : 46),
+            )
+          : selected
+                .map(
+                  (b) => b >= 0 && b <= 255
+                      ? HexLookupTables.hexByte(b)
+                      : b.toRadixString(16).padLeft(2, '0').toUpperCase(),
+                )
+                .join(' ');
+    }
     return (
       text: text,
-      byteCount: selected.length,
+      byteCount: high - low + 1,
       fromAscii: selection.fromAscii,
     );
   }

@@ -1,3 +1,5 @@
+import '../../../shared/l10n/l10n.dart';
+
 enum BinEditOperationType { insert, replace, delete, splice }
 
 class BinEditOperation {
@@ -14,11 +16,12 @@ class BinEditOperation {
   final List<int> deltaBytes;
 
   String get label {
+    final isZh = AppL10n.isZh;
     return switch (type) {
-      BinEditOperationType.insert => '插入',
-      BinEditOperationType.replace => '修改',
-      BinEditOperationType.delete => '删除',
-      BinEditOperationType.splice => '替换',
+      BinEditOperationType.insert => isZh ? '插入' : 'Insert',
+      BinEditOperationType.replace => isZh ? '修改' : 'Edit',
+      BinEditOperationType.delete => isZh ? '删除' : 'Delete',
+      BinEditOperationType.splice => isZh ? '替换' : 'Replace',
     };
   }
 }

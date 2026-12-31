@@ -100,8 +100,14 @@ class FluentThemeController extends ChangeNotifier {
   TerminalColorScheme get scheme => activeTheme.toTerminalColorScheme();
 
   /// 构建当前激活的 [FluentThemeData]（带缓存，零动画切换）。
-  FluentThemeData buildThemeData({bool micaActive = false}) =>
-      FluentThemeData.fromWinc(activeTheme, micaActive: micaActive);
+  FluentThemeData buildThemeData({
+    bool micaActive = false,
+    bool softwareRendering = false,
+  }) => FluentThemeData.fromWinc(
+    activeTheme,
+    micaActive: micaActive,
+    softwareRendering: softwareRendering,
+  );
 
   List<WincThemeDefinition> themesForBrightness({required bool dark}) {
     final result = <WincThemeDefinition>[];

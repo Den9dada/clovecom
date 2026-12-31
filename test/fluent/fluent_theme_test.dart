@@ -230,6 +230,50 @@ void main() {
         isNot(equals(baseDay.toTerminalColorScheme().revisionKey)),
       );
     });
+
+    testWidgets('软件渲染模式关闭模糊阴影并注入 MediaQuery.disableAnimations', (
+      tester,
+    ) async {
+      final normal = FluentThemeData.fromWinc(
+        defaultWincTheme(dark: false),
+        softwareRendering: false,
+      );
+      final software = FluentThemeData.fromWinc(
+        defaultWincTheme(dark: false),
+        softwareRendering: true,
+      );
+
+      const sampleShadow = [
+        BoxShadow(color: Color(0x33000000), blurRadius: 8),
+      ];
+      expect(normal.tokens.shadowsOrNull(sampleShadow), isNotNull);
+      expect(software.tokens.shadowsOrNull(sampleShadow), isNull);
+      expect(
+        normal.tokens.motionDuration(const Duration(milliseconds: 140)),
+        const Duration(milliseconds: 140),
+      );
+      expect(
+        software.tokens.motionDuration(const Duration(milliseconds: 140)),
+        Duration.zero,
+      );
+
+      bool? disableAnimations;
+      bool? isSoftware;
+      await tester.pumpWidget(
+        FluentApp(
+          theme: software,
+          home: Builder(
+            builder: (context) {
+              disableAnimations = MediaQuery.of(context).disableAnimations;
+              isSoftware = context.softwareRendering;
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+      expect(disableAnimations, isTrue);
+      expect(isSoftware, isTrue);
+    });
   });
 
   group('WindowsBackdropController', () {

@@ -29,6 +29,9 @@ typedef HistoryRestoreOutcome = ({
   int? fallbackSequence,
 });
 
+/// 调试视口尾锁升降级动作。
+enum TailLayoutAction { none, promote, demote }
+
 /// 调试模式视口导航状态。
 enum DebugViewportMode { liveTail, browsing, dragging, seeking, restoring }
 
@@ -227,6 +230,7 @@ class DebugSessionController extends ChangeNotifier {
 
   static const _pageSize = 160;
   static const _seekPageBytes = 64 * 1024;
+  static const _adjacentPageBytes = 512 * 1024;
 
   final OpenCommunicationSession session;
   final DebugHistorySearchRunner _searchRunner;
@@ -284,7 +288,10 @@ class DebugSessionController extends ChangeNotifier {
   bool _preloading = false;
 
   bool _following = false;
-  bool _dragging = false;
+  bool _tailLayout = false;
+  // 窗口替换只换列表，不修改记录。取消手势时可直接恢复有限的原窗口。
+  ({List<SessionRecord> records, bool skipped})? _dragOrigin;
+  bool get _dragging => _dragOrigin != null;
   bool get draggingHistory => _dragging;
   int? _seekTarget;
   (int, int)? _activeSeekTarget;
@@ -292,6 +299,7 @@ class DebugSessionController extends ChangeNotifier {
   bool _restoring = false;
 
   bool get following => _following;
+  bool get tailLayout => _tailLayout;
   int? get seekTarget => _seekTarget;
   bool get isSeeking => _seeking;
   DebugViewportMode get viewportMode {
@@ -349,15 +357,76 @@ class DebugSessionController extends ChangeNotifier {
       windowRecords.lastOrNull?.sequence == session.latestSequence;
 
   /// 滚动条明确到达末端时无需检查历史覆盖，但仍须尊重自动跟随开关。
-  bool get _autoFollowEnabled => !_disposed && session.display.follow;
+  bool get _autoFollowEnabled => !_disposed && !_paused && session.display.follow;
 
   bool get canResumeFollow => _autoFollowEnabled && !_following && !_dragging;
 
   /// 新手势取代旧的跳转、补页与帧后恢复。拖动时冻结实时窗口。
+  void setTailLayout(bool value) {
+    _tailLayout = value;
+  }
+
+  /// 估算当前行索引是否已超出一屏（兼容 RTT 单包多行文本，防止误降级尾锁）。
+  bool estimateViewportOverflow({
+    required double fontSize,
+    required bool hex,
+    required double? viewportHeight,
+    int unmeasuredViewportRows = 32,
+    double rowPadding = 2.0,
+    int bytesPerRow = 1024,
+  }) {
+    final count = projection.length;
+    if (count == 0) return false;
+    final lineHeight = fontSize * 1.4;
+    if (viewportHeight == null) {
+      if (count >= unmeasuredViewportRows) return true;
+    } else if (count * (lineHeight + rowPadding) > viewportHeight + 1) {
+      return true;
+    }
+
+    final targetHeight = viewportHeight != null
+        ? viewportHeight + 1
+        : unmeasuredViewportRows * (lineHeight + rowPadding);
+    var estimatedHeight = 0.0;
+    final sampleCount = math.min(count, 64);
+    for (var i = count - 1; i >= count - sampleCount; i--) {
+      final row = projection[i];
+      var lines = 1;
+      final packet = row.record.packet;
+      if (packet != null && !hex) {
+        final bytes = packet.bytes;
+        final start = row.start.clamp(0, bytes.length);
+        final end = math.min(bytes.length, start + bytesPerRow);
+        for (var j = start; j < end; j++) {
+          if (bytes[j] == 0x0A) lines++;
+        }
+      }
+      estimatedHeight += lines * lineHeight + rowPadding;
+      if (estimatedHeight > targetHeight) return true;
+    }
+    return false;
+  }
+
+  /// 根据当前尾锁、跟底状态与滚动度量裁决是否升降级 `anchor`。
+  TailLayoutAction evaluateTailTransition({
+    required double minScrollExtent,
+    required double maxScrollExtent,
+  }) {
+    if (!_following) return TailLayoutAction.none;
+    if (!_tailLayout && maxScrollExtent > 0.5) {
+      return TailLayoutAction.promote;
+    }
+    if (_tailLayout && minScrollExtent == 0 && maxScrollExtent == 0) {
+      return TailLayoutAction.demote;
+    }
+    return TailLayoutAction.none;
+  }
+
   void beginHistoryDrag() {
     if (_disposed) return;
-    _dragging = true;
+    _dragOrigin ??= (records: windowRecords, skipped: _skippedReceive);
     _following = false;
+    _tailLayout = false;
     _restoring = false;
     _seekTarget = null;
     invalidateHistoryReads();
@@ -365,10 +434,28 @@ class DebugSessionController extends ChangeNotifier {
 
   /// 明确拖至末端与滚到分页末尾不同，前者无需先补齐历史。
   DebugTailAction endHistoryDrag({required bool atTail}) {
-    _dragging = false;
+    if (!_dragging) return DebugTailAction.none;
+    _dragOrigin = null;
     return atTail && canResumeFollow
         ? DebugTailAction.follow
         : DebugTailAction.none;
+  }
+
+  /// 取消不提交预览。晚到的磁盘页及其帧回调也必须失效。
+  void cancelHistoryDrag() {
+    final origin = _dragOrigin;
+    if (origin == null) return;
+    _dragOrigin = null;
+    discardSeek();
+    if (historyChanged) return;
+    _window.replace(origin.records);
+    _skippedReceive = origin.skipped;
+  }
+
+  void discardSeek() {
+    _seekTarget = null;
+    _restoring = false;
+    invalidateHistoryReads();
   }
 
   /// 帧后重新核对易变状态，防止旧窗口的回调覆盖新的跳转。
@@ -432,6 +519,7 @@ class DebugSessionController extends ChangeNotifier {
     if (_disposed) return;
     _seekTarget = target;
     _following = false;
+    _tailLayout = false;
     invalidateHistoryReads();
   }
 
@@ -496,22 +584,30 @@ class DebugSessionController extends ChangeNotifier {
     return true;
   }
 
-  /// 按滚动条比例发起跳转或返回实时末尾。
-  ({bool returnToLatest, bool started}) beginSeekToFraction(
+  /// 滚动条、点击和无障碍使用同一裁决。只有拖动存在尚未确认的末端预览。
+  DebugSeekAction beginSeekToFraction(
     double fraction, {
     required int first,
     required int last,
+    bool local = false,
   }) {
-    if (_disposed) return (returnToLatest: false, started: false);
+    if (_disposed) return DebugSeekAction.none;
     if (fraction >= 1 && _autoFollowEnabled) {
-      return (returnToLatest: true, started: false);
+      if (!_dragging) return DebugSeekAction.follow;
+      if (!local) {
+        discardSeek();
+        return DebugSeekAction.preview;
+      }
+    }
+    if (local) {
+      if (!_dragging) discardSeek();
+      enterBrowseMode();
+      return DebugSeekAction.move;
     }
     final target = first + ((last - first) * fraction.clamp(0.0, 1.0)).round();
-    if (isActiveSeekTarget(target)) {
-      return (returnToLatest: false, started: false);
-    }
+    if (isActiveSeekTarget(target)) return DebugSeekAction.none;
     requestSeek(target);
-    return (returnToLatest: false, started: true);
+    return DebugSeekAction.seek;
   }
 
   /// 打开或切换会话视口时统一初始化状态机，返回是否需要恢复历史锚点。
@@ -565,7 +661,7 @@ class DebugSessionController extends ChangeNotifier {
   void resetWindow({bool? follow}) {
     if (_disposed) return;
     _seekTarget = null;
-    _dragging = false;
+    _dragOrigin = null;
     _restoring = false;
     _following = follow ?? session.display.follow;
     _resetHistoryState();
@@ -575,7 +671,7 @@ class DebugSessionController extends ChangeNotifier {
   void enterLiveFollow() {
     if (_disposed) return;
     _paused = false;
-    _dragging = false;
+    _dragOrigin = null;
     _seekTarget = null;
     _following = true;
     invalidateHistoryReads();
@@ -663,6 +759,48 @@ class DebugSessionController extends ChangeNotifier {
     }
   }
 
+  Future<SessionHistoryCursorPage> _readAdjacentPage(
+    int cursor, {
+    required bool older,
+    required bool hideReceive,
+  }) {
+    final history = session.history;
+    final first = session.firstLatestSequence;
+    // 向下滚动追上实时数据时，即使记录已经落盘，也不必再读文件和解码。
+    // 缺口、历史轮转和隐藏接收需要磁盘索引，保持原有的分页语义。
+    if (!older &&
+        !hideReceive &&
+        !history.truncated &&
+        first != null &&
+        first <= cursor + 1) {
+      final live = session.latest;
+      final start = cursor + 1 - first;
+      if (start < live.length && live.last.sequence - first + 1 == live.length) {
+        var end = start;
+        var budget = _adjacentPageBytes;
+        while (end < live.length && end - start < _pageSize) {
+          budget -= live[end].cost;
+          if (budget < 0 && end > start) break;
+          end++;
+        }
+        // 保持异步边界，反向滚动或切换会话后仍由调用方放弃过期结果。
+        return Future.value(
+          SessionHistoryCursorPage(
+            live.sublist(start, end),
+            history.oldestPublishedSequence,
+          ),
+        );
+      }
+    }
+    return history.readPage(
+      before: older ? cursor : null,
+      after: older ? null : cursor,
+      limit: _pageSize,
+      byteLimit: _adjacentPageBytes,
+      skipReceiveEdge: hideReceive,
+    );
+  }
+
   /// 按方向加载邻接历史页并按预算裁剪扩展内部窗口。
   Future<HistoryAdjacentOutcome?> loadAdjacentPage({
     required bool older,
@@ -679,11 +817,10 @@ class DebugSessionController extends ChangeNotifier {
     final revision = _revision;
     final history = session.history;
     final hideReceive = session.display.hideReceive;
-    final page = await history.readPage(
-      before: older ? cursor : null,
-      after: older ? null : cursor,
-      limit: _pageSize,
-      skipReceiveEdge: hideReceive,
+    final page = await _readAdjacentPage(
+      cursor,
+      older: older,
+      hideReceive: hideReceive,
     );
     if (_disposed || !isCurrentWindow(revision) || !stillBrowsing()) {
       return null;
@@ -1000,3 +1137,5 @@ class DebugSessionController extends ChangeNotifier {
 }
 
 enum DebugTailAction { none, checkEdges, follow }
+
+enum DebugSeekAction { none, preview, move, seek, follow }

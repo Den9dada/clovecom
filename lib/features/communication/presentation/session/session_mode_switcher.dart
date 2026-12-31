@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 import '../../application/communication_sessions.dart';
 
 /// 会话顶部工具栏的双模式紧凑分段切换控件（`调试 | 终端`）。
@@ -37,7 +38,7 @@ class SessionModeSwitcher extends StatelessWidget {
             _segment(
               context,
               key: ValueKey('session-mode-debug-$sessionId'),
-              label: '调试',
+              label: context.l10n.commModeDebug,
               selected: mode == SessionViewMode.debug,
               left: true,
               onTap: () => onChanged(SessionViewMode.debug),
@@ -45,7 +46,7 @@ class SessionModeSwitcher extends StatelessWidget {
             _segment(
               context,
               key: ValueKey('session-mode-terminal-$sessionId'),
-              label: '终端',
+              label: context.l10n.commModeTerminal,
               selected: mode == SessionViewMode.terminal,
               left: false,
               onTap: () => onChanged(SessionViewMode.terminal),

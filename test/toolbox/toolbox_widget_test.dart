@@ -79,8 +79,8 @@ void main() {
     await tester.pump();
 
     expect(find.text('HxE'), findsWidgets);
-    expect(find.text('BIN拼接'), findsWidgets);
-    expect(find.text('CRC计算'), findsWidgets);
+    expect(find.text('BIN 拼接'), findsWidgets);
+    expect(find.text('CRC 计算'), findsWidgets);
     expect(find.text('HEX/BIN互转'), findsNothing);
     expect(find.text('BIN编辑'), findsNothing);
     expect(find.text('文件转换、编辑与拼接'), findsNothing);
@@ -97,7 +97,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(const FluentApp(home: ToolboxView()));
-    for (final title in ['BIN拼接', 'CRC计算']) {
+    for (final title in ['BIN 拼接', 'CRC 计算']) {
       await tester.tap(find.text(title).first);
       await tester.pumpAndSettle();
       final split = find.byType(ToolSplitView);
@@ -195,7 +195,7 @@ void main() {
     await tester.pumpWidget(const FluentApp(home: ToolboxView()));
     await tester.pump();
 
-    await tester.tap(find.text('BIN拼接').last);
+    await tester.tap(find.text('BIN 拼接').last);
     await tester.pumpAndSettle();
 
     // 点击"新增数据段"直接添加数据段卡片
@@ -212,7 +212,7 @@ void main() {
 
     await tester.tap(find.text('HxE').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('BIN拼接').last);
+    await tester.tap(find.text('BIN 拼接').last);
     await tester.pumpAndSettle();
 
     expect(find.text('大小: 2 B', findRichText: true), findsOneWidget);

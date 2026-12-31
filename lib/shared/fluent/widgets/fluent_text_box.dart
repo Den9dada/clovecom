@@ -11,6 +11,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../l10n/l10n.dart';
 import '../theme/fluent_icons.dart';
 import '../theme/fluent_theme.dart';
 import '../theme/fluent_tokens.dart';
@@ -194,25 +195,26 @@ class _FluentTextBoxState extends State<FluentTextBox>
     final hasSelection = !value.selection.isCollapsed;
     final canEdit = widget.enabled && !widget.readOnly;
 
+    final isZh = AppL10n.isZh;
     final entries = <FluentMenuEntry<String>>[
       if (canEdit && hasSelection && !widget.obscureText)
         FluentMenuItem(
           value: 'cut',
-          label: '剪切',
+          label: isZh ? '剪切' : 'Cut',
           icon: FluentAppIcons.cut,
           onTap: () => editable.cutSelection(SelectionChangedCause.toolbar),
         ),
       if (hasSelection && !widget.obscureText)
         FluentMenuItem(
           value: 'copy',
-          label: '复制',
+          label: isZh ? '复制' : 'Copy',
           icon: FluentAppIcons.copy,
           onTap: () => editable.copySelection(SelectionChangedCause.toolbar),
         ),
       if (canEdit)
         FluentMenuItem(
           value: 'paste',
-          label: '粘贴',
+          label: isZh ? '粘贴' : 'Paste',
           icon: FluentAppIcons.paste,
           onTap: () => editable.pasteText(SelectionChangedCause.toolbar),
         ),
@@ -220,7 +222,7 @@ class _FluentTextBoxState extends State<FluentTextBox>
         const FluentMenuDivider(),
         FluentMenuItem(
           value: 'selectAll',
-          label: '全选',
+          label: isZh ? '全选' : 'Select All',
           icon: FluentAppIcons.selectAll,
           onTap: () => editable.selectAll(SelectionChangedCause.toolbar),
         ),

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 import '../../application/communication_sessions.dart';
 import '../../application/debug_session_controller.dart';
 import 'session_context_menu.dart';
@@ -13,6 +14,7 @@ import 'session_shortcuts.dart';
 enum DebugDisplayToggle { wrap, hideReceive, follow }
 
 List<FluentMenuEntry<void>> buildDebugSessionMenu({
+  AppLocalizations? l10n,
   required OpenCommunicationSession session,
   required DebugSessionController debug,
   required VoidCallback? copy,
@@ -35,26 +37,31 @@ List<FluentMenuEntry<void>> buildDebugSessionMenu({
   final display = session.display;
   final backlog = debug.pausedBacklog;
   final formats = [
-    ('文本', false, false),
+    (l10n?.commFormatText ?? '文本', false, false),
     ('HEX', true, false),
-    ('HEX+ASCII（并排对照）', false, true),
+    (l10n?.commFormatHexAscii ?? 'HEX+ASCII（并排对照）', false, true),
   ];
   return buildSessionContextMenu(
+    l10n: l10n,
     session: session,
     clipboardAndSearchItems: [
-      sessionMenuCommand('复制', copy),
+      sessionMenuCommand(l10n?.commonCopy ?? '复制', copy),
       sessionMenuCommand(
-        debug.searchVisible ? '关闭查找' : '查找 (Ctrl+Shift+F)',
+        debug.searchVisible
+            ? (l10n?.commSearchCloseTooltip ?? '关闭查找')
+            : (l10n?.commMenuFindShortcut ?? '查找 (Ctrl+Shift+F)'),
         toggleSearch,
       ),
       sessionMenuCheck(
-        debug.paused && backlog > 0 ? '暂停显示 (+$backlog)' : '暂停显示',
+        debug.paused && backlog > 0
+            ? (l10n?.commMenuPauseDisplayBacklog(backlog) ?? '暂停显示 (+$backlog)')
+            : (l10n?.commMenuPauseDisplay ?? '暂停显示'),
         debug.paused,
         togglePause,
       ),
     ],
     modeSpecificItems: [
-      sessionSubmenu('显示格式', [
+      sessionSubmenu(l10n?.commMenuDisplayFormat ?? '显示格式', [
         for (final (label, hex, hexAscii) in formats)
           sessionMenuCheck(
             label,
@@ -65,7 +72,7 @@ List<FluentMenuEntry<void>> buildDebugSessionMenu({
             }),
           ),
       ]),
-      sessionSubmenu('文本编码', [
+      sessionSubmenu(l10n?.commMenuTextEncoding ?? '文本编码', [
         for (final encoding in SessionTextEncoding.values)
           sessionMenuCheck(encoding.label, display.encoding == encoding, () {
             if (display.encoding != encoding) {
@@ -73,16 +80,26 @@ List<FluentMenuEntry<void>> buildDebugSessionMenu({
             }
           }),
       ]),
-      sessionSubmenu('分包方式', [
+      sessionSubmenu(l10n?.commMenuFramingMode ?? '分包方式', [
         for (final mode in SessionFramingMode.values)
           sessionMenuCheck(
-            switch (mode) {
-              SessionFramingMode.timeout =>
-                '${mode.label} (${display.frameGapMs}ms)',
-              SessionFramingMode.protocol when frameProtocolName != null =>
-                '${mode.label} ($frameProtocolName)',
-              _ => mode.label,
-            },
+            () {
+              final base = switch (mode) {
+                SessionFramingMode.raw => l10n?.commFramingRaw ?? mode.label,
+                SessionFramingMode.timeout =>
+                  l10n?.commFramingTimeout ?? mode.label,
+                SessionFramingMode.newline =>
+                  l10n?.commFramingNewline ?? mode.label,
+                SessionFramingMode.protocol =>
+                  l10n?.commFramingProtocol ?? mode.label,
+              };
+              return switch (mode) {
+                SessionFramingMode.timeout => '$base (${display.frameGapMs}ms)',
+                SessionFramingMode.protocol when frameProtocolName != null =>
+                  '$base ($frameProtocolName)',
+                _ => base,
+              };
+            }(),
             display.framing == mode,
             () {
               if (mode == SessionFramingMode.protocol &&
@@ -96,14 +113,14 @@ List<FluentMenuEntry<void>> buildDebugSessionMenu({
         const FluentMenuDivider(),
         FluentMenuItem<void>(
           key: const ValueKey('session-framing-select-protocol'),
-          label: '选择解析协议...',
+          label: l10n?.commMenuSelectParserProtocol ?? '选择解析协议…',
           onTap: () => unawaited(chooseProtocol()),
         ),
         FluentMenuEditableItem<void>(
           key: const ValueKey('session-framing-custom-timeout'),
           inputKey: const ValueKey('session-framing-timeout-input'),
           submitKey: const ValueKey('session-framing-timeout-save'),
-          label: '超时时间',
+          label: l10n?.commMenuTimeoutLabel ?? '超时时间',
           value: '${display.frameGapMs}',
           suffix: 'ms',
           keyboardType: TextInputType.number,
@@ -111,19 +128,19 @@ List<FluentMenuEntry<void>> buildDebugSessionMenu({
           onSubmit: updateFrameGap,
         ),
       ]),
-      sessionSubmenu('视图选项', [
+      sessionSubmenu(l10n?.commMenuViewOptions ?? '视图选项', [
         sessionMenuCheck(
-          '自动换行',
+          l10n?.commMenuWordWrap ?? '自动换行',
           display.wrap,
           () => toggleDisplay(DebugDisplayToggle.wrap),
         ),
         sessionMenuCheck(
-          '隐藏接收',
+          l10n?.commMenuHideReceive ?? '隐藏接收',
           display.hideReceive,
           () => toggleDisplay(DebugDisplayToggle.hideReceive),
         ),
         sessionMenuCheck(
-          '跟随最新数据',
+          l10n?.commMenuFollowLatest ?? '跟随最新数据',
           display.follow,
           () => toggleDisplay(DebugDisplayToggle.follow),
         ),
@@ -137,11 +154,12 @@ List<FluentMenuEntry<void>> buildDebugSessionMenu({
         session: session,
         format: format,
         isMounted: isMounted,
+        l10n: l10n,
       ),
     ),
     clearItems: [
       sessionMenuCommand(
-        '清空会话历史',
+        l10n?.commMenuClearSession ?? '清空会话',
         () => unawaited(clearHistory()),
         shortcut: showClearShortcut ? SessionShortcuts.clear : null,
       ),

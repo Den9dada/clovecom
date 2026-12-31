@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'byte_source.dart';
 import 'hex_text_parser.dart';
 
 /// 填充选区单轮覆写方式。
@@ -56,6 +57,30 @@ class BinFillPattern {
     BinFillPass.hex('FF'),
     BinFillPass.random(minByte: 0, maxByte: 255),
   ];
+
+  /// 稀疏文档的固定模式只保存一个周期，随机结果仍逐字节生成。
+  static List<int> forSelection({
+    required int length,
+    required List<BinFillPass> passes,
+    required bool sparse,
+  }) {
+    if (!sparse || length <= 0 || passes.isEmpty) {
+      return generate(length: length, passes: passes);
+    }
+    // 复用所有轮次的校验与错误文案，前面各轮不影响最后一轮的内容。
+    generate(length: 1, passes: passes);
+    final last = passes.last;
+    if (last.kind == BinFillPassKind.hexPattern) {
+      return SparseBytes.repeated(
+        length,
+        HexTextParser.parseBytes(last.hexPattern),
+      );
+    }
+    if (last.minByte == last.maxByte) {
+      return SparseBytes.repeated(length, [last.minByte]);
+    }
+    return generate(length: length, passes: [last]);
+  }
 
   /// 校验全部轮次并按顺序生成指定长度的最终覆写字节序列。
   static Uint8List generate({

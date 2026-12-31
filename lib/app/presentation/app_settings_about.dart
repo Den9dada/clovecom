@@ -23,6 +23,7 @@ class _AboutState extends State<_About> {
   }
 
   Widget _content(BuildContext context, AppUpdateController? controller) {
+    final l10n = context.l10n;
     final tokens = context.tokens;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -44,7 +45,7 @@ class _AboutState extends State<_About> {
                 excludeFromSemantics: true,
               ),
               Text(
-                'CloveCOM',
+                l10n.appTitle,
                 style: fluentText(
                   size: 20,
                   weight: FontWeight.w500,
@@ -52,44 +53,56 @@ class _AboutState extends State<_About> {
                 ),
               ),
               Text(
-                '版本 ${controller?.currentVersion ?? '—'}',
+                l10n.aboutVersionLabel(
+                  controller?.currentVersion?.toString() ?? '—',
+                ),
                 style: TextStyle(color: tokens.textSecondary),
               ),
             ],
           ),
         ),
         if (controller != null)
-          _updates(controller)
+          _updates(context, controller)
         else
-          const _Group('更新', [
-            Padding(padding: EdgeInsets.all(14), child: Text('当前环境暂不支持应用更新。')),
+          _Group(l10n.aboutGroupUpdates, [
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Text(l10n.aboutUpdatesUnsupported),
+            ),
           ]),
-        const _Group('链接', [
-          _ProjectLink('更新日志', '查看', '/tree/master/changelog'),
-          _ProjectLink('GitHub', 'Den9dada/clovecom', ''),
+        _Group(l10n.aboutGroupLinks, [
+          _ProjectLink(
+            l10n.aboutLinkChangelog,
+            l10n.aboutLinkView,
+            '/tree/master/changelog',
+          ),
+          const _ProjectLink('GitHub', 'Den9dada/clovecom', ''),
         ]),
       ],
     );
   }
 
-  Widget _updates(AppUpdateController controller) {
+  Widget _updates(BuildContext context, AppUpdateController controller) {
+    final l10n = context.l10n;
     final interval = controller.checkInterval;
     final enabled = interval != AppUpdateInterval.disabled;
     final phase = controller.phase;
     final version = controller.result?.feed?.version;
+    final versionText = version?.toString() ?? '';
     final status = switch (phase) {
-      AppUpdatePhase.ready => '版本 $version 已通过校验，请保存工作后重启安装。',
-      AppUpdatePhase.restarting => '正在重启并安装版本 $version…',
-      AppUpdatePhase.available => '发现新版本 $version',
-      AppUpdatePhase.downloading => '正在下载版本 $version',
-      AppUpdatePhase.checking => '正在检查新版本…',
-      AppUpdatePhase.idle when controller.result == null => '手动检查 CloveCOM 新版本',
+      AppUpdatePhase.ready => l10n.updateStatusReady(versionText),
+      AppUpdatePhase.restarting => l10n.updateStatusRestarting(versionText),
+      AppUpdatePhase.available => l10n.updateStatusAvailable(versionText),
+      AppUpdatePhase.downloading => l10n.updateStatusDownloading(versionText),
+      AppUpdatePhase.checking => l10n.updateStatusChecking,
+      AppUpdatePhase.idle when controller.result == null =>
+        l10n.updateStatusManual,
       AppUpdatePhase.idle =>
-        version == null ? '暂无可用的正式发行版。' : 'CloveCOM 已是最新版本',
+        version == null ? l10n.updateStatusNoRelease : l10n.updateStatusLatest,
     };
-    return _Group('更新', [
+    return _Group(l10n.aboutGroupUpdates, [
       _SettingRow(
-        '自动检查更新',
+        l10n.updateAutoCheckTitle,
         Row(
           mainAxisSize: MainAxisSize.min,
           spacing: 12,
@@ -105,13 +118,16 @@ class _AboutState extends State<_About> {
                   items: [
                     for (final option in AppUpdateInterval.values)
                       if (option != AppUpdateInterval.disabled)
-                        FluentComboItem(value: option, label: option.label),
+                        FluentComboItem(
+                          value: option,
+                          label: appUpdateIntervalLabel(option, l10n: l10n),
+                        ),
                   ],
                   onChanged: controller.setCheckInterval,
                 ),
               ),
             Semantics(
-              label: '自动检查更新',
+              label: l10n.updateAutoCheckTitle,
               child: FluentToggleSwitch(
                 key: const ValueKey('app-update-auto'),
                 value: enabled,
@@ -128,20 +144,22 @@ class _AboutState extends State<_About> {
           ],
         ),
         detail: enabled
-            ? '启动时及每隔${interval.label}检查，有新版本时在状态栏提示'
-            : '已关闭自动检查，仍可手动检查更新',
+            ? l10n.updateAutoCheckEnabledDetail(
+                appUpdateIntervalLabel(interval, l10n: l10n),
+              )
+            : l10n.updateAutoCheckDisabledDetail,
       ),
       _SettingRow(
-        '软件更新',
+        l10n.updateSoftwareTitle,
         FluentButton(
           key: const ValueKey('app-update-check-button'),
           label: switch (phase) {
-            AppUpdatePhase.idle => '检查更新',
-            AppUpdatePhase.checking => '正在检查…',
-            AppUpdatePhase.available => '下载更新',
-            AppUpdatePhase.ready => '重启安装',
-            AppUpdatePhase.downloading ||
-            AppUpdatePhase.restarting => appUpdateLabel(controller),
+            AppUpdatePhase.idle => l10n.updateCheckButton,
+            AppUpdatePhase.checking => l10n.updateCheckingButton,
+            AppUpdatePhase.available => l10n.updateDownloadButton,
+            AppUpdatePhase.ready => l10n.updateRestartInstallButton,
+            AppUpdatePhase.downloading || AppUpdatePhase.restarting =>
+              appUpdateLabel(controller, l10n: l10n),
           },
           variant: controller.visible
               ? FluentButtonVariant.accent
@@ -168,7 +186,7 @@ class _AboutState extends State<_About> {
       if (controller.error case final error?)
         Padding(
           padding: const EdgeInsets.all(12),
-          child: FluentErrorMessage(appUpdateError(error)),
+          child: FluentErrorMessage(appUpdateError(error, l10n: l10n)),
         ),
     ]);
   }
@@ -180,7 +198,8 @@ class _ProjectLink extends StatelessWidget {
   final String caption;
   final String path;
 
-  Future<void> _open() async {
+  Future<void> _open(BuildContext context) async {
+    final l10n = context.l10n;
     final url = 'https://github.com/Den9dada/clovecom$path';
     try {
       final launcher = Platform.isWindows
@@ -190,13 +209,16 @@ class _ProjectLink extends StatelessWidget {
           : 'xdg-open';
       await Process.start(launcher, [url], mode: ProcessStartMode.detached);
     } on ProcessException {
-      showFluentToast('无法打开链接：$url', kind: FluentToastKind.error);
+      showFluentToast(
+        l10n.aboutOpenLinkFailed(url),
+        kind: FluentToastKind.error,
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) => FluentInteraction(
-    onTap: _open,
+    onTap: () => _open(context),
     showBorder: false,
     semanticsButton: true,
     child: _SettingRow(

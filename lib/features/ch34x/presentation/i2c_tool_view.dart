@@ -6,9 +6,11 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
 import '../../../shared/workbench/page_module_host.dart';
 import '../../../shared/workbench/page_module_id.dart';
 import '../../../shared/workbench/status_bar_service.dart';
+import '../../../shared/workbench/workspace_surface.dart';
 import '../application/ch341_service_base.dart';
 import '../application/i2c_tool_viewmodel.dart';
 import 'widgets/i2c_device_bar.dart';
@@ -58,7 +60,8 @@ class _I2cToolViewState extends State<I2cToolView> {
               child: Stack(
                 children: [
                   ColoredBox(
-                    color: tokens.bgPanel,
+                    color: WorkspaceSurface.fill(context, tokens.bgPanel),
+                    isAntiAlias: false,
                     child: Column(
                       children: [
                         Consumer<I2cToolViewModel>(
@@ -71,20 +74,20 @@ class _I2cToolViewState extends State<I2cToolView> {
                             final next = int.tryParse(id) ?? 0;
                             setState(() => _cur = next);
                           },
-                          items: const [
+                          items: [
                             FluentSubTabItem(
                               id: '0',
-                              label: 'Register',
+                              label: context.l10n.ch34xTabRegister,
                               icon: FluentAppIcons.table,
                             ),
                             FluentSubTabItem(
                               id: '1',
-                              label: 'New Register',
+                              label: context.l10n.ch34xTabNewRegister,
                               icon: FluentAppIcons.documentAdd,
                             ),
                             FluentSubTabItem(
                               id: '2',
-                              label: 'Transform',
+                              label: context.l10n.ch34xTabTransform,
                               icon: FluentAppIcons.swapHorizontal,
                             ),
                           ],
@@ -149,7 +152,7 @@ class _I2cToolViewState extends State<I2cToolView> {
                   ),
                   const SizedBox(height: FluentSpacing.s12),
                   Text(
-                    '松开以加载寄存器映射',
+                    context.l10n.ch34xDropHint,
                     style: fluentText(
                       size: FluentFontSizes.headingSm,
                       weight: FontWeight.w600,
@@ -158,7 +161,7 @@ class _I2cToolViewState extends State<I2cToolView> {
                   ),
                   const SizedBox(height: FluentSpacing.s4),
                   Text(
-                    '支持 .xlsx 格式',
+                    context.l10n.ch34xDropFormatHint,
                     style: fluentText(
                       size: FluentFontSizes.bodyMd,
                       color: tokens.textSecondary,
@@ -221,13 +224,15 @@ class _I2cStatusBinderState extends State<_I2cStatusBinder> {
   }
 
   void _updateStatus() {
+    if (!mounted) return;
+    final l10n = context.l10n;
     final vm = _vm;
     final tokens = context.fluentTokens;
     if (!vm.driverLoaded) {
       context.read<StatusBarService?>()?.update(
         PageModuleId.ch34x,
         StatusBarInfo(
-          text: 'CH341 驱动未加载',
+          text: l10n.ch34xDriverNotLoaded,
           icon: FluentAppIcons.error,
           color: tokens.statusError,
         ),
@@ -241,7 +246,9 @@ class _I2cStatusBinderState extends State<_I2cStatusBinder> {
       context.read<StatusBarService?>()?.update(
         PageModuleId.ch34x,
         StatusBarInfo(
-          text: '已连接 ${dev?.description ?? "CH341 #${vm.selectedDeviceIndex}"}',
+          text: l10n.ch34xConnectedDevice(
+            dev?.description ?? 'CH341 #${vm.selectedDeviceIndex}',
+          ),
           icon: FluentAppIcons.checkCircleFilled,
           color: tokens.statusSuccess,
         ),
@@ -252,7 +259,9 @@ class _I2cStatusBinderState extends State<_I2cStatusBinder> {
     context.read<StatusBarService?>()?.update(
       PageModuleId.ch34x,
       StatusBarInfo(
-        text: count > 0 ? '就绪 — $count 个设备可用' : '就绪 — 未检测到设备',
+        text: count > 0
+            ? l10n.ch34xReadyWithDevices(count)
+            : l10n.ch34xReadyNoDevice,
         icon: FluentAppIcons.circleOutlined,
       ),
     );

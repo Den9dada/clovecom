@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:math' as math;
 
+import 'package:clovecom_core/shared/binary/byte_source.dart';
 import 'package:clovecom_core/shared/binary/hex_lookup_tables.dart';
 import 'package:flutter/gestures.dart'
     show
@@ -18,6 +19,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 import '../../domain/hex_ascii_line_formatter.dart';
 
 /// 闭区间字节选区 `[start, end]`（`start <= end`）。
@@ -168,6 +170,7 @@ class HexAsciiViewer extends StatefulWidget {
     this.highlightedTextRanges = const [],
     this.highlightTextColor,
     this.overlayHighlightRanges = const [],
+    this.showAddressHoles = false,
     this.controller,
     this.scrollController,
     this.showVerticalScrollbar = true,
@@ -184,8 +187,11 @@ class HexAsciiViewer extends StatefulWidget {
   /// 需要仅高亮文本色（不绘制背景）的字节闭区间列表（如 BIN 拼接自动填充字节）。
   final List<HexByteRange> highlightedTextRanges;
 
-  /// [highlightedTextRanges] 使用的文本高亮色；为 null 时默认取 `tokens.statusWarning`。
+  /// [highlightedTextRanges] 使用的文本高亮色，默认为主题警告色。
   final Color? highlightTextColor;
+
+  /// 只标记地址空洞的占位值，所有有效数据沿用普通字节样式。
+  final bool showAddressHoles;
 
   /// 需要柔和底色与底边强调线高亮的字节区间（如覆盖模式写入的补丁字节）。
   final List<HexColoredByteRange> overlayHighlightRanges;
@@ -375,10 +381,21 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
     final tokens = context.fluentTokens;
     final addrColor = tokens.accentPrimary;
     final highlightColor = widget.highlightTextColor ?? tokens.statusWarning;
+    var holeColor = widget.showAddressHoles ? tokens.textMuted : null;
+    // 自定义主题颜色冲突时只调整占位值，保留有效数据的正常样式。
+    if (holeColor == tokens.textPrimary) {
+      holeColor = tokens.accentPrimary != tokens.textPrimary
+          ? tokens.accentPrimary
+          : tokens.statusWarning;
+    }
+    final bytes = widget.bytes;
+    final showLegend =
+        holeColor != null && bytes is SparseBytes && bytes.hasHoles;
     final style = _mono(context);
     if (_cache?.monoStyle != style ||
         _cache?.hexColor != tokens.textPrimary ||
         _cache?.addressColor != addrColor ||
+        _cache?.holeColor != holeColor ||
         _cache?.highlightColor != highlightColor) {
       _cache?.dispose();
       _cachedCharW = null;
@@ -387,6 +404,7 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
         asciiColor: tokens.textPrimary,
         addressColor: addrColor,
         highlightColor: highlightColor,
+        holeColor: holeColor,
         monoStyle: style,
       );
     }
@@ -405,7 +423,12 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
       child: FluentCard(
         padding: EdgeInsets.zero,
         child: ClipRRect(
-          borderRadius: FluentRadius.overlayBorder,
+          borderRadius: tokens.softwareRendering
+              ? BorderRadius.zero
+              : FluentRadius.overlayBorder,
+          clipBehavior: tokens.softwareRendering
+              ? Clip.hardEdge
+              : Clip.antiAlias,
           child: LayoutBuilder(
             builder: (context, constraints) {
               final asciiWidth = (_bytesPerLine * charW + _gap).clamp(
@@ -501,10 +524,45 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
                 children: [
                   header,
                   Expanded(child: body),
+                  if (showLegend) _sparseLegend(context, tokens),
                 ],
               );
             },
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _sparseLegend(BuildContext context, FluentDesignTokens tokens) {
+    final l10n = context.l10n;
+    return Container(
+      alignment: Alignment.centerLeft,
+      padding: const EdgeInsets.symmetric(
+        horizontal: _hPad,
+        vertical: FluentSpacing.s6,
+      ),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: tokens.borderSubtle)),
+      ),
+      child: FluentTooltip(
+        message: l10n.hxeAddressHoleTooltip,
+        preferBelow: false,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('FF', style: _cache!.hexHoleTP!.text!.style),
+            const SizedBox(width: FluentSpacing.s6),
+            Flexible(
+              child: Text(
+                l10n.hxeAddressHoleLegend,
+                style: fluentText(
+                  size: FluentFontSizes.bodySm,
+                  color: tokens.textSecondary,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -674,26 +732,28 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
             if (widget.boundaries.isNotEmpty)
               Positioned.fill(
                 child: IgnorePointer(
-                  child: ClipRect(
-                    child: AnimatedBuilder(
-                      animation: _scrollCtrl,
-                      builder: (context, _) => CustomPaint(
-                        painter: _HexBoundaryLabelsPainter(
-                          boundaries: widget.boundaries,
-                          scrollOffset: _scrollCtrl.hasClients
-                              ? _scrollCtrl.offset
-                              : 0.0,
-                          lineHeight: _lineHeight,
-                          bytesPerLine: _bytesPerLine,
-                          labelX:
-                              _hPad +
-                              _addressColWidth +
-                              _gap +
-                              (_bytesPerLine * 3 - 1) * charW +
-                              charW * 3 +
-                              _bytesPerLine * charW +
-                              12,
-                          totalBytes: widget.bytes.length,
+                  child: RepaintBoundary(
+                    child: ClipRect(
+                      child: AnimatedBuilder(
+                        animation: _scrollCtrl,
+                        builder: (context, _) => CustomPaint(
+                          painter: _HexBoundaryLabelsPainter(
+                            boundaries: widget.boundaries,
+                            scrollOffset: _scrollCtrl.hasClients
+                                ? _scrollCtrl.offset
+                                : 0.0,
+                            lineHeight: _lineHeight,
+                            bytesPerLine: _bytesPerLine,
+                            labelX:
+                                _hPad +
+                                _addressColWidth +
+                                _gap +
+                                (_bytesPerLine * 3 - 1) * charW +
+                                charW * 3 +
+                                _bytesPerLine * charW +
+                                12,
+                            totalBytes: widget.bytes.length,
+                          ),
                         ),
                       ),
                     ),
@@ -803,7 +863,7 @@ class _HexAsciiViewerState extends State<HexAsciiViewer> {
 
   Widget _empty(BuildContext c, FluentDesignTokens tokens) => Center(
     child: Text(
-      '拖入或导入文件后显示 HEX/ASCII 数据',
+      c.l10n.toolboxHexViewerEmpty,
       style: fluentText(
         size: FluentFontSizes.bodyMd,
         color: tokens.textSecondary,
@@ -1176,9 +1236,11 @@ class HexPainterCache {
   static const int _maxAddressCache = 256;
 
   final Color hexColor, asciiColor, addressColor, highlightColor;
+  final Color? holeColor;
   final TextStyle monoStyle;
   final TextStyle _addressStyle;
   final List<TextPainter> hexTP, ascTP, hexHighlightTP, ascHighlightTP;
+  final TextPainter? hexHoleTP, ascHoleTP;
   final LinkedHashMap<String, TextPainter> _addrCache = LinkedHashMap();
 
   HexPainterCache({
@@ -1186,8 +1248,19 @@ class HexPainterCache {
     required this.asciiColor,
     required this.addressColor,
     required this.highlightColor,
+    this.holeColor,
     required this.monoStyle,
   }) : _addressStyle = monoStyle.copyWith(color: addressColor),
+       hexHoleTP = _holePainter(
+         HexLookupTables.hexTable[0xFF],
+         monoStyle,
+         holeColor,
+       ),
+       ascHoleTP = _holePainter(
+         HexLookupTables.asciiTable[0xFF],
+         monoStyle,
+         holeColor,
+       ),
        hexTP = List<TextPainter>.generate(256, (i) {
          final tp = TextPainter(
            text: TextSpan(
@@ -1235,6 +1308,18 @@ class HexPainterCache {
          return tp;
        }, growable: false);
 
+  // 空洞只有 FF 和对应的 ASCII 占位字符，无需再缓存两套 256 个字形。
+  static TextPainter? _holePainter(String text, TextStyle style, Color? color) {
+    if (color == null) return null;
+    return TextPainter(
+      text: TextSpan(
+        text: text,
+        style: style.copyWith(color: color),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+  }
+
   TextPainter addressPainter(String label) {
     final existing = _addrCache.remove(label);
     if (existing != null) {
@@ -1254,6 +1339,8 @@ class HexPainterCache {
   }
 
   void dispose() {
+    hexHoleTP?.dispose();
+    ascHoleTP?.dispose();
     for (final painter in hexTP) {
       painter.dispose();
     }
@@ -1326,9 +1413,6 @@ class HexEditorPainter extends CustomPainter {
     return false;
   }
 
-  int _byte(int index) =>
-      (index == cursorOffset ? draftByte ?? bytes[index] : bytes[index]) & 0xFF;
-
   @override
   void paint(Canvas cv, Size sz) {
     if (sz.width <= 0 || bytes.isEmpty) return;
@@ -1398,7 +1482,6 @@ class HexEditorPainter extends CustomPainter {
     final rowSelEnd = rowSelStart >= 0 ? math.min(selectionEnd, end - 1) : -1;
     final hasRowSelection = rowSelStart >= 0 && rowSelEnd >= rowSelStart;
     Paint? selectionPaint;
-    Paint? cursorFillPaint;
     if (hasRowSelection) {
       selectionPaint = Paint()..color = cursorColor.withValues(alpha: 0.2);
       final selLeftCol = rowSelStart - bo;
@@ -1427,14 +1510,28 @@ class HexEditorPainter extends CustomPainter {
       );
     }
 
+    // 每个可见字节只查一次片段，HEX 和 ASCII 共享数据来源与着色结果。
+    final source = bytes;
+    final sparse =
+        cache.holeColor != null && source is SparseBytes && source.hasHoles
+        ? source
+        : null;
     var x = hStart;
+    var asciiX = aStart;
     for (var i = bo; i < end; i++) {
-      final b = _byte(i);
       if (i == cursorOffset) {
-        cursorFillPaint ??= Paint()..color = cursorColor.withValues(alpha: 0.28);
+        final cursorFillPaint = Paint()
+          ..color = cursorColor.withValues(alpha: 0.28);
         cv.drawRRect(
           RRect.fromRectAndRadius(
             Rect.fromLTWH(x, y + 2, _cellW, lineHeight - 4),
+            const Radius.circular(FluentRadius.sm),
+          ),
+          cursorFillPaint,
+        );
+        cv.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(asciiX, y + 2, _cw, lineHeight - 4),
             const Radius.circular(FluentRadius.sm),
           ),
           cursorFillPaint,
@@ -1450,30 +1547,27 @@ class HexEditorPainter extends CustomPainter {
           );
         }
       }
-      final tp = _isHighlighted(i) ? cache.hexHighlightTP[b] : cache.hexTP[b];
-      tp.paint(
-        cv,
-        Offset(x + (_cellW - tp.width) / 2, y + (lineHeight - tp.height) / 2),
-      );
-      x += _cellW + _cw;
-    }
-
-    x = aStart;
-    for (var i = bo; i < end; i++) {
-      if (i == cursorOffset) {
-        cursorFillPaint ??= Paint()..color = cursorColor.withValues(alpha: 0.28);
-        cv.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromLTWH(x, y + 2, _cw, lineHeight - 4),
-            const Radius.circular(FluentRadius.sm),
-          ),
-          cursorFillPaint,
-        );
+      // 仅无数据的地址返回 null，草稿和有效字节（包括 FF）均按原样显示。
+      final draft = i == cursorOffset ? draftByte : null;
+      final value =
+          draft ?? (sparse == null ? source[i] : sparse.dataByteAt(i));
+      final TextPainter hex, ascii;
+      if (value == null) {
+        hex = cache.hexHoleTP!;
+        ascii = cache.ascHoleTP!;
+      } else {
+        final b = value & 0xFF;
+        final highlight = _isHighlighted(i);
+        hex = highlight ? cache.hexHighlightTP[b] : cache.hexTP[b];
+        ascii = highlight ? cache.ascHighlightTP[b] : cache.ascTP[b];
       }
-      final b = _byte(i);
-      final tp = _isHighlighted(i) ? cache.ascHighlightTP[b] : cache.ascTP[b];
-      tp.paint(cv, Offset(x, y + (lineHeight - tp.height) / 2));
-      x += _cw;
+      hex.paint(
+        cv,
+        Offset(x + (_cellW - hex.width) / 2, y + (lineHeight - hex.height) / 2),
+      );
+      ascii.paint(cv, Offset(asciiX, y + (lineHeight - ascii.height) / 2));
+      x += _cellW + _cw;
+      asciiX += _cw;
     }
 
     if (boundaries.isNotEmpty) {

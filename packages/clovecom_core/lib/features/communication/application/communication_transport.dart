@@ -26,11 +26,12 @@ export 'rtt/rtt_device_catalog.dart'
         RttTargetDeviceInfo,
         decodeJlinkCoreName;
 export 'rtt/rtt_runtime_contract.dart'
-    show RttRuntimeAction, RttRuntimePatch, RttRuntimeSnapshot;
+    show RttRuntimeAction, RttRuntimePatch, RttRuntimeSnapshot, RttChannelSelection, RttChannels, RttChannelStatus;
 export 'rtt/rtt_session_transport.dart'
     show
         RttBackendActionResult,
         RttBackendAdapter,
+        RttBackendInput,
         RttBackendFailure,
         RttSessionTransport;
 export 'transport_contract.dart';

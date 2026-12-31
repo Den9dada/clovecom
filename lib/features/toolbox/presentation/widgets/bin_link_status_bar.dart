@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 
 class BinLinkStatusBar extends StatelessWidget {
   const BinLinkStatusBar({
@@ -24,6 +25,7 @@ class BinLinkStatusBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
     final hasError = errorMessage != null && errorMessage!.isNotEmpty;
     final labelStyle = fluentText(
@@ -47,13 +49,22 @@ class BinLinkStatusBar extends StatelessWidget {
               color: hasError ? tokens.statusError : tokens.accentPrimary,
             ),
             const SizedBox(width: 6),
-            Text(hasError ? '错误' : '就绪', style: labelStyle),
+            Text(
+              hasError ? l10n.binLinkStateError : l10n.binLinkStateReady,
+              style: labelStyle,
+            ),
             const SizedBox(width: 12),
-            Text('分段: $enabledCount/$segmentCount', style: labelStyle),
+            Text(
+              l10n.binLinkStatusSegments(enabledCount, segmentCount),
+              style: labelStyle,
+            ),
             const SizedBox(width: 12),
-            Text('已用: $usedFormatted', style: labelStyle),
+            Text(l10n.binLinkStatusUsed(usedFormatted), style: labelStyle),
             const SizedBox(width: 12),
-            Text('填充: $paddingFormatted', style: labelStyle),
+            Text(
+              l10n.binLinkStatusPadding(paddingFormatted),
+              style: labelStyle,
+            ),
             const SizedBox(width: 12),
             Text(
               'CRC32: $outputCrc32Hex',
@@ -64,7 +75,9 @@ class BinLinkStatusBar extends StatelessWidget {
             ),
             const SizedBox(width: 12),
             FluentTag(
-              label: hasConflict ? '检测到重叠' : '无冲突',
+              label: hasConflict
+                  ? l10n.binLinkConflictDetected
+                  : l10n.binLinkNoConflict,
               variant: hasConflict
                   ? FluentTagVariant.error
                   : FluentTagVariant.brand,

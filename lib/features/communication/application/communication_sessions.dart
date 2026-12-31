@@ -5,6 +5,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../../../shared/l10n/l10n.dart';
+
 import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
 
 import '../../protocol_editor/protocol_editor.dart';
@@ -356,6 +358,8 @@ class OpenCommunicationSession extends ChangeNotifier {
   final String id;
   final _RecentInput _input;
   final SessionDisplay display;
+  final _sessionNotices = StreamController<String>.broadcast();
+  Stream<String> get sessionNotices => _sessionNotices.stream;
   late final SessionHistory history;
   late final VoidCallback _stopObserving;
   static const _receiveBatch = 128;
@@ -597,6 +601,14 @@ class OpenCommunicationSession extends ChangeNotifier {
   /// 通知观察该会话的视图刷新显示配置投影（例如外部协议删除触发回退时）。
   void notifyDisplayChanged() => _changed();
 
+  /// 向当前会话数据区追加一条系统/烧录日志行（不计入收发字节统计，同时广播给调试与终端模式）。
+  void appendNotice(String message) {
+    if (_closed || message.isEmpty) return;
+    _recordAtReceiveBoundary(notice: message);
+    if (!_sessionNotices.isClosed) _sessionNotices.add(message);
+    _changed();
+  }
+
   void _resetStatistics() {
     _statisticsStart = _input.next;
     missedInputPackets = 0;
@@ -650,6 +662,7 @@ class OpenCommunicationSession extends ChangeNotifier {
     _latestSnapshot = null;
     _traffic.clear();
     draft = '';
+    unawaited(_sessionNotices.close());
     dispose();
     await history.close();
   }
@@ -757,8 +770,12 @@ class CommunicationSessions extends ChangeNotifier {
         _changed();
         emitNotice(
           unbound == 1
-              ? '所用解析协议「${event.name}」已删除，已恢复默认显示'
-              : '所用解析协议「${event.name}」已删除，$unbound 个会话已恢复默认显示',
+              ? (AppL10n.isZh
+                    ? '所用解析协议「${event.name}」已删除，已恢复默认显示'
+                    : 'Parser protocol "${event.name}" was deleted; restored default view')
+              : (AppL10n.isZh
+                    ? '所用解析协议「${event.name}」已删除，$unbound 个会话已恢复默认显示'
+                    : 'Parser protocol "${event.name}" was deleted; restored default view for $unbound session(s)'),
           kind: CommunicationNoticeKind.warning,
         );
       }
@@ -774,7 +791,9 @@ class CommunicationSessions extends ChangeNotifier {
 
     if (clearedExtensions > 0) {
       emitNotice(
-        '协议「${event.name}」已删除，$clearedExtensions 个会话扩展区已重置协议选择',
+        AppL10n.isZh
+            ? '协议「${event.name}」已删除，$clearedExtensions 个会话扩展区已重置协议选择'
+            : 'Protocol "${event.name}" was deleted; reset selection in $clearedExtensions session(s)',
         kind: CommunicationNoticeKind.warning,
       );
     }
@@ -1206,8 +1225,8 @@ class CommunicationSessions extends ChangeNotifier {
 
   Future<void> close(String id) async {
     if (!_opened.containsKey(id)) return;
-    if (runtime.connectionFor(id) case final connection?
-        when !connection.completelyClosed) {
+    // 即使失焦释放已经关完链路，也要撤销回焦恢复和临时通道选择。
+    if (runtime.connectionFor(id) != null) {
       await runtime.closeConnection(id);
     }
     await _removeTab(id);

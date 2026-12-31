@@ -24,6 +24,19 @@ void main() {
 
   File file(String name) => File('${directory.path}/$name');
 
+  test('批量导入从现有片段对齐末尾开始，并按实际长度递增地址', () async {
+    final vm = BinLinkViewModel();
+    addTearDown(vm.dispose);
+    await vm.addManualHex(addressText: '2', hexText: '01');
+    vm.updateSegmentAlignment(0, 8);
+    final first = await file('one.bin').writeAsBytes([1, 2, 3]);
+    final empty = await file('empty.bin').writeAsBytes([]);
+    final last = await file('last.bin').writeAsBytes([4]);
+    await vm.importPaths([first.path, empty.path, last.path]);
+    expect(vm.segments.map((s) => s.address), [2, 8, 11, 11]);
+    expect(vm.previewBytes.skip(8), [1, 2, 3, 4]);
+  });
+
   test('CRC 合并大文件并应用最新预设，复用已解析的预览', () async {
     final bytes = Uint8List(256 * 1024)..fillRange(0, 256 * 1024, 0xAA);
     final first = await file('a.bin').writeAsBytes(bytes);

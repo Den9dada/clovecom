@@ -7,6 +7,7 @@ import 'package:clovecom_core/shared/transport/connection_definition.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 import '../../application/communication_sessions.dart';
 
 /// 28px `SessionToolbar` 中的紧凑 RTT 运行时下拉胶囊与 `FluentFlyout` 浮层。
@@ -50,11 +51,16 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
   void didUpdateWidget(covariant RttToolbarFlyoutButton oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.connection.connected != widget.connection.connected ||
-        oldWidget.session.id != widget.session.id) {
-      if (_connected) {
-        unawaited(_refreshRuntime());
-      } else {
-        _snapshot = null;
+        oldWidget.session.id != widget.session.id ||
+        oldWidget.connection.definition.rtt?.releaseProbeOnBlur !=
+            widget.connection.definition.rtt?.releaseProbeOnBlur) {
+      if (oldWidget.connection.connected != widget.connection.connected ||
+          oldWidget.session.id != widget.session.id) {
+        if (_connected) {
+          unawaited(_refreshRuntime());
+        } else {
+          _snapshot = null;
+        }
       }
       _entry?.markNeedsBuild();
     }
@@ -68,33 +74,31 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
 
   Future<void> _refreshRuntime() async {
     try {
-      final state = await widget.session.runtime.readConnectionRuntime(
+      final snapshot = await widget.session.runtime.readRttRuntime(
         widget.session.id,
       );
       if (!mounted) return;
-      setState(() {
-        _snapshot = state == null
-            ? null
-            : RttRuntimeSnapshot.fromMap(state, fallbackParams: _params);
-      });
+      setState(() => _snapshot = snapshot);
       _entry?.markNeedsBuild();
     } catch (_) {}
   }
 
   Future<void> _patchRuntime(RttRuntimePatch patch) async {
-    if (!_connected || _busy) return;
+    if (!_connected ||
+        _busy ||
+        widget.session.runtime.isRttControlBusy(widget.session.id)) {
+      return;
+    }
     setState(() => _busy = true);
     _entry?.markNeedsBuild();
     try {
-      final next = await widget.session.runtime.writeConnectionRuntime(
+      final next = await widget.session.runtime.writeRttRuntime(
         widget.session.id,
-        patch.toMap(),
+        patch,
       );
       if (!mounted) return;
       setState(() {
-        if (next != null) {
-          _snapshot = RttRuntimeSnapshot.fromMap(next, fallbackParams: _params);
-        }
+        if (next != null) _snapshot = next;
         _busy = false;
       });
       _entry?.markNeedsBuild();
@@ -102,8 +106,26 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
       if (!mounted) return;
       setState(() => _busy = false);
       _entry?.markNeedsBuild();
-      showFluentToast('RTT 控制失败：$error', kind: FluentToastKind.error);
+      showFluentToast(
+        context.l10n.rttControlFailed(error.toString()),
+        kind: FluentToastKind.error,
+      );
     }
+  }
+
+  void _toggleReleaseProbeOnBlur(bool nextValue) {
+    unawaited(
+      widget.session.runtime
+          .setReleaseProbeOnBlur(widget.session.id, nextValue)
+          .catchError((Object error) {
+            if (!mounted) return;
+            showFluentToast(
+              context.l10n.rttControlFailed(error.toString()),
+              kind: FluentToastKind.error,
+            );
+          }),
+    );
+    _entry?.markNeedsBuild();
   }
 
   void _toggleFlyout() {
@@ -155,7 +177,7 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
     _entry = null;
   }
 
-  String get _capsuleLabel {
+  String _capsuleLabel(AppLocalizations l10n) {
     final s = _effective;
     final ch = s.upChannel;
     String vt;
@@ -164,13 +186,13 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
     } else {
       final selected = s.effectiveVirtualTerminals.toList()..sort();
       if (selected.isEmpty) {
-        vt = '全部';
+        vt = l10n.rttAllLabel;
       } else if (selected.length == 1) {
         vt = 'T${selected.first}';
       } else if (selected.length == 2) {
         vt = 'T${selected[0]},T${selected[1]}';
       } else {
-        vt = '${selected.length} 终端';
+        vt = l10n.rttTerminalCount(selected.length);
       }
     }
     final halt = s.halted ? ' · Halt' : '';
@@ -193,6 +215,7 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
   }
 
   Widget _buildFlyoutCard(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
     final s = _effective;
     final channelMax = s.upChannelCount > 1 ? s.upChannelCount : 1;
@@ -203,13 +226,13 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
         color: tokens.bgElevated,
         borderRadius: FluentRadius.overlayBorder,
         border: Border.all(color: tokens.surfaceStrokeFlyout),
-        boxShadow: [
+        boxShadow: tokens.shadowsOrNull([
           BoxShadow(
             color: tokens.shadowColor,
             blurRadius: 18,
             offset: const Offset(0, 6),
           ),
-        ],
+        ]),
       ),
       child: Padding(
         padding: const EdgeInsets.all(10),
@@ -242,7 +265,9 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
                         ),
                       ),
                       Text(
-                        _connected ? '已连接' : '未连接',
+                        _connected
+                            ? l10n.commPhaseOpen
+                            : l10n.commPhaseClosed,
                         style: fluentText(
                           size: FluentFontSizes.bodyXs,
                           weight: FontWeight.w500,
@@ -282,7 +307,7 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
 
             // 2. 通道切换
             Text(
-              'RTT 通道',
+              l10n.rttChannelsTitle,
               style: fluentText(
                 size: FluentFontSizes.bodyXs,
                 weight: FontWeight.w600,
@@ -299,7 +324,9 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
                 for (var i = 0; i < channelMax; i++)
                   FluentComboItem<int>(
                     value: i,
-                    label: i == 0 ? 'Ch0 · Terminal (含虚拟终端)' : 'Ch$i · 原始通道',
+                    label: i == 0
+                        ? l10n.rttChannel0Label
+                        : l10n.rttChannelRawLabel(i),
                   ),
               ],
               onChanged: _connected
@@ -326,8 +353,10 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
                           Expanded(
                             child: Text(
                               isAll
-                                  ? '虚拟终端过滤 (Ch0)'
-                                  : '虚拟终端过滤 (已选 ${selectedTerminals.length} 项)',
+                                  ? l10n.rttVtFilterTitle
+                                  : l10n.rttVtFilterSelected(
+                                      selectedTerminals.length,
+                                    ),
                               overflow: TextOverflow.ellipsis,
                               style: fluentText(
                                 size: FluentFontSizes.bodyXs,
@@ -340,7 +369,7 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
                           _vtChip(
                             context,
                             key: ValueKey('rtt-vt-all-${widget.session.id}'),
-                            label: '全部',
+                            label: l10n.rttAllLabel,
                             mono: false,
                             horizontalPadding: 10,
                             selected: isAll,
@@ -396,7 +425,7 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
             Container(height: 1, color: tokens.borderSubtle),
             const SizedBox(height: 8),
             Text(
-              '目标控制',
+              l10n.rttTargetControlTitle,
               style: fluentText(
                 size: FluentFontSizes.bodyXs,
                 weight: FontWeight.w600,
@@ -443,7 +472,7 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
                 Expanded(
                   child: FluentButton(
                     size: FluentButtonSize.sm,
-                    label: '重扫 CB',
+                    label: l10n.rttRescanCb,
                     onPressed: _connected && !_busy
                         ? () => unawaited(
                             _patchRuntime(
@@ -465,8 +494,8 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
                     ? FluentButtonVariant.accent
                     : FluentButtonVariant.standard,
                 label: s.serverRunning
-                    ? '停止本地 RTT Server :${s.serverPort} (${s.serverClients})'
-                    : '开启本地 RTT Server 共享 (:19021)',
+                    ? l10n.rttStopLocalServer(s.serverPort, s.serverClients)
+                    : l10n.rttStartLocalServer,
                 onPressed: _connected && !_busy
                     ? () => unawaited(
                         _patchRuntime(
@@ -479,6 +508,15 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
                         ),
                       )
                     : null,
+              ),
+            ],
+            if (_params.backend == RttBackendKind.probeRs) ...[
+              const SizedBox(height: 8),
+              FluentCheckbox(
+                key: ValueKey('rtt-blur-release-${widget.session.id}'),
+                value: _params.releaseProbeOnBlur,
+                label: '窗口失焦时释放探针',
+                onChanged: (v) => _toggleReleaseProbeOnBlur(v == true),
               ),
             ],
           ],
@@ -510,7 +548,7 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
         child: FluentInteraction(
           key: key,
           semanticsButton: true,
-          semanticsLabel: '虚拟终端 $label',
+          semanticsLabel: context.l10n.rttVtSemantics(label),
           borderRadius: FluentRadius.smBorder,
           onTap: onTap,
           child: Padding(
@@ -543,6 +581,8 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final capsuleLabel = _capsuleLabel(l10n);
     final tokens = context.fluentTokens;
     final dotColor = !_connected
         ? tokens.textMuted
@@ -551,7 +591,7 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
         : tokens.statusSuccess;
 
     return FluentTooltip(
-      message: 'RTT 运行时控制（通道 / 虚拟终端 / Reset / Halt）',
+      message: l10n.rttToolbarTooltip,
       child: SizedBox(
         key: _anchorKey,
         height: 20,
@@ -564,7 +604,7 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
           child: FluentInteraction(
             key: ValueKey('session-rtt-flyout-${widget.session.id}'),
             semanticsButton: true,
-            semanticsLabel: 'RTT 控制菜单 $_capsuleLabel',
+            semanticsLabel: l10n.rttToolbarSemantics(capsuleLabel),
             borderRadius: FluentRadius.smBorder,
             onTap: _toggleFlyout,
             child: Padding(
@@ -582,7 +622,7 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
                   ),
                   const SizedBox(width: 5),
                   Text(
-                    _capsuleLabel,
+                    capsuleLabel,
                     style: fluentMono(
                       size: FluentFontSizes.bodyXs,
                       color: tokens.textPrimary,
@@ -593,6 +633,161 @@ class _RttToolbarFlyoutButtonState extends State<RttToolbarFlyoutButton> {
                     FluentAppIcons.chevronDown,
                     size: 11,
                     color: tokens.textSecondary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 会话工具栏中独立的 RTT 固件烧录按钮（适用于 `probe-rs` 与 `J-Link DLL` 后端）。
+///
+/// 当连接配置中的 `firmwarePath` 留空时禁用；指定路径且连接已打开时点击直接烧录并原地续接 RTT。
+class RttFlashToolbarButton extends StatefulWidget {
+  const RttFlashToolbarButton({
+    super.key,
+    required this.session,
+    required this.connection,
+  });
+
+  final OpenCommunicationSession session;
+  final ConnectionSnapshot connection;
+
+  @override
+  State<RttFlashToolbarButton> createState() => _RttFlashToolbarButtonState();
+}
+
+class _RttFlashToolbarButtonState extends State<RttFlashToolbarButton> {
+  bool _flashing = false;
+
+  String get _firmwarePath =>
+      widget.connection.definition.rtt?.firmwarePath.trim() ?? '';
+
+  @override
+  void didUpdateWidget(covariant RttFlashToolbarButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session.id != widget.session.id) {
+      _flashing = false;
+    }
+  }
+
+  static String _logStamp() {
+    final now = DateTime.now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    final ms = now.millisecond.toString().padLeft(3, '0');
+    return '${two(now.hour)}:${two(now.minute)}:${two(now.second)}.$ms';
+  }
+
+  static String _cleanErrorMessage(Object error) {
+    return error
+        .toString()
+        .replaceFirst(
+          RegExp(r'^(?:Bad state|Invalid argument\(s\)|Unsupported operation):\s*'),
+          '',
+        )
+        .trim();
+  }
+
+  Future<void> _flash() async {
+    final path = _firmwarePath;
+    if (path.isEmpty || !widget.connection.connected || _flashing) return;
+    final backendLabel = widget.connection.definition.rtt?.backend.label ?? 'RTT';
+    setState(() => _flashing = true);
+    widget.session.appendNotice('──────── 开始烧录固件 ($backendLabel) ────────');
+    widget.session.appendNotice('[烧录 ${_logStamp()}] 固件路径：$path');
+    final logSub = widget.session.runtime
+        .runtimeLogsFor(widget.session.id)
+        .listen((line) {
+          widget.session.appendNotice('[烧录 ${_logStamp()}] $line');
+        });
+    try {
+      await widget.session.runtime.writeRttRuntime(
+        widget.session.id,
+        RttRuntimePatch(
+          action: RttRuntimeAction.flashFirmware,
+          firmwarePath: path,
+        ),
+      );
+      if (!mounted) return;
+      final fileName = path.split(RegExp(r'[/\\]')).last;
+      widget.session.appendNotice('──────── 烧录完成，RTT 已续接 ────────');
+      showFluentToast(
+        '固件烧录完成并已续接 RTT：$fileName',
+        kind: FluentToastKind.success,
+      );
+    } catch (error) {
+      final reason = _cleanErrorMessage(error);
+      widget.session.appendNotice('[烧录 ${_logStamp()}] 烧录失败：$reason');
+      widget.session.appendNotice('──────── 烧录中止 ────────');
+      if (!mounted) return;
+      showFluentToast('固件烧录失败：$reason', kind: FluentToastKind.error);
+    } finally {
+      await logSub.cancel();
+      if (mounted) setState(() => _flashing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.fluentTokens;
+    final path = _firmwarePath;
+    final hasFirmware = path.isNotEmpty;
+    final enabled = hasFirmware && widget.connection.connected && !_flashing;
+    final tooltip = !hasFirmware
+        ? '未配置烧录固件路径（可在连接设置中指定）'
+        : _flashing
+        ? '正在烧录固件…'
+        : !widget.connection.connected
+        ? '请先连接 RTT 后烧录：$path'
+        : '烧录固件：$path';
+
+    return FluentTooltip(
+      message: tooltip,
+      child: SizedBox(
+        height: 20,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: enabled ? tokens.bgElevated : tokens.bgSidebar,
+            borderRadius: FluentRadius.smBorder,
+            border: Border.all(
+              color: enabled ? tokens.borderDefault : tokens.borderSubtle,
+            ),
+          ),
+          child: FluentInteraction(
+            key: ValueKey('session-rtt-flash-${widget.session.id}'),
+            semanticsButton: true,
+            semanticsLabel: tooltip,
+            borderRadius: FluentRadius.smBorder,
+            onTap: enabled ? () => unawaited(_flash()) : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    FluentAppIcons.bolt,
+                    size: 12,
+                    color: _flashing
+                        ? tokens.accentPrimary
+                        : enabled
+                        ? tokens.textPrimary
+                        : tokens.textMuted,
+                  ),
+                  const SizedBox(width: 3),
+                  Text(
+                    _flashing ? '烧录中…' : '烧录',
+                    style: fluentText(
+                      size: FluentFontSizes.bodyXs,
+                      color: _flashing
+                          ? tokens.accentPrimary
+                          : enabled
+                          ? tokens.textPrimary
+                          : tokens.textMuted,
+                    ),
                   ),
                 ],
               ),

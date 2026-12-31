@@ -5,6 +5,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 
 class I2cOperationBar extends StatelessWidget {
   final bool isBusy;
@@ -28,30 +29,30 @@ class I2cOperationBar extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       child: FluentCard(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Row(
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             FluentAction(
-              label: '全部读取',
+              label: context.l10n.ch34xReadAll,
               icon: FluentAppIcons.download,
               busy: isBusy,
               onPressed: hasMap ? onReadAll : null,
             ),
-            const SizedBox(width: 8),
             FluentAction(
-              label: '全部写入',
+              label: context.l10n.ch34xWriteAll,
               icon: FluentAppIcons.upload,
               variant: FluentButtonVariant.accent,
               busy: isBusy,
               onPressed: hasMap ? onWriteAll : null,
             ),
-            if (onExport != null) ...[
-              const SizedBox(width: 8),
+            if (onExport != null)
               FluentButton(
-                label: '导出Excel',
+                label: context.l10n.ch34xExportExcel,
                 icon: FluentAppIcons.documentDownload,
                 onPressed: isBusy || !hasMap ? null : onExport,
               ),
-            ],
           ],
         ),
       ),

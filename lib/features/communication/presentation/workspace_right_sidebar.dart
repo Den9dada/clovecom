@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
+import '../../../shared/workbench/workspace_surface.dart';
 import '../application/communication_sessions.dart';
 import '../application/quick_command_catalog.dart';
 import '../application/quick_command_runner.dart';
@@ -16,6 +18,11 @@ enum RightSidebarPanel {
   const RightSidebarPanel(this.label);
 
   final String label;
+
+  String localizedLabel(AppLocalizations l10n) => switch (this) {
+    RightSidebarPanel.sessions => l10n.commSidebarTabSessions,
+    RightSidebarPanel.quickCommands => l10n.commSidebarTabQuickCommands,
+  };
 
   Color dotColor(FluentDesignTokens tokens) => switch (this) {
     RightSidebarPanel.sessions => tokens.accentPrimary,
@@ -177,6 +184,7 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
   }
 
   Widget _buildPanelOptionsMenu(int paneIndex) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
     final pane = _panes[paneIndex];
     final canClose = _panes.length > 1;
@@ -186,7 +194,7 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
 
     return FluentMenuButton<Object>(
       key: gearKey,
-      tooltip: '面板选项',
+      tooltip: l10n.commSidebarPanelOptionsTooltip,
       minWidth: 148,
       maxWidth: 220,
       alignEnd: true,
@@ -203,21 +211,23 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
       entries: [
         FluentMenuItem<Object>(
           value: 'split',
-          label: '拆分',
+          label: l10n.commSidebarSplit,
           icon: FluentAppIcons.boardSplit,
           enabled: pane.visibleTabs.length > 1,
         ),
         if (canClose)
           FluentMenuItem<Object>(
             value: 'close',
-            label: _panes.length == 2 ? '取消拆分' : '关闭当前窗口',
+            label: _panes.length == 2
+                ? l10n.commSidebarUnsplit
+                : l10n.commSidebarClosePane,
             icon: FluentAppIcons.viewStream,
           ),
         const FluentMenuDivider<Object>(),
         for (final item in RightSidebarPanel.values)
           FluentMenuItem<Object>(
             value: item,
-            label: item.label,
+            label: item.localizedLabel(l10n),
             selected: pane.visibleTabs.contains(item),
             enabled:
                 !pane.visibleTabs.contains(item) || pane.visibleTabs.length > 1,
@@ -246,13 +256,11 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
           child: Row(
             children: [
               Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final tab in tabs)
-                        _SidebarTabChip(
+                child: Row(
+                  children: [
+                    for (final tab in tabs)
+                      Flexible(
+                        child: _SidebarTabChip(
                           key: paneIndex == 0
                               ? ValueKey('right-sidebar-tab-${tab.name}')
                               : ValueKey(
@@ -262,15 +270,15 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
                           active: pane.activeTab == tab,
                           onTap: () => setState(() => pane.activeTab = tab),
                         ),
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
               ),
               _buildPanelOptionsMenu(paneIndex),
               if (paneIndex == 0)
                 FluentButton.icon(
                   icon: FluentAppIcons.chevronRight,
-                  tooltip: '折叠会话列表',
+                  tooltip: context.l10n.commCollapseSessionListTooltip,
                   size: FluentButtonSize.sm,
                   onPressed: widget.onCollapse,
                 ),
@@ -300,7 +308,7 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
     final tokens = context.fluentTokens;
 
     if (_panes.length == 1) {
-      return ColoredBox(
+      return WorkspaceSurface(
         key: const ValueKey('workspace-right-sidebar'),
         color: tokens.bgSidebar,
         child: _buildPane(0),
@@ -315,7 +323,7 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
         ),
     ];
 
-    return ColoredBox(
+    return WorkspaceSurface(
       key: const ValueKey('workspace-right-sidebar'),
       color: tokens.bgSidebar,
       child: LayoutBuilder(
@@ -342,7 +350,7 @@ class _WorkspaceRightSidebarState extends State<WorkspaceRightSidebar> {
                         key: ValueKey('right-sidebar-split-resize-$i'),
                         axis: Axis.vertical,
                         thickness: handleH,
-                        label: '调整工具区域高度，双击复位',
+                        label: context.l10n.commResizeToolHeightSemantics,
                         onResize: (delta) {
                           if (totalAvail <= 0) return;
                           final current = _weights.value;
@@ -394,24 +402,31 @@ class _SidebarTabChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.fluentTokens;
+    final label = panel.localizedLabel(context.l10n);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 2),
-      child: SizedBox(
-        height: 26,
-        child: FluentInteraction(
-          selected: active,
-          showBorder: false,
-          semanticsButton: true,
-          borderRadius: FluentRadius.mdBorder,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          onTap: onTap,
-          child: Center(
-            child: Text(
-              panel.label,
-              style: fluentText(
-                size: FluentFontSizes.bodySm,
-                color: active ? tokens.accentPrimary : tokens.textSecondary,
-                weight: active ? FontWeight.w600 : FontWeight.w400,
+      child: FluentTooltip(
+        message: label,
+        child: SizedBox(
+          height: 26,
+          child: FluentInteraction(
+            selected: active,
+            showBorder: false,
+            semanticsButton: true,
+            borderRadius: FluentRadius.mdBorder,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            onTap: onTap,
+            child: Center(
+              widthFactor: 1,
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: fluentText(
+                  size: FluentFontSizes.bodySm,
+                  color: active ? tokens.accentPrimary : tokens.textSecondary,
+                  weight: active ? FontWeight.w600 : FontWeight.w400,
+                ),
               ),
             ),
           ),

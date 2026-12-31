@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 
 /// 通信会话共享悬浮查找条（调试模式与终端模式共用）。
 class SessionSearchBar extends StatelessWidget {
@@ -16,8 +17,8 @@ class SessionSearchBar extends StatelessWidget {
     required this.onNext,
     required this.onClose,
     this.canStep = true,
-    this.previousTooltip = '上一处',
-    this.nextTooltip = '下一处',
+    this.previousTooltip,
+    this.nextTooltip,
     this.inputWidth = 176,
     this.filters = const [],
   });
@@ -32,8 +33,8 @@ class SessionSearchBar extends StatelessWidget {
   final VoidCallback onNext;
   final VoidCallback onClose;
   final bool canStep;
-  final String previousTooltip;
-  final String nextTooltip;
+  final String? previousTooltip;
+  final String? nextTooltip;
   final double inputWidth;
   final List<Widget> filters;
 
@@ -45,13 +46,13 @@ class SessionSearchBar extends StatelessWidget {
         color: tokens.bgElevated,
         borderRadius: FluentRadius.overlayBorder,
         border: Border.all(color: tokens.surfaceStrokeFlyout),
-        boxShadow: [
+        boxShadow: tokens.shadowsOrNull([
           BoxShadow(
             color: tokens.shadowColor,
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
-        ],
+        ]),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -82,19 +83,19 @@ class SessionSearchBar extends StatelessWidget {
             ),
             const SizedBox(width: 2),
             FluentButton.icon(
-              tooltip: previousTooltip,
+              tooltip: previousTooltip ?? context.l10n.editorPrevMatch,
               size: FluentButtonSize.sm,
               onPressed: canStep ? onPrevious : null,
               icon: FluentAppIcons.chevronUp,
             ),
             FluentButton.icon(
-              tooltip: nextTooltip,
+              tooltip: nextTooltip ?? context.l10n.editorNextMatch,
               size: FluentButtonSize.sm,
               onPressed: canStep ? onNext : null,
               icon: FluentAppIcons.chevronDown,
             ),
             FluentButton.icon(
-              tooltip: '关闭查找',
+              tooltip: context.l10n.commSearchCloseTooltip,
               size: FluentButtonSize.sm,
               onPressed: onClose,
               icon: FluentAppIcons.close,

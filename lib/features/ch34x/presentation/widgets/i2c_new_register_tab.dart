@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 import '../../application/i2c_tool_viewmodel.dart';
 import '../../domain/i2c_register_map.dart';
 import 'i2c_register_list.dart';
@@ -47,7 +48,7 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
       registers: _mapped,
     );
     final r = await FileDialogs.savePath(
-      filter: const FileDialogFilter('Excel 工作簿', ['xlsx']),
+      filter: FileDialogFilter(context.l10n.ch34xExcelFilter, const ['xlsx']),
       suggestedName: '${cfg.moduleName}.xlsx',
     );
     if (r != null && mounted) {
@@ -57,23 +58,24 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
     return ToolSplitView(
-      controlsWidth: 220,
-      controls: _chipForm(tokens),
+      controlsWidth: 260,
+      controls: _chipForm(tokens, l10n),
       result: ToolSplitView(
         controlsWidth: 240,
         compactBreakpoint: 500,
         compactResultFlex: 1,
-        controls: _regList(tokens),
+        controls: _regList(tokens, l10n),
         result: _selIdx != null
-            ? _editor(_selIdx!)
-            : const Center(
+            ? _editor(_selIdx!, l10n)
+            : Center(
                 child: SingleChildScrollView(
                   child: FluentEmptyState(
                     icon: FluentAppIcons.tune,
-                    title: '未选择寄存器',
-                    description: '从列表选择或新建寄存器后编辑位域定义',
+                    title: l10n.ch34xNoRegSelectedTitle,
+                    description: l10n.ch34xNoRegSelectedDesc,
                   ),
                 ),
               ),
@@ -81,7 +83,7 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
     );
   }
 
-  Widget _chipForm(FluentDesignTokens tokens) {
+  Widget _chipForm(FluentDesignTokens tokens, AppLocalizations l10n) {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(8),
       child: Column(
@@ -89,45 +91,55 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
         children: [
           Row(
             children: [
-              Text(
-                '芯片配置',
-                style: fluentText(
-                  size: FluentFontSizes.bodyCompact,
-                  weight: FontWeight.w600,
-                  color: tokens.accentPrimary,
+              Expanded(
+                child: Text(
+                  l10n.ch34xChipConfigTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: fluentText(
+                    size: FluentFontSizes.bodyCompact,
+                    weight: FontWeight.w600,
+                    color: tokens.accentPrimary,
+                  ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               FluentButton(
-                label: '导出Excel',
+                label: l10n.ch34xExportExcel,
                 size: FluentButtonSize.sm,
                 onPressed: _regs.isEmpty ? null : _export,
               ),
             ],
           ),
           const SizedBox(height: 8),
-          _tf('模块名称', _moduleCtrl, tokens),
+          _tf(l10n.ch34xFieldModuleName, _moduleCtrl, tokens),
           Row(
             children: [
-              Expanded(child: _tf('版本', _versionCtrl, tokens)),
+              Expanded(child: _tf(l10n.ch34xFieldVersion, _versionCtrl, tokens)),
               const SizedBox(width: 8),
-              Expanded(child: _tf('接口类型', _ifCtrl, tokens)),
+              Expanded(
+                child: _tf(l10n.ch34xFieldInterfaceType, _ifCtrl, tokens),
+              ),
             ],
           ),
           Row(
             children: [
-              Expanded(child: _tf('速率(kHz)', _speedCtrl, tokens)),
+              Expanded(
+                child: _tf(l10n.ch34xFieldSpeedKhz, _speedCtrl, tokens),
+              ),
               const SizedBox(width: 8),
-              Expanded(child: _tf('设备地址', _addrCtrl, tokens)),
+              Expanded(
+                child: _tf(l10n.ch34xInfoDeviceAddr, _addrCtrl, tokens),
+              ),
             ],
           ),
-          _tf('基地址', _baseCtrl, tokens),
+          _tf(l10n.ch34xInfoBaseAddr, _baseCtrl, tokens),
         ],
       ),
     );
   }
 
-  Widget _regList(FluentDesignTokens tokens) {
+  Widget _regList(FluentDesignTokens tokens, AppLocalizations l10n) {
     return Column(
       children: [
         Padding(
@@ -137,8 +149,8 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
               FluentButton.icon(
                 size: FluentButtonSize.sm,
                 tooltip: _checked.length == _regs.length && _regs.isNotEmpty
-                    ? '取消全选'
-                    : '全选',
+                    ? l10n.ch34xDeselectAll
+                    : l10n.commonSelectAll,
                 onPressed: () => setState(() {
                   if (_checked.length == _regs.length) {
                     _checked.clear();
@@ -167,7 +179,7 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
               const SizedBox(width: 4),
               Expanded(
                 child: FluentButton(
-                  label: '添加寄存器',
+                  label: l10n.ch34xAddRegister,
                   icon: FluentAppIcons.add,
                   variant: FluentButtonVariant.accent,
                   size: FluentButtonSize.sm,
@@ -182,7 +194,7 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
                 const SizedBox(width: 4),
                 Expanded(
                   child: FluentButton(
-                    label: '删除(${_checked.length})',
+                    label: l10n.ch34xDeleteCount(_checked.length),
                     icon: FluentAppIcons.delete,
                     variant: FluentButtonVariant.danger,
                     size: FluentButtonSize.sm,
@@ -220,12 +232,16 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
     );
   }
 
-  Widget _bitWidthSel(_Reg r, FluentDesignTokens tokens) {
+  Widget _bitWidthSel(
+    _Reg r,
+    FluentDesignTokens tokens,
+    AppLocalizations l10n,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          '位宽',
+          l10n.ch34xBitWidthLabel,
           style: fluentText(
             size: FluentFontSizes.bodySm,
             color: tokens.textSecondary,
@@ -277,7 +293,7 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
     );
   }
 
-  Widget _editor(int idx) {
+  Widget _editor(int idx, AppLocalizations l10n) {
     final r = _regs[idx];
     final tokens = context.fluentTokens;
     return SingleChildScrollView(
@@ -288,7 +304,7 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
           Row(
             children: [
               Text(
-                '寄存器编辑',
+                l10n.ch34xRegEditTitle,
                 style: fluentText(
                   size: FluentFontSizes.bodyCompact,
                   weight: FontWeight.w600,
@@ -300,7 +316,7 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
                 icon: FluentAppIcons.delete,
                 variant: FluentButtonVariant.danger,
                 size: FluentButtonSize.sm,
-                tooltip: '删除寄存器',
+                tooltip: l10n.ch34xDeleteRegisterTooltip,
                 onPressed: () => setState(() {
                   _regs.removeAt(idx);
                   _selIdx = null;
@@ -312,18 +328,21 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
           const SizedBox(height: 6),
           Row(
             children: [
-              Expanded(child: _tf('寄存器名称', r.nCtrl, tokens)),
+              Expanded(child: _tf(l10n.ch34xFieldRegName, r.nCtrl, tokens)),
               const SizedBox(width: 8),
-              SizedBox(width: 90, child: _tf('偏移(Hex)', r.oCtrl, tokens)),
+              SizedBox(
+                width: 90,
+                child: _tf(l10n.ch34xFieldOffsetHex, r.oCtrl, tokens),
+              ),
               const SizedBox(width: 8),
-              _bitWidthSel(r, tokens),
+              _bitWidthSel(r, tokens, l10n),
             ],
           ),
           const SizedBox(height: 10),
           Row(
             children: [
               Text(
-                '位域定义',
+                l10n.ch34xBitFieldSectionTitle,
                 style: fluentText(
                   size: FluentFontSizes.bodyMd,
                   weight: FontWeight.w600,
@@ -332,7 +351,9 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
               ),
               const Spacer(),
               FluentButton(
-                label: r.canAddBitField ? '+ 添加位域' : '位域已满',
+                label: r.canAddBitField
+                    ? l10n.ch34xAddBitField
+                    : l10n.ch34xBitFieldFull,
                 variant: FluentButtonVariant.subtle,
                 size: FluentButtonSize.sm,
                 onPressed: r.canAddBitField
@@ -350,7 +371,7 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
             Padding(
               padding: const EdgeInsets.all(8),
               child: Text(
-                '暂无位域，点击添加',
+                l10n.ch34xNoBitFieldHint,
                 style: fluentText(
                   size: FluentFontSizes.bodySm,
                   color: tokens.textSecondary,
@@ -371,11 +392,17 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
                   children: [
                     Row(
                       children: [
-                        Expanded(child: _tf('名称', b.nCtrl, tokens)),
+                        Expanded(child: _tf(l10n.ch34xFieldName, b.nCtrl, tokens)),
                         const SizedBox(width: 4),
-                        SizedBox(width: 52, child: _tf('高位', b.hCtrl, tokens)),
+                        SizedBox(
+                          width: 52,
+                          child: _tf(l10n.ch34xFieldHighBit, b.hCtrl, tokens),
+                        ),
                         const SizedBox(width: 4),
-                        SizedBox(width: 52, child: _tf('低位', b.lCtrl, tokens)),
+                        SizedBox(
+                          width: 52,
+                          child: _tf(l10n.ch34xFieldLowBit, b.lCtrl, tokens),
+                        ),
                         const SizedBox(width: 4),
                         SizedBox(
                           width: 40,
@@ -401,12 +428,14 @@ class _I2cNewRegisterTabState extends State<I2cNewRegisterTab> {
                           ),
                         ),
                         const SizedBox(width: 4),
-                        Expanded(child: _tf('描述', b.dCtrl, tokens)),
+                        Expanded(
+                          child: _tf(l10n.ch34xFieldDescription, b.dCtrl, tokens),
+                        ),
                         FluentButton.icon(
                           icon: FluentAppIcons.close,
                           variant: FluentButtonVariant.subtle,
                           size: FluentButtonSize.sm,
-                          tooltip: '移除位域',
+                          tooltip: l10n.ch34xRemoveBitFieldTooltip,
                           onPressed: () {
                             setState(() => r.f.removeAt(e.key));
                             _cache = null;

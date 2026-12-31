@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:clovecom_core/shared/binary/bin_link_segment.dart';
+import 'package:clovecom_core/shared/binary/bin_link_service.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
@@ -9,17 +9,17 @@ import 'bin_link_segment_colors.dart';
 class BinLinkSegmentLayout extends StatelessWidget {
   const BinLinkSegmentLayout({
     super.key,
-    required this.segments,
+    required this.segmentSpans,
+    required this.fillIntervals,
     required this.previewBaseAddress,
     required this.previewEndAddress,
-    required this.overlappingPairs,
     required this.layoutRevision,
   });
 
-  final List<BinLinkSegment> segments;
+  final List<BinLinkSegmentSpan> segmentSpans;
+  final List<BinLinkAddressInterval> fillIntervals;
   final int previewBaseAddress;
   final int previewEndAddress;
-  final List<({int i, int j})> overlappingPairs;
   final int layoutRevision;
 
   @override
@@ -89,10 +89,10 @@ class BinLinkSegmentLayout extends StatelessWidget {
                   return CustomPaint(
                     size: Size(constraints.maxWidth, constraints.maxHeight),
                     painter: _SegmentLayoutPainter(
-                      segments: segments,
+                      segmentSpans: segmentSpans,
+                      fillIntervals: fillIntervals,
                       baseAddress: previewBaseAddress,
                       endAddress: previewEndAddress,
-                      overlappingPairs: overlappingPairs,
                       layoutRevision: layoutRevision,
                       bgColor: tokens.bgCanvas,
                       textColor: tokens.textPrimary,
@@ -113,10 +113,10 @@ class BinLinkSegmentLayout extends StatelessWidget {
 
 class _SegmentLayoutPainter extends CustomPainter {
   _SegmentLayoutPainter({
-    required this.segments,
+    required this.segmentSpans,
+    required this.fillIntervals,
     required this.baseAddress,
     required this.endAddress,
-    required this.overlappingPairs,
     required this.layoutRevision,
     required this.bgColor,
     required this.textColor,
@@ -125,10 +125,10 @@ class _SegmentLayoutPainter extends CustomPainter {
     required this.tokens,
   });
 
-  final List<BinLinkSegment> segments;
+  final List<BinLinkSegmentSpan> segmentSpans;
+  final List<BinLinkAddressInterval> fillIntervals;
   final int baseAddress;
   final int endAddress;
-  final List<({int i, int j})> overlappingPairs;
   final int layoutRevision;
   final Color bgColor;
   final Color textColor;
@@ -141,8 +141,7 @@ class _SegmentLayoutPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0 || size.height <= 0) return;
-    final hasEnabled = segments.any((s) => s.enabled);
-    if (!hasEnabled) {
+    if (segmentSpans.isEmpty && fillIntervals.isEmpty) {
       _drawEmpty(canvas, size);
       return;
     }
@@ -159,12 +158,7 @@ class _SegmentLayoutPainter extends CustomPainter {
       ..strokeWidth = 1;
     canvas.drawLine(Offset(0, centerY), Offset(size.width, centerY), axisPaint);
 
-    // 1. 统一绘制所有自动填充区间色块（包含段间间隙、段前/段尾与对齐填充）
-    final fillIntervals = computeBinLinkFillIntervals(
-      segments,
-      baseAddress,
-      endAddress,
-    );
+    // 1. 直接绘制规范化填充区间色块
     final fillTint = binLinkFillHighlightColor(tokens);
     final fillBgPaint = Paint()..color = fillTint.withValues(alpha: 0.14);
     final fillHatchPaint = Paint()
@@ -194,28 +188,17 @@ class _SegmentLayoutPainter extends CustomPainter {
       canvas.restore();
     }
 
-    // 2. 分层绘制有效数据分段块与地址标注：先绘制插入基底段，再在顶层叠绘覆盖段（加细描边区分层级）
-    final drawOrder = <int>[
-      for (var i = 0; i < segments.length; i++)
-        if (segments[i].enabled && !segments[i].isOverwrite) i,
-      for (var i = 0; i < segments.length; i++)
-        if (segments[i].enabled && segments[i].isOverwrite) i,
-    ];
+    // 2. 按已排好层级的规范化片段顺序绘制（基底插入段在前，覆盖段在后）
     final minDataW = math.min(2.0, size.width);
-    for (final i in drawOrder) {
-      final s = segments[i];
-      if (s.bytes.isEmpty) continue;
-      final rawX = (s.address - baseAddress) / totalRange * size.width;
-      final rawW = s.bytes.length / totalRange * size.width;
+    for (final span in segmentSpans) {
+      final rawX = (span.address - baseAddress) / totalRange * size.width;
+      final rawW = span.length / totalRange * size.width;
       final dataW = rawW.clamp(minDataW, size.width).toDouble();
       final x = rawX.clamp(0.0, math.max(0.0, size.width - dataW)).toDouble();
 
-      final isOverlapping =
-          !s.isOverwrite &&
-          overlappingPairs.any((p) => i == p.i || i == p.j);
-      final color = isOverlapping
+      final color = span.isOverlapping
           ? errorColor
-          : resolveBinLinkSegmentColor(s, segments, tokens: tokens);
+          : binLinkSegmentColor(span.resolvedColorIndex, tokens: tokens);
 
       // 分段数据块
       final barRect = RRect.fromRectAndRadius(
@@ -223,7 +206,7 @@ class _SegmentLayoutPainter extends CustomPainter {
         const Radius.circular(3),
       );
       canvas.drawRRect(barRect, Paint()..color = color);
-      if (s.isOverwrite) {
+      if (span.isOverwrite) {
         canvas.drawRRect(
           barRect,
           Paint()
@@ -234,7 +217,7 @@ class _SegmentLayoutPainter extends CustomPainter {
       }
 
       // 地址标注（块宽足够时画在内部，过窄时单行画在上方避免竖排折行）
-      final addrText = '0x${s.address.toRadixString(16).toUpperCase()}';
+      final addrText = '0x${span.address.toRadixString(16).toUpperCase()}';
       if (dataW > 30) {
         final addrTP = TextPainter(
           text: TextSpan(

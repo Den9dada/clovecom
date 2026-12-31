@@ -41,6 +41,7 @@ const _shortSessionPacket = 32;
 const _shortSessionHeaderSize = 23;
 // 发送回执的包序号通常为 0，可由标志恢复。历史记录序号始终独立保存。
 const _zeroPacketSequence = 64;
+const _sourceUnconfirmed = 128;
 const _compactPacketSequenceBytes = 4;
 const _nullCompactPeer = 0xffff;
 
@@ -105,6 +106,7 @@ _EncodedBatch? _encodeUniformCompact(
         baseFlags |
             (row.sent ? _sent : 0) |
             (packet.datagram ? _datagram : 0) |
+            (packet.sourceUnconfirmed ? _sourceUnconfirmed : 0) |
             (zeroSequence ? _zeroPacketSequence : 0),
       )
       ..setUint32(offset + _sequence, row.sequence)
@@ -169,7 +171,8 @@ _EncodedBatch _encodeRecords(
       remaining = label(record.notice ?? '').length;
     } else {
       fields |= packet.sequence | packet.epoch;
-      flags = (record.sent ? _sent : 0) | (packet.datagram ? _datagram : 0);
+      flags = (record.sent ? _sent : 0) | (packet.datagram ? _datagram : 0) |
+          (packet.sourceUnconfirmed ? _sourceUnconfirmed : 0);
       final usesSessionConnection = packet.connectionId == connectionId;
       if (usesSessionConnection) flags |= _sessionConnection;
       final connection = usesSessionConnection
@@ -368,6 +371,7 @@ void _decodeRecords(
       payload,
       peer: peer,
       datagram: (flags & _datagram) != 0,
+      sourceUnconfirmed: (flags & _sourceUnconfirmed) != 0,
     );
     consume(
       SessionRecord(

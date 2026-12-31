@@ -32,6 +32,7 @@ class ConnectionSnapshot {
     this.peer,
     this.operationsSettled = true,
     this.disconnecting = false,
+    this.releasedForBlur = false,
     this.interfaceAvailable,
     this.availabilityDetail,
   });
@@ -48,6 +49,7 @@ class ConnectionSnapshot {
   final String? availabilityDetail;
   final bool operationsSettled;
   final bool disconnecting;
+  final bool releasedForBlur;
   bool get connected => phase == ConnectionPhase.open;
   bool get completelyClosed =>
       operationsSettled &&
@@ -74,6 +76,11 @@ class ConnectionLifecycleState {
   int generation = 0;
   int retryAttempt = 0;
   bool transientReconnecting = false;
+  bool releasedForBlur = false;
+  bool notifyWhenIdle = false;
+  bool rttControlBusy = false;
+  bool switchingRtt = false;
+  RttChannelSelection? rttSelection;
   Timer? retry;
   Future<void>? opening;
   Future<void>? closing;
@@ -132,14 +139,15 @@ class ConnectionChannel {
   ConnectionPhase get phase => _phase;
   int get epoch => _epoch;
   String? get peer => _peer;
-  bool get writable => _writable;
+  bool get writable => _writable && !lifecycle.switchingRtt;
   String? get detail => _detail;
   bool? get interfaceAvailable => _interfaceAvailable;
   String? get availabilityDetail => _availabilityDetail;
   CommunicationTransport? get transport => _transport;
 
-  bool get canWrite =>
+  bool get _linkWritable =>
       _transport != null && _writable && _phase == ConnectionPhase.open;
+  bool get canWrite => _linkWritable && !lifecycle.switchingRtt;
   bool get isWriteBusy => _sends.busy;
   bool get hasPendingWrites => _sends.hasPending;
   bool isStaleEpoch(int expectedEpoch) => _epoch != expectedEpoch;
@@ -160,7 +168,8 @@ class ConnectionChannel {
     definition: _definition,
     phase: _phase,
     epoch: _epoch,
-    writable: _writable,
+    writable: writable,
+    releasedForBlur: lifecycle.releasedForBlur,
     detail: _detail,
     peer: _peer,
     interfaceAvailable: _interfaceAvailable,
@@ -170,8 +179,37 @@ class ConnectionChannel {
         lifecycle.settled && _transport == null && !_sends.busy && task == null,
   );
 
+  /// 在线只改失焦偏好，保留链路轮次、已排队写入以及接口可用性。
+  void setReleaseProbeOnBlur(bool value) {
+    final params = _definition.rtt;
+    if (params == null || params.backend != RttBackendKind.probeRs) {
+      throw StateError('仅 probe-rs 支持失焦释放');
+    }
+    _definition = _definition.withRttParams(
+      _definition.name, params.copyWith(releaseProbeOnBlur: value),
+    );
+    if (!value) lifecycle.releasedForBlur = false;
+  }
+
+  /// 仅用于打开驱动。原配置仍由 [definition] 提供给持久化与配置编辑器。
+  ConnectionDefinition get definitionForOpen {
+    final rtt = _definition.rtt;
+    final selected = lifecycle.rttSelection;
+    if (rtt == null || selected == null) return _definition;
+    return _definition.withRttParams(_definition.name, rtt.copyWith(
+      upChannel: selected.up, downChannel: selected.down,
+    ));
+  }
+
+  void forgetRttSession() {
+    lifecycle.releasedForBlur = false;
+    lifecycle.notifyWhenIdle = false;
+    lifecycle.rttSelection = null;
+  }
+
   void updateDefinition(ConnectionDefinition next) {
     if (!snapshot.completelyClosed) throw StateError('请先完全断开连接');
+    forgetRttSession();
     _definition = next;
     _epoch++;
     _interfaceAvailable = null;
@@ -276,6 +314,13 @@ class ConnectionChannel {
   void confirmTransportClosed() => _sends.confirmTransportClosed();
   Future<void> waitForInFlightWrites() => _sends.waitForInFlight();
 
+  Future<void> drainWrites() async {
+    while (_sends.busy) {
+      await _sends.waitForInFlight();
+    }
+    if (_sends.hasPending) throw StateError('发送队列尚未排空');
+  }
+
   Completer<void> reserveWorkerWrite(int bytes) => _sends.reserveWorker(bytes);
   bool tryIncreaseWorkerReservation(int extra) =>
       _sends.tryIncreaseWorkerReservation(extra);
@@ -342,7 +387,8 @@ class ConnectionChannel {
       return;
     }
     final entry = _sends.next();
-    if (!canWrite ||
+    // 换道只关闭新写入入口，旧队列仍用原通道排空。
+    if (!_linkWritable ||
         _epoch != entry.epoch ||
         (task != null && !identical(task, entry.scope)) ||
         (entry.scope is ConnectionTaskScope &&

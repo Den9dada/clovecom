@@ -1,18 +1,23 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
+import 'package:window_manager/window_manager.dart';
 import 'package:clovecom_core/features/communication/application/communication_configuration_store.dart';
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import 'package:clovecom_core/features/communication/domain/serial_port_model.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
 import '../../../shared/workbench/page_module_id.dart';
 import '../../../shared/workbench/status_bar_service.dart';
 import '../../protocol_editor/protocol_editor.dart' show ProtocolLibrary;
 import '../application/communication_sessions.dart';
 import '../application/quick_command_catalog.dart';
 import '../application/quick_command_runner.dart';
+import '../application/rtt_blur_release_coordinator.dart';
 import '../application/session_history_search.dart';
 import 'communication_session_data_view.dart';
 import 'communication_session_workspace.dart';
@@ -34,14 +39,29 @@ class SerialPortView extends StatefulWidget {
   State<SerialPortView> createState() => _SerialPortViewState();
 }
 
-class _SerialPortViewState extends State<SerialPortView> {
+class _SerialPortViewState extends State<SerialPortView> with WindowListener {
   late final CommunicationRuntime _runtime;
   late final bool _ownsRuntime;
   late final CommunicationSessions _sessions;
   late final QuickCommandCatalog _quickCommands;
   late final bool _ownsQuickCommands;
   late final QuickCommandRunner _quickCommandRunner;
+  late final _rttBlurRelease = RttBlurReleaseCoordinator(
+    readWindowFocus: windowManager.isFocused,
+    onError: (restoring, error) {
+      if (!mounted) return;
+      final l10n = context.l10n;
+      showFluentToast(
+        restoring ? l10n.rttResumeFailed('$error') : l10n.rttReleaseFailed('$error'),
+        kind: FluentToastKind.error,
+      );
+    },
+  );
   StreamSubscription<CommunicationNotice>? _noticesSub;
+  bool _windowListenerAttached = false;
+
+  static bool get _isDesktop =>
+      !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
 
   @override
   void initState() {
@@ -73,6 +93,12 @@ class _SerialPortViewState extends State<SerialPortView> {
     );
     _sessions.addListener(_updateStatus);
     _noticesSub = _sessions.notices.listen(_showNotice);
+    if (_isDesktop) {
+      try {
+        windowManager.addListener(this);
+        _windowListenerAttached = true;
+      } catch (_) {}
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _updateStatus();
     });
@@ -89,6 +115,7 @@ class _SerialPortViewState extends State<SerialPortView> {
   }
 
   void _updateStatus() {
+    if (!mounted) return;
     final connected = _sessions.connections.values
         .where((connection) => connection.connected)
         .length;
@@ -99,7 +126,7 @@ class _SerialPortViewState extends State<SerialPortView> {
     context.read<StatusBarService?>()?.update(
       PageModuleId.communication,
       StatusBarInfo(
-        text: '接口通信 · $open 个会话 · $connected 个连接已打开',
+        text: context.l10n.commStatusSummary(open, connected),
         icon: connected > 0
             ? FluentAppIcons.checkCircleFilled
             : FluentAppIcons.circleOutlined,
@@ -111,7 +138,24 @@ class _SerialPortViewState extends State<SerialPortView> {
   }
 
   @override
+  void onWindowBlur() {
+    unawaited(_rttBlurRelease.onWindowBlur(_runtime));
+  }
+
+  @override
+  void onWindowFocus() {
+    unawaited(_rttBlurRelease.onWindowFocus(_runtime));
+  }
+
+  @override
   void dispose() {
+    if (_windowListenerAttached) {
+      try {
+        windowManager.removeListener(this);
+      } catch (_) {}
+      _windowListenerAttached = false;
+    }
+    _rttBlurRelease.dispose();
     unawaited(_noticesSub?.cancel());
     _noticesSub = null;
     _quickCommandRunner.dispose();
@@ -209,7 +253,10 @@ class _InterfaceSessionPaneState extends State<_InterfaceSessionPane> {
     );
     if (!mounted) return;
     if (target == null) {
-      showFluentToast('当前会话暂无可定位的数据记录', kind: FluentToastKind.warning);
+      showFluentToast(
+      context.l10n.commNoRecordsToLocate,
+      kind: FluentToastKind.warning,
+    );
       return;
     }
     final wasTerminal = session.display.mode == SessionViewMode.terminal;
@@ -311,7 +358,7 @@ class _InterfaceSessionPaneState extends State<_InterfaceSessionPane> {
                   ResizableDivider(
                     key: ValueKey('session-send-resize-${session.id}'),
                     axis: Axis.vertical,
-                    label: '调整发送区高度，双击复位',
+                    label: context.l10n.commResizeSendBarSemantics,
                     thickness: 4,
                     onResize: (delta) {
                       final base = _sendBarDragHeight.value ?? sendHeight;

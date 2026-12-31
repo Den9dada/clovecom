@@ -2,11 +2,38 @@ import 'dart:typed_data';
 
 import 'bin_link_segment.dart';
 import 'byte_source.dart';
+import 'overlay_index.dart';
 import '../checksum/crc_params.dart';
 import '../checksum/crc32_combine.dart';
 import '../checksum/crc_calculator.dart';
 
-/// 同一次规划的布局、诊断、统计与虚拟输出镜像，冲突时没有旧输出。
+/// 自动填充区间（半开区间 `[start, end)`，统一覆盖段前/段间间隙与段尾对齐填充）。
+typedef BinLinkAddressInterval = ({int start, int end});
+
+/// 规范化的片段布局几何描述（按绘制层级排好序，不含 UI 颜色）。
+class BinLinkSegmentSpan {
+  const BinLinkSegmentSpan({
+    required this.segmentIndex,
+    required this.name,
+    required this.address,
+    required this.length,
+    required this.isOverwrite,
+    required this.resolvedColorIndex,
+    required this.isOverlapping,
+  });
+
+  final int segmentIndex;
+  final String name;
+  final int address;
+  final int length;
+  final bool isOverwrite;
+  final int resolvedColorIndex;
+  final bool isOverlapping;
+
+  int get endAddress => address + length;
+}
+
+/// 同一次规划的布局、诊断、统计、规范几何与虚拟输出镜像，冲突时没有旧输出。
 class BinLinkResult {
   const BinLinkResult({
     required this.baseAddress,
@@ -17,6 +44,8 @@ class BinLinkResult {
     this.originalSize = 0,
     this.layoutEndAddress = 0,
     this.overlappingPairs = const [],
+    this.fillIntervals = const [],
+    this.segmentSpans = const [],
     this.error,
   });
   final int baseAddress;
@@ -27,6 +56,8 @@ class BinLinkResult {
   final int originalSize;
   final int layoutEndAddress;
   final List<({int i, int j})> overlappingPairs;
+  final List<BinLinkAddressInterval> fillIntervals;
+  final List<BinLinkSegmentSpan> segmentSpans;
   final String? error;
   bool get canExport => enabledCount > 0 && error == null;
 }
@@ -97,6 +128,12 @@ class BinLinkService {
       (max, e) =>
           e.value.alignedEndAddress > max ? e.value.alignedEndAddress : max,
     );
+    final fillIntervals = _computeFillIntervals(enabledEntries, 0, end);
+    final segmentSpans = _buildSegmentSpans(
+      segments,
+      enabledEntries,
+      conflicts,
+    );
     String? error;
     if (fillByte < 0 || fillByte > 0xFF) {
       error = '填充值必须是单字节';
@@ -118,16 +155,17 @@ class BinLinkService {
         originalSize: rawSize,
         layoutEndAddress: end,
         overlappingPairs: conflicts,
+        fillIntervals: fillIntervals,
+        segmentSpans: segmentSpans,
         error: error,
       );
     }
 
     // 将基底插入段与覆盖补丁段展平为有序不重叠的零拷贝切片，
     // 保持 VirtualBinImage O(切片数) 内存与闭式 CRC32 合成能力。
-    final slices = _flattenSegments(
-      [for (final e in insertEntries) e.value],
-      overwriteSegments,
-    );
+    final slices = _flattenSegments([
+      for (final e in insertEntries) e.value,
+    ], overwriteSegments);
     final effectiveDataSize = slices.fold<int>(
       0,
       (total, s) => total + s.bytes.length,
@@ -162,54 +200,157 @@ class BinLinkService {
       enabledCount: enabledEntries.length,
       originalSize: effectiveDataSize,
       layoutEndAddress: end,
+      fillIntervals: fillIntervals,
+      segmentSpans: segmentSpans,
     );
   }
 
-  /// 将有序不重叠的插入段与按先后优先级叠写的覆盖段展平为互不重叠的有序零拷贝切片。
+  /// 解析片段展示色索引：插入段用自身 `colorIndex`，覆盖段优先继承宿主插入段。
+  static int resolveSegmentColorIndex(
+    BinLinkSegment seg,
+    List<BinLinkSegment> allSegments,
+  ) {
+    if (!seg.isOverwrite) return seg.colorIndex;
+    BinLinkSegment? overlapHost;
+    for (final candidate in allSegments) {
+      if (!candidate.enabled ||
+          candidate.isOverwrite ||
+          candidate.bytes.isEmpty) {
+        continue;
+      }
+      if (seg.address >= candidate.address &&
+          seg.address < candidate.endAddress) {
+        return candidate.colorIndex;
+      }
+      if (overlapHost == null &&
+          seg.bytes.isNotEmpty &&
+          seg.address < candidate.endAddress &&
+          seg.endAddress > candidate.address) {
+        overlapHost = candidate;
+      }
+    }
+    return overlapHost?.colorIndex ?? seg.colorIndex;
+  }
+
+  static List<BinLinkAddressInterval> _computeFillIntervals(
+    List<MapEntry<int, BinLinkSegment>> enabledEntries,
+    int baseAddress,
+    int endAddress,
+  ) {
+    if (endAddress <= baseAddress || enabledEntries.isEmpty) return const [];
+    final dataRanges = <BinLinkAddressInterval>[
+      for (final entry in enabledEntries)
+        if (entry.value.bytes.isNotEmpty)
+          (
+            start: entry.value.address.clamp(baseAddress, endAddress),
+            end: entry.value.endAddress.clamp(baseAddress, endAddress),
+          ),
+    ].where((r) => r.end > r.start).toList()
+      ..sort((a, b) => a.start.compareTo(b.start));
+
+    final fills = <BinLinkAddressInterval>[];
+    var cursor = baseAddress;
+    for (final r in dataRanges) {
+      if (r.start > cursor) {
+        fills.add((start: cursor, end: r.start));
+      }
+      if (r.end > cursor) {
+        cursor = r.end;
+      }
+    }
+    if (cursor < endAddress) {
+      fills.add((start: cursor, end: endAddress));
+    }
+    return List.unmodifiable(fills);
+  }
+
+  static List<BinLinkSegmentSpan> _buildSegmentSpans(
+    List<BinLinkSegment> allSegments,
+    List<MapEntry<int, BinLinkSegment>> enabledEntries,
+    List<({int i, int j})> conflicts,
+  ) {
+    if (enabledEntries.isEmpty) return const [];
+    final conflictSet = <int>{
+      for (final p in conflicts) ...[p.i, p.j],
+    };
+    final ordered = <MapEntry<int, BinLinkSegment>>[
+      for (final e in enabledEntries)
+        if (!e.value.isOverwrite && e.value.bytes.isNotEmpty) e,
+      for (final e in enabledEntries)
+        if (e.value.isOverwrite && e.value.bytes.isNotEmpty) e,
+    ];
+    return List.unmodifiable([
+      for (final e in ordered)
+        BinLinkSegmentSpan(
+          segmentIndex: e.key,
+          name: e.value.name,
+          address: e.value.address,
+          length: e.value.bytes.length,
+          isOverwrite: e.value.isOverwrite,
+          resolvedColorIndex: resolveSegmentColorIndex(e.value, allSegments),
+          isOverlapping: !e.value.isOverwrite && conflictSet.contains(e.key),
+        ),
+    ]);
+  }
+
+  /// 按先后顺序解析覆盖优先级，再与基底归并。紧凑字节数组的切片共享底层存储。
   static List<BinLinkSegment> _flattenSegments(
     List<BinLinkSegment> insertSegments,
     List<BinLinkSegment> overwriteSegments,
   ) {
-    var slices = <BinLinkSegment>[
+    final base = <BinLinkSegment>[
       for (final s in insertSegments)
         if (s.bytes.isNotEmpty) s,
     ];
-    for (final patch in overwriteSegments) {
-      final pStart = patch.address;
-      final pEnd = patch.endAddress;
-      if (pEnd <= pStart) continue;
-      final next = <BinLinkSegment>[];
-      var insertedPatch = false;
-      for (final s in slices) {
-        final sStart = s.address;
-        final sEnd = s.endAddress;
-        if (sEnd <= pStart) {
-          next.add(s);
-        } else if (sStart >= pEnd) {
-          if (!insertedPatch) {
-            next.add(patch);
-            insertedPatch = true;
-          }
-          next.add(s);
-        } else {
-          if (sStart < pStart) {
-            next.add(_sliceSegment(s, sStart, pStart));
-          }
-          if (!insertedPatch) {
-            next.add(patch);
-            insertedPatch = true;
-          }
-          if (sEnd > pEnd) {
-            next.add(_sliceSegment(s, pEnd, sEnd));
-          }
-        }
-      }
-      if (!insertedPatch) {
-        next.add(patch);
-      }
-      slices = next;
+    if (overwriteSegments.isEmpty) return base;
+
+    // 已经有序且互不重叠的连续追加/逆序写入都不需要建立树。
+    var ascending = true, descending = true;
+    for (var i = 1; i < overwriteSegments.length; i++) {
+      final prev = overwriteSegments[i - 1], next = overwriteSegments[i];
+      ascending &= prev.endAddress <= next.address;
+      descending &= next.endAddress <= prev.address;
+      if (!ascending && !descending) break;
     }
-    return slices;
+    final Iterable<BinLinkSegment> patches;
+    if (ascending || descending) {
+      patches = ascending ? overwriteSegments : overwriteSegments.reversed;
+    } else {
+      final index = OverlayIndex<BinLinkSegment>();
+      for (final patch in overwriteSegments) {
+        index.write(patch.address, patch.endAddress, patch);
+      }
+      patches = index.ranges.map(
+        (r) => _sliceSegment(r.source, r.start, r.end),
+      );
+    }
+    if (base.isEmpty) return patches.toList(growable: false);
+
+    // 两组内部已无重叠，按地址单向归并。只在输出时裁剪基底，避免
+    // 逆序补丁逐字节覆盖同一大文件时反复生成剩余部分的切片。
+    final result = <BinLinkSegment>[];
+    var i = 0;
+    var coveredUntil = 0;
+    void emitBaseBefore(int? stop) {
+      while (i < base.length) {
+        final s = base[i];
+        if (stop != null && s.address >= stop) break;
+        final start = s.address < coveredUntil ? coveredUntil : s.address;
+        final clipped = stop != null && s.endAddress > stop;
+        final end = clipped ? stop : s.endAddress;
+        if (start < end) result.add(_sliceSegment(s, start, end));
+        if (clipped) break;
+        i++;
+      }
+    }
+
+    for (final patch in patches) {
+      emitBaseBefore(patch.address);
+      result.add(patch);
+      coveredUntil = patch.endAddress;
+    }
+    emitBaseBefore(null);
+    return result;
   }
 
   static BinLinkSegment _sliceSegment(
@@ -217,6 +358,7 @@ class BinLinkService {
     int startAddr,
     int endAddr,
   ) {
+    if (startAddr == seg.address && endAddr == seg.endAddress) return seg;
     final offset = startAddr - seg.address;
     final length = endAddr - startAddr;
     final raw = seg.bytes;

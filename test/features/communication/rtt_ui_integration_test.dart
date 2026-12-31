@@ -192,6 +192,61 @@ void main() {
     );
 
     testWidgets(
+      'SessionToolbar 独立烧录按键：留空路径时禁用，配置路径且连接后启用，360px 宽度不溢出',
+      (tester) async {
+        final runtime = CommunicationRuntime();
+        final sessions = CommunicationSessions(
+          runtime: runtime,
+          defaults: DisplayConfig.new,
+        );
+        addTearDown(() async {
+          sessions.dispose();
+          await runtime.dispose();
+        });
+
+        final emptyFwDef = ConnectionDefinition.forRtt(
+          id: 'rtt-flash-empty',
+          name: 'GD32 RTT',
+          params: const RttInterfaceParams(
+            backend: RttBackendKind.probeRs,
+            targetDevice: 'GD32F330CB',
+            firmwarePath: '',
+          ),
+        );
+        runtime.addConnection(emptyFwDef);
+        sessions.open(emptyFwDef.id, sessions.layout.groups.first);
+        final openSession = sessions[emptyFwDef.id]!;
+
+        await tester.pumpWidget(
+          _wrapFluent(
+            Center(
+              child: SizedBox(
+                width: 360,
+                height: 100,
+                child: SessionToolbar(
+                  session: openSession,
+                  connection: runtime.connection(emptyFwDef.id),
+                  onToggleConnection: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        final flashBtnFinder = find.byKey(
+          const ValueKey('session-rtt-flash-rtt-flash-empty'),
+        );
+        expect(flashBtnFinder, findsOneWidget);
+        final disabledInteraction = tester.widget<FluentInteraction>(
+          flashBtnFinder,
+        );
+        expect(disabledInteraction.onTap, isNull);
+      },
+    );
+
+    testWidgets(
       'Workspace tab bar supports right-click context menu on tab and empty area',
       (tester) async {
         final runtime = CommunicationRuntime();

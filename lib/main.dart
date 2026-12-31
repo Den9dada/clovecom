@@ -9,6 +9,7 @@ import 'app/platform/windows_app_update.dart';
 import 'features/protocol_editor/protocol_editor.dart';
 import 'features/ch34x/ch34x.dart';
 import 'shared/platform/core_listenable_bridge.dart';
+import 'shared/platform/windows_frame_binding.dart';
 import 'shared/workbench/status_bar_service.dart';
 
 import 'package:clovecom_core/shared/platform/app_data_directory.dart';
@@ -19,10 +20,15 @@ import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'shared/fluent/fluent.dart';
+import 'shared/l10n/l10n.dart';
 import 'app/presentation/home_view.dart';
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  if (!kIsWeb && Platform.isWindows) {
+    WindowsFrameBinding();
+  } else {
+    WidgetsFlutterBinding.ensureInitialized();
+  }
   final desktop =
       !kIsWeb &&
       {
@@ -106,6 +112,7 @@ class MyApp extends StatefulWidget {
     this.updateController,
     this.statusBar,
     this.createCh341Service,
+    this.localeController,
   });
   final CommunicationRuntime? runtime;
   final bool ownsRuntime,
@@ -119,6 +126,7 @@ class MyApp extends StatefulWidget {
   final AppUpdateController? updateController;
   final StatusBarService? statusBar;
   final Ch341ServiceFactory? createCh341Service;
+  final AppLocaleController? localeController;
   @override
   State<MyApp> createState() => _MyAppState();
 }
@@ -139,9 +147,13 @@ class _MyAppState extends State<MyApp>
   );
   final _themeController = FluentThemeController();
   final _backdropController = WindowsBackdropController();
-  late final Listenable _appThemeListenable = Listenable.merge([
+  late final AppLocaleController _localeController =
+      widget.localeController ?? AppLocaleController();
+  late final bool _ownsLocaleController = widget.localeController == null;
+  late final Listenable _appRootListenable = Listenable.merge([
     _themeController,
     _backdropController,
+    _localeController,
   ]);
   late final StatusBarService _statusBar;
   late final bool _ownsStatusBar;
@@ -172,6 +184,9 @@ class _MyAppState extends State<MyApp>
     _themeController.addListener(_syncWindowBackdropTheme);
     unawaited(_initBackdrop());
     unawaited(_loadThemes());
+    if (_ownsLocaleController && !_localeController.loaded) {
+      unawaited(_localeController.load());
+    }
     if (!_runtime.configurationReady) unawaited(_runtime.initialize());
     if (!_protocolLibrary.initialized) {
       unawaited(_initProtocolLibrary());
@@ -214,12 +229,29 @@ class _MyAppState extends State<MyApp>
   Future<void> _initBackdrop() async {
     await _backdropController.initialize();
     if (!mounted) return;
+    final softwareRendering = _backdropController.softwareRendering;
+    if (WidgetsBinding.instance case final WindowsFrameBinding binding) {
+      binding.softwareRendering = softwareRendering;
+    }
+    if (softwareRendering) {
+      // 纯 CPU 软渲染下收紧图片解码缓存，降低系统内存压力。
+      final imageCache = PaintingBinding.instance.imageCache;
+      if (imageCache.maximumSize > 50) imageCache.maximumSize = 50;
+      const maxBytes = 32 << 20;
+      if (imageCache.maximumSizeBytes > maxBytes) {
+        imageCache.maximumSizeBytes = maxBytes;
+      }
+    }
     _syncWindowBackdropTheme();
   }
 
   void _syncWindowBackdropTheme() {
+    final softwareRendering = _backdropController.softwareRendering;
     final tokens = _themeController
-        .buildThemeData(micaActive: _backdropController.micaSupported)
+        .buildThemeData(
+          micaActive: _backdropController.micaSupported && !softwareRendering,
+          softwareRendering: softwareRendering,
+        )
         .tokens;
     unawaited(
       _backdropController.syncTheme(
@@ -296,6 +328,7 @@ class _MyAppState extends State<MyApp>
       await _runtime.flushConfiguration();
       await _quickCommands.flush();
       await _themeController.flush();
+      await _localeController.flush();
       if (_ownsRuntime) await _runtime.dispose();
       if (defaultTargetPlatform == TargetPlatform.windows) {
         // Windows 插件的 destroy 直接投递 WM_QUIT。放行 WM_CLOSE，
@@ -336,6 +369,7 @@ class _MyAppState extends State<MyApp>
     if (_ownsUpdateController) _updateController?.dispose();
     _themeController.removeListener(_syncWindowBackdropTheme);
     _themeController.dispose();
+    if (_ownsLocaleController) _localeController.dispose();
     _backdropController.dispose();
     _quickCommands.dispose();
     if (_ownsStatusBar) _statusBar.dispose();
@@ -367,24 +401,32 @@ class _MyAppState extends State<MyApp>
         value: widget.createCh341Service ?? Ch341ServiceWin32.new,
       ),
     ],
-    child: FluentThemeScope(
-      controller: _themeController,
-      child: ListenableBuilder(
-        listenable: _appThemeListenable,
-        builder: (context, _) {
-          final micaActive = _backdropController.micaSupported;
-          final fluentData = _themeController.buildThemeData(
-            micaActive: micaActive,
-          );
-          return FluentApp(
-            title: 'CloveCOM',
-            theme: fluentData,
-            home: HomeView(
-              updateController: _updateController,
-              onExitForUpdate: _closeWindow,
-            ),
-          );
-        },
+    child: AppLocaleScope(
+      controller: _localeController,
+      child: FluentThemeScope(
+        controller: _themeController,
+        child: ListenableBuilder(
+          listenable: _appRootListenable,
+          builder: (context, _) {
+            final softwareRendering = _backdropController.softwareRendering;
+            final micaActive =
+                _backdropController.micaSupported && !softwareRendering;
+            final fluentData = _themeController.buildThemeData(
+              micaActive: micaActive,
+              softwareRendering: softwareRendering,
+            );
+            return FluentApp(
+              title: 'CloveCOM',
+              theme: fluentData,
+              locale: _localeController.effectiveLocale,
+              localeResolutionCallback: AppLocaleController.resolveLocale,
+              home: HomeView(
+                updateController: _updateController,
+                onExitForUpdate: _closeWindow,
+              ),
+            );
+          },
+        ),
       ),
     ),
   );

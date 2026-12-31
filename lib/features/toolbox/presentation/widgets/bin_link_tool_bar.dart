@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 
 class BinLinkToolBar extends StatelessWidget {
   const BinLinkToolBar({
@@ -34,6 +35,7 @@ class BinLinkToolBar extends StatelessWidget {
   );
 
   Widget _buildContent(BuildContext context, {required bool compact}) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
 
     return Container(
@@ -48,33 +50,33 @@ class BinLinkToolBar extends StatelessWidget {
             _compactMenu(context)
           else ...[
             FluentButton(
-              label: '导入BIN',
+              label: l10n.binLinkImportBin,
               icon: FluentAppIcons.documentUpload,
               variant: FluentButtonVariant.accent,
               onPressed: onImportBin,
             ),
             const SizedBox(width: 6),
             FluentButton(
-              label: '新增数据段',
+              label: l10n.binLinkAddSegment,
               icon: FluentAppIcons.add,
               variant: FluentButtonVariant.accent,
               onPressed: onAddDataSegment,
             ),
             const SizedBox(width: 6),
             FluentButton(
-              label: '自动排列',
+              label: l10n.binLinkAutoArrange,
               icon: FluentAppIcons.sort,
               onPressed: onAutoArrange,
             ),
             const SizedBox(width: 6),
             FluentButton(
-              label: '检查冲突',
+              label: l10n.binLinkCheckConflict,
               icon: FluentAppIcons.warning,
               onPressed: onCheckConflicts,
             ),
             const SizedBox(width: 6),
             FluentButton(
-              label: '导出BIN',
+              label: l10n.binLinkExportBin,
               icon: FluentAppIcons.documentDownload,
               variant: FluentButtonVariant.accent,
               onPressed: canExport ? onExport : null,
@@ -82,7 +84,7 @@ class BinLinkToolBar extends StatelessWidget {
           ],
           const Spacer(),
           Text(
-            '填充:',
+            l10n.binLinkFillPrefix,
             style: fluentText(
               size: FluentFontSizes.bodyMd,
               color: tokens.textSecondary,
@@ -96,8 +98,9 @@ class BinLinkToolBar extends StatelessWidget {
   }
 
   Widget _compactMenu(BuildContext context) {
+    final l10n = context.l10n;
     return FluentMenuButton<String>(
-      tooltip: '操作',
+      tooltip: l10n.binLinkActionsTooltip,
       icon: FluentAppIcons.menu,
       onSelected: (v) {
         switch (v) {
@@ -114,30 +117,30 @@ class BinLinkToolBar extends StatelessWidget {
         }
       },
       entries: [
-        const FluentMenuItem(
+        FluentMenuItem(
           value: 'import',
-          label: '导入BIN',
+          label: l10n.binLinkImportBin,
           icon: FluentAppIcons.documentUpload,
         ),
-        const FluentMenuItem(
+        FluentMenuItem(
           value: 'add',
-          label: '新增数据段',
+          label: l10n.binLinkAddSegment,
           icon: FluentAppIcons.add,
         ),
-        const FluentMenuItem(
+        FluentMenuItem(
           value: 'arrange',
-          label: '自动排列',
+          label: l10n.binLinkAutoArrange,
           icon: FluentAppIcons.sort,
         ),
-        const FluentMenuItem(
+        FluentMenuItem(
           value: 'check',
-          label: '检查冲突',
+          label: l10n.binLinkCheckConflict,
           icon: FluentAppIcons.warning,
         ),
         if (canExport)
-          const FluentMenuItem(
+          FluentMenuItem(
             value: 'export',
-            label: '导出BIN',
+            label: l10n.binLinkExportBin,
             icon: FluentAppIcons.documentDownload,
           ),
       ],
@@ -153,9 +156,9 @@ class BinLinkToolBar extends StatelessWidget {
           selected: fillByte == _fillPresets[i],
         ),
       const FluentMenuDivider(),
-      const FluentMenuItem<int>(
+      FluentMenuItem<int>(
         value: -1,
-        label: '自定义...',
+        label: context.l10n.binLinkCustomFillOption,
       ),
     ];
     return FluentMenuButton<int>(

@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 import '../../../../shared/workbench/status_bar_service.dart';
 import '../../application/bin_link_viewmodel.dart';
 import '../toolbox_tool_registry.dart';
@@ -19,13 +20,15 @@ class BinLinkTool extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return ToolboxToolShell<BinLinkViewModel>(
       toolId: ToolboxToolRegistry.binLinkId,
-      toolTitle: 'BIN拼接',
+      toolTitle: l10n.toolboxToolBinLink,
       createViewModel: BinLinkViewModel.new,
       allowedExtensions: const ['.bin'],
       errorOf: (vm) => vm.lastError,
       buildStatus: (ctx, vm) {
+        final ctxL10n = ctx.l10n;
         final tokens = ctx.fluentTokens;
         if (vm.lastError != null && vm.lastError!.isNotEmpty) {
           return StatusBarInfo(
@@ -36,21 +39,29 @@ class BinLinkTool extends StatelessWidget {
         }
         if (vm.hasConflicts) {
           return StatusBarInfo(
-            text: '${vm.segments.length} 个段 | ${vm.totalUsedFormatted} | 检测到重叠',
+            text: ctxL10n.binLinkStatusOverlap(
+              vm.segments.length,
+              vm.totalUsedFormatted,
+            ),
             icon: FluentAppIcons.warning,
             color: tokens.statusWarning,
           );
         }
         if (vm.segments.isNotEmpty) {
-          var text = '${vm.segments.length} 个段 | ${vm.totalUsedFormatted}';
+          var text = ctxL10n.binLinkStatusNormal(
+            vm.segments.length,
+            vm.totalUsedFormatted,
+          );
           if (vm.paddingBytes > 0) {
-            text += ' | 填充 ${_formatPaddingCount(vm.paddingBytes)}';
+            text += ctxL10n.binLinkStatusPaddingSuffix(
+              _formatPaddingCount(vm.paddingBytes),
+            );
           }
           final crc = vm.outputCrc32Hex;
           if (vm.outputCrc32 != null) text += ' | CRC32: $crc';
           return StatusBarInfo(text: text, icon: FluentAppIcons.merge);
         }
-        return const StatusBarInfo(text: '就绪 — 拖入或打开 BIN 文件');
+        return StatusBarInfo(text: ctxL10n.binLinkStatusReady);
       },
       onImportPaths: (vm, paths) => vm.importPaths(paths),
       builder: (ctx, vm, importPaths, showError) => _BinLinkToolContent(
@@ -59,36 +70,39 @@ class BinLinkTool extends StatelessWidget {
           final ctrl = TextEditingController(text: vm.fillByteHex);
           showFluentDialog<void>(
             context: ctx,
-            builder: (dialogCtx) => FluentDialog(
-              title: const Text('自定义填充值'),
-              content: FluentTextBox(
-                controller: ctrl,
-                autofocus: true,
-                expand: true,
-                mono: true,
-                placeholder: '输入单字节HEX值，如 FF',
-              ),
-              actions: [
-                FluentButton(
-                  label: '取消',
-                  onPressed: () => Navigator.pop(dialogCtx),
+            builder: (dialogCtx) {
+              final dL10n = dialogCtx.l10n;
+              return FluentDialog(
+                title: Text(dL10n.binLinkCustomFillTitle),
+                content: FluentTextBox(
+                  controller: ctrl,
+                  autofocus: true,
+                  expand: true,
+                  mono: true,
+                  placeholder: dL10n.binLinkCustomFillPlaceholder,
                 ),
-                FluentButton(
-                  label: '确认',
-                  variant: FluentButtonVariant.accent,
-                  onPressed: () {
-                    vm.setFillByte(ctrl.text);
-                    Navigator.pop(dialogCtx);
-                    showError();
-                  },
-                ),
-              ],
-            ),
+                actions: [
+                  FluentButton(
+                    label: dL10n.commonCancel,
+                    onPressed: () => Navigator.pop(dialogCtx),
+                  ),
+                  FluentButton(
+                    label: dL10n.commonOk,
+                    variant: FluentButtonVariant.accent,
+                    onPressed: () {
+                      vm.setFillByte(ctrl.text);
+                      Navigator.pop(dialogCtx);
+                      showError();
+                    },
+                  ),
+                ],
+              );
+            },
           ).whenComplete(ctrl.dispose);
         },
         onImportBin: () async {
           final paths = await FileDialogs.openPaths(
-            filter: const FileDialogFilter('BIN 文件', ['bin']),
+            filter: FileDialogFilter(ctx.l10n.binLinkFileFilter, const ['bin']),
             allowMultiple: true,
           );
           await importPaths(paths);
@@ -193,10 +207,10 @@ class _BinLinkToolContentState extends State<_BinLinkToolContent> {
       builder: (context, revision, _) {
         final vm = context.read<BinLinkViewModel>();
         final layout = BinLinkSegmentLayout(
-          segments: vm.segments,
+          segmentSpans: vm.segmentSpans,
+          fillIntervals: vm.fillIntervals,
           previewBaseAddress: vm.previewBaseAddress,
           previewEndAddress: vm.previewEndAddress,
-          overlappingPairs: vm.overlappingPairs,
           layoutRevision: revision,
         );
         final tokens = context.fluentTokens;
@@ -225,7 +239,8 @@ class _BinLinkToolContentState extends State<_BinLinkToolContent> {
                   ),
                   const SizedBox(width: FluentSpacing.s6),
                   BinLinkMinimap(
-                    segments: vm.segments,
+                    segmentSpans: vm.segmentSpans,
+                    fillIntervals: vm.fillIntervals,
                     previewBaseAddress: vm.previewBaseAddress,
                     previewEndAddress: vm.previewEndAddress,
                     layoutRevision: revision,
@@ -249,29 +264,23 @@ class _BinLinkToolContentState extends State<_BinLinkToolContent> {
     final total = vm.previewBytes.length;
     if (total <= 0) return const [];
     final base = vm.previewBaseAddress;
-    final enabled = [
-      for (var i = 0; i < vm.segments.length; i++)
-        if (vm.segments[i].enabled) (index: i, seg: vm.segments[i]),
-    ]..sort((a, b) => a.seg.address.compareTo(b.seg.address));
-
     final result = <HexSegmentBoundary>[];
-    for (final entry in enabled) {
-      final seg = entry.seg;
-      if (seg.bytes.isEmpty) continue;
-      final offset = seg.address - base;
-      final validOffset = seg.isOverwrite
+    for (final span in vm.segmentSpans) {
+      final offset = span.address - base;
+      final validOffset = span.isOverwrite
           ? (offset >= 0 && offset < total)
           : (offset > 0 && offset < total);
       if (validOffset) {
         result.add(
           HexSegmentBoundary(
             byteOffset: offset,
-            color: resolveBinLinkSegmentColor(
-              seg,
-              vm.segments,
+            color: binLinkSegmentColor(
+              span.resolvedColorIndex,
               tokens: tokens,
             ),
-            label: seg.isOverwrite ? '${seg.name} [覆盖]' : seg.name,
+            label: span.isOverwrite
+                ? context.l10n.binLinkOverwriteTag(span.name)
+                : span.name,
           ),
         );
       }
@@ -285,7 +294,9 @@ class _BinLinkToolContentState extends State<_BinLinkToolContent> {
         HexSegmentBoundary(
           byteOffset: range.start,
           color: fillColor,
-          label: '填充 ${_formatPaddingCount(fillCount)}',
+          label: context.l10n.binLinkPaddingLabel(
+            _formatPaddingCount(fillCount),
+          ),
         ),
       );
     }
@@ -293,22 +304,23 @@ class _BinLinkToolContentState extends State<_BinLinkToolContent> {
     return result;
   }
 
-  /// 计算预览数据中由本应用自动填充的字节闭区间（含起始前间隙、段间间隙与段尾对齐填充）。
+  /// 直接映射 `BinLinkResult.fillIntervals` 为预览数据中的闭区间。
   List<HexByteRange> _buildFillByteRanges(BinLinkViewModel vm) {
     final total = vm.previewBytes.length;
     if (total <= 0) return const [];
     final base = vm.previewBaseAddress;
+    final limit = base + total;
     return [
-      for (final gap in computeBinLinkFillIntervals(
-        vm.segments,
-        base,
-        base + total,
-      ))
-        (start: gap.start - base, end: gap.end - 1 - base),
+      for (final gap in vm.fillIntervals)
+        if (gap.end > base && gap.start < limit)
+          (
+            start: (gap.start - base).clamp(0, total - 1),
+            end: (gap.end - 1 - base).clamp(0, total - 1),
+          ),
     ];
   }
 
-  /// 计算覆盖模式数据段在预览区中的高亮区间（颜色跟随所属目标片段）。
+  /// 直接映射 `BinLinkResult.segmentSpans` 中的覆盖段高亮区间。
   List<HexColoredByteRange> _buildOverwriteHighlightRanges(
     BinLinkViewModel vm,
     FluentDesignTokens tokens,
@@ -317,15 +329,15 @@ class _BinLinkToolContentState extends State<_BinLinkToolContent> {
     if (total <= 0) return const [];
     final base = vm.previewBaseAddress;
     final ranges = <HexColoredByteRange>[];
-    for (final seg in vm.segments) {
-      if (!seg.enabled || !seg.isOverwrite || seg.bytes.isEmpty) continue;
-      final start = (seg.address - base).clamp(0, total - 1);
-      final end = (seg.endAddress - 1 - base).clamp(-1, total - 1);
+    for (final span in vm.segmentSpans) {
+      if (!span.isOverwrite) continue;
+      final start = (span.address - base).clamp(0, total - 1);
+      final end = (span.endAddress - 1 - base).clamp(-1, total - 1);
       if (end < start) continue;
       ranges.add((
         start: start,
         end: end,
-        color: resolveBinLinkSegmentColor(seg, vm.segments, tokens: tokens),
+        color: binLinkSegmentColor(span.resolvedColorIndex, tokens: tokens),
       ));
     }
     return ranges;
@@ -371,7 +383,7 @@ class _BinLinkToolContentState extends State<_BinLinkToolContent> {
               ),
               const SizedBox(width: 8),
               Text(
-                '拖放BIN文件到此处导入',
+                context.l10n.binLinkDropHint,
                 style: fluentText(
                   size: FluentFontSizes.headingXs,
                   weight: FontWeight.w600,

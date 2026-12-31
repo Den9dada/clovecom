@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
 import '../../../shared/platform/core_listenable_bridge.dart';
 import '../../../shared/platform/file_dialogs.dart';
 import '../../../shared/workbench/page_module_id.dart';
@@ -69,11 +70,11 @@ class _ProtocolEditorPageState extends State<ProtocolEditorPage> {
 
   void _syncStatusBar() {
     final lib = _boundLibrary;
-    if (lib == null) return;
+    if (lib == null || !mounted) return;
     _statusBar?.update(
       PageModuleId.protocolEditor,
       StatusBarInfo(
-        text: '协议库：${lib.savedProtocols.length} 个解析协议',
+        text: context.l10n.protocolStatusSummary(lib.savedProtocols.length),
         icon: FluentAppIcons.schema,
       ),
     );
@@ -98,7 +99,10 @@ class _ProtocolEditorPageState extends State<ProtocolEditorPage> {
 
   Future<void> _perform(Future<void> Function() action) => _action.run(
     action,
-    onFailed: (error) => showFluentToast('$error', kind: FluentToastKind.error),
+    onFailed: (error) => showFluentToast(
+      localizeCoreError(context, error),
+      kind: FluentToastKind.error,
+    ),
   );
 
   Future<void> _saveProtocol(String id) =>
@@ -108,23 +112,28 @@ class _ProtocolEditorPageState extends State<ProtocolEditorPage> {
     if (_library.isReferenced(draft.id)) {
       final confirmed = await showFluentDialog<bool>(
         context: context,
-        builder: (context) => FluentDialog(
-          title: const Text('确认删除协议'),
-          content: Text(
-            '解析协议「${draft.values['name'] ?? draft.id}」正在被通信会话引用，删除后相关会话将自动恢复默认显示，是否继续删除？',
-          ),
-          actions: [
-            FluentButton(
-              label: '取消',
-              onPressed: () => Navigator.pop(context, false),
+        builder: (context) {
+          final l10n = context.l10n;
+          return FluentDialog(
+            title: Text(l10n.protocolDeleteTitle),
+            content: Text(
+              l10n.protocolDeleteReferencedConfirm(
+                '${draft.values['name'] ?? draft.id}',
+              ),
             ),
-            FluentButton(
-              label: '确认删除',
-              variant: FluentButtonVariant.danger,
-              onPressed: () => Navigator.pop(context, true),
-            ),
-          ],
-        ),
+            actions: [
+              FluentButton(
+                label: l10n.commonCancel,
+                onPressed: () => Navigator.pop(context, false),
+              ),
+              FluentButton(
+                label: l10n.commonDelete,
+                variant: FluentButtonVariant.danger,
+                onPressed: () => Navigator.pop(context, true),
+              ),
+            ],
+          );
+        },
       );
       if (confirmed != true || !mounted) return;
     }
@@ -138,25 +147,32 @@ class _ProtocolEditorPageState extends State<ProtocolEditorPage> {
     });
   }
 
-  static const _protocolFileType = FileDialogFilter(
-    '协议 JSON',
-    ['json'],
-    uniformTypeIdentifiers: ['public.json'],
+  FileDialogFilter _protocolFileType(AppLocalizations l10n) => FileDialogFilter(
+    l10n.protocolJsonFilter,
+    const ['json'],
+    uniformTypeIdentifiers: const ['public.json'],
   );
 
   Future<void> _importProtocol() async {
+    final l10n = context.l10n;
     setState(() => _transferring = true);
     try {
-      final file = await FileDialogs.openFile(filter: _protocolFileType);
+      final file = await FileDialogs.openFile(filter: _protocolFileType(l10n));
       if (file == null || !mounted) return;
       final content = await file.readAsString();
       if (!mounted) return;
       final draft = _library.importProtocol(content);
       _selectProtocol(draft.id);
-      showFluentToast('协议已导入为新草稿，请保存后生效', kind: FluentToastKind.success);
+      showFluentToast(
+        context.l10n.protocolImportSuccess,
+        kind: FluentToastKind.success,
+      );
     } catch (error) {
       if (mounted) {
-        showFluentToast('导入协议失败：$error', kind: FluentToastKind.error);
+        showFluentToast(
+          context.l10n.protocolImportFailed(localizeCoreError(context, error)),
+          kind: FluentToastKind.error,
+        );
       }
     } finally {
       if (mounted) setState(() => _transferring = false);
@@ -166,6 +182,7 @@ class _ProtocolEditorPageState extends State<ProtocolEditorPage> {
   Future<void> _exportProtocol() async {
     final draft = _draft;
     if (draft == null) return;
+    final l10n = context.l10n;
     setState(() => _transferring = true);
     try {
       final content = _library.exportProtocol(draft.id);
@@ -175,7 +192,7 @@ class _ProtocolEditorPageState extends State<ProtocolEditorPage> {
       );
       final path = await FileDialogs.savePath(
         suggestedName: '$name.json',
-        filter: _protocolFileType,
+        filter: _protocolFileType(l10n),
       );
       if (path == null || !mounted) return;
       await XFile.fromData(
@@ -183,10 +200,18 @@ class _ProtocolEditorPageState extends State<ProtocolEditorPage> {
         mimeType: 'application/json',
         name: '$name.json',
       ).saveTo(path);
-      if (mounted) showFluentToast('协议导出成功', kind: FluentToastKind.success);
+      if (mounted) {
+        showFluentToast(
+          context.l10n.protocolExportSuccess,
+          kind: FluentToastKind.success,
+        );
+      }
     } catch (error) {
       if (mounted) {
-        showFluentToast('导出协议失败：$error', kind: FluentToastKind.error);
+        showFluentToast(
+          context.l10n.protocolExportFailed(localizeCoreError(context, error)),
+          kind: FluentToastKind.error,
+        );
       }
     } finally {
       if (mounted) setState(() => _transferring = false);
@@ -239,10 +264,10 @@ class _ProtocolEditorPageState extends State<ProtocolEditorPage> {
                   ),
                   Expanded(
                     child: _draft == null
-                        ? const FluentEmptyState(
+                        ? FluentEmptyState(
                             icon: FluentAppIcons.fileText,
-                            title: '暂无协议',
-                            description: '点击左侧新建或导入解析协议',
+                            title: context.l10n.protocolEmptyTitle,
+                            description: context.l10n.protocolEmptyDesc,
                           )
                         : ProtocolMessageEditor(
                             key: ValueKey(

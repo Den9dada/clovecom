@@ -12,13 +12,19 @@ import 'win32_job_object.dart';
 
 /// 基于 `probe-rs` Rust Sidecar (`clovecom_rtt_probe.exe`) 的窄后端适配器。
 class ProbeRsRttBackendAdapter implements RttBackendAdapter {
+  /// 缓存同进程内各目标最近一次成功锁定的 RTT 控制块地址，重连/二次连接时通过 `--cb-hint`
+  /// 16 字节定点快探，命中即可跳过全量 RAM 扫描大幅提速。
+  static final Map<String, String> _lastKnownCbByTarget = {};
+
+  static String _cbCacheKey(RttInterfaceParams params) =>
+      '${params.targetDevice.trim().toLowerCase()}|${params.probeSerial.trim().toLowerCase()}';
+
   ProbeRsRttBackendAdapter._(
     this._process,
     this._job,
     this._params,
     this._controlBlockAddress,
-    this._upChannelCount,
-    this._downChannelCount,
+    this.channels,
     Stream<String> stdoutLines,
   ) {
     _stdoutSub = stdoutLines.listen(
@@ -32,14 +38,16 @@ class ProbeRsRttBackendAdapter implements RttBackendAdapter {
   final Process _process;
   final Win32ProcessJob? _job;
   final RttInterfaceParams _params;
-  final _rawIncoming = StreamController<Uint8List>.broadcast(sync: true);
+  final _rawIncoming = StreamController<RttBackendInput>.broadcast(sync: true);
   final _errors = StreamController<RttBackendFailure>.broadcast();
+  final _flashLogs = StreamController<String>.broadcast();
   final Map<int, Completer<Map<String, dynamic>>> _pendingRequests = {};
   StreamSubscription<String>? _stdoutSub;
   final String _controlBlockAddress;
-  final int _upChannelCount;
-  final int _downChannelCount;
+  @override
+  final RttChannels channels;
   bool _closed = false;
+  bool _failed = false;
   int _nextReqId = 1;
 
   static Future<ProbeRsRttBackendAdapter> open(
@@ -55,6 +63,10 @@ class ProbeRsRttBackendAdapter implements RttBackendAdapter {
         '请先在 packages/clovecom_core/native/rtt_probe 执行 cargo build --release',
       );
     }
+
+    final cbHint = params.controlBlockMode == RttControlBlockMode.auto
+        ? _lastKnownCbByTarget[_cbCacheKey(params)]
+        : null;
 
     final args = <String>[
       'attach',
@@ -79,6 +91,7 @@ class ProbeRsRttBackendAdapter implements RttBackendAdapter {
         '--cb-size',
         params.controlBlockRangeSize.trim(),
       ],
+      if (cbHint != null && cbHint.isNotEmpty) ...['--cb-hint', cbHint],
       if (params.elfPath.trim().isNotEmpty) ...['--elf', params.elfPath.trim()],
       '--up',
       '${params.upChannel}',
@@ -137,15 +150,15 @@ class ProbeRsRttBackendAdapter implements RttBackendAdapter {
       await initSub.cancel();
       unawaited(stderrSub.cancel());
       final cbAddr = (ready['controlBlockAddress'] as String?) ?? '已锁定';
-      final upList = ready['upChannels'] as List?;
-      final downList = ready['downChannels'] as List?;
+      if (cbAddr.startsWith('0x') || cbAddr.startsWith('0X')) {
+        _lastKnownCbByTarget[_cbCacheKey(params)] = cbAddr;
+      }
       return ProbeRsRttBackendAdapter._(
         process,
         job,
         params,
         cbAddr,
-        upList?.length ?? 1,
-        downList?.length ?? 1,
+        RttChannels.fromMap(ready),
         broadcastLines,
       );
     } catch (_) {
@@ -175,7 +188,7 @@ class ProbeRsRttBackendAdapter implements RttBackendAdapter {
     if (type == 'rx') {
       final b64 = msg['data'] as String?;
       if (b64 == null || b64.isEmpty) return;
-      _rawIncoming.add(base64Decode(b64));
+      _rawIncoming.add((bytes: base64Decode(b64), channel: msg['channel'] as int?));
       return;
     }
     if (type == 'resp') {
@@ -183,6 +196,13 @@ class ProbeRsRttBackendAdapter implements RttBackendAdapter {
       final completer = id == null ? null : _pendingRequests.remove(id);
       if (completer != null && !completer.isCompleted) {
         completer.complete(msg);
+      }
+      return;
+    }
+    if (type == 'flashLog') {
+      final message = msg['message'] as String?;
+      if (message != null && message.isNotEmpty) {
+        _flashLogs.add(message);
       }
       return;
     }
@@ -199,7 +219,8 @@ class ProbeRsRttBackendAdapter implements RttBackendAdapter {
   }
 
   void _fail(String reason, {bool usbDisconnected = false}) {
-    if (_closed) return;
+    if (_closed || _failed) return;
+    _failed = true;
     _errors.add(RttBackendFailure(reason, usbDisconnected: usbDisconnected));
     for (final c in _pendingRequests.values) {
       if (!c.isCompleted) c.complete({'ok': false, 'error': reason});
@@ -224,7 +245,7 @@ class ProbeRsRttBackendAdapter implements RttBackendAdapter {
       timeout,
       onTimeout: () {
         _pendingRequests.remove(id);
-        return {'ok': false, 'error': 'probe-rs 操作超时'};
+        return {'ok': false, 'timeout': true, 'error': 'probe-rs 操作超时'};
       },
     );
   }
@@ -243,12 +264,6 @@ class ProbeRsRttBackendAdapter implements RttBackendAdapter {
   String get controlBlockAddress => _controlBlockAddress;
 
   @override
-  int get upChannelCount => _upChannelCount;
-
-  @override
-  int get downChannelCount => _downChannelCount;
-
-  @override
   bool get supportsTargetControl => true;
 
   @override
@@ -258,16 +273,22 @@ class ProbeRsRttBackendAdapter implements RttBackendAdapter {
   bool get supportsServerShare => true;
 
   @override
+  bool get supportsFlash => true;
+
+  @override
   String? get endpoint => null;
 
   @override
   String? get targetDevice => _params.targetDevice;
 
   @override
-  Stream<Uint8List> get rawIncoming => _rawIncoming.stream;
+  Stream<RttBackendInput> get rawIncoming => _rawIncoming.stream;
 
   @override
   Stream<RttBackendFailure> get errors => _errors.stream;
+
+  @override
+  Stream<String> get flashLogs => _flashLogs.stream;
 
   @override
   Future<SerialWriteResult> writeChannel(
@@ -293,16 +314,16 @@ class ProbeRsRttBackendAdapter implements RttBackendAdapter {
   }
 
   @override
-  Future<void> setChannels({
-    required int upChannel,
-    required int downChannel,
-  }) async {
-    await _sendCommand({
-      'cmd': 'setChannel',
-      'upChannel': upChannel,
-      'downChannel': downChannel,
-    });
-  }
+  Future<RttChannelSelection> setChannels(RttChannelSelection requested) async =>
+      decodeRttSelection(await _sendCommand({
+        'cmd': 'setChannel',
+        'upChannel': requested.up,
+        'downChannel': requested.down,
+      }));
+
+  @override
+  Future<RttChannelSelection> readChannels() async =>
+      decodeRttSelection(await _sendCommand({'cmd': 'readChannels'}));
 
   @override
   Future<RttBackendActionResult> performAction(RttRuntimeAction action) async {
@@ -313,8 +334,35 @@ class ProbeRsRttBackendAdapter implements RttBackendAdapter {
     return RttBackendActionResult(
       halted: res['halted'] as bool?,
       controlBlockAddress: res['controlBlockAddress'] as String?,
-      upChannelCount: (res['upChannelCount'] as num?)?.toInt(),
-      downChannelCount: (res['downChannelCount'] as num?)?.toInt(),
+      channels: res.containsKey('upChannels') ? RttChannels.fromMap(res) : null,
+    );
+  }
+
+  @override
+  Future<RttBackendActionResult> flashFirmware({
+    required String firmwarePath,
+    String? baseAddress,
+  }) async {
+    final res = await _sendCommand(
+      {
+        'cmd': 'flash',
+        'firmwarePath': firmwarePath,
+        if (baseAddress != null && baseAddress.trim().isNotEmpty)
+          'baseAddress': baseAddress.trim(),
+      },
+      timeout: const Duration(seconds: 120),
+    );
+    if (res['ok'] != true) {
+      throw StateError(res['error']?.toString() ?? 'probe-rs 固件烧录失败');
+    }
+    final cbAddr = res['controlBlockAddress'] as String?;
+    if (cbAddr != null && (cbAddr.startsWith('0x') || cbAddr.startsWith('0X'))) {
+      _lastKnownCbByTarget[_cbCacheKey(_params)] = cbAddr;
+    }
+    return RttBackendActionResult(
+      halted: false,
+      controlBlockAddress: cbAddr,
+      channels: res.containsKey('upChannels') ? RttChannels.fromMap(res) : null,
     );
   }
 
@@ -342,5 +390,6 @@ class ProbeRsRttBackendAdapter implements RttBackendAdapter {
     _job?.close();
     await _rawIncoming.close();
     await _errors.close();
+    await _flashLogs.close();
   }
 }

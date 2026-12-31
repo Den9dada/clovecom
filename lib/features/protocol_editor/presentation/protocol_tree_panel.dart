@@ -3,6 +3,7 @@ import 'package:clovecom_core/features/protocol_editor/application/project_defau
 import 'package:flutter/widgets.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
 import '../protocol_editor.dart';
 
 /// 左侧协议树：协议为一级节点，消息类型为二级节点（纯 Fluent 2）。
@@ -30,6 +31,7 @@ class ProtocolTreePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final drafts = library.protocolDrafts;
     final width = Responsive.densityOf(context) == AppLayoutDensity.compact
         ? 220.0
@@ -51,7 +53,7 @@ class ProtocolTreePanel extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    '协议列表',
+                    l10n.protocolListTitle,
                     style: fluentText(
                       size: FluentFontSizes.bodyCompact,
                       weight: FontWeight.w600,
@@ -60,7 +62,7 @@ class ProtocolTreePanel extends StatelessWidget {
                   ),
                 ),
                 FluentButton(
-                  label: '新建协议',
+                  label: l10n.protocolNewButton,
                   icon: FluentAppIcons.add,
                   size: FluentButtonSize.sm,
                   onPressed: () => _showCreateDialog(context),
@@ -75,7 +77,7 @@ class ProtocolTreePanel extends StatelessWidget {
                 Expanded(
                   child: FluentButton(
                     key: const ValueKey('protocol-import'),
-                    label: '导入协议',
+                    label: l10n.protocolImportButton,
                     icon: FluentAppIcons.upload,
                     size: FluentButtonSize.sm,
                     onPressed: onImport,
@@ -85,7 +87,7 @@ class ProtocolTreePanel extends StatelessWidget {
                 Expanded(
                   child: FluentButton(
                     key: const ValueKey('protocol-export'),
-                    label: '导出协议',
+                    label: l10n.protocolExportButton,
                     icon: FluentAppIcons.download,
                     size: FluentButtonSize.sm,
                     onPressed: onExport,
@@ -99,10 +101,10 @@ class ProtocolTreePanel extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 8),
               children: [
                 if (drafts.isEmpty)
-                  const FluentEmptyState(
+                  FluentEmptyState(
                     icon: FluentAppIcons.schema,
-                    title: '暂无协议',
-                    description: '点击上方“新建协议”或“导入协议”开始编辑',
+                    title: l10n.protocolEmptyTitle,
+                    description: l10n.protocolTreeEmptyDesc,
                   ),
                 for (final draft in drafts) ...[
                   _ProtocolListItem(
@@ -141,7 +143,10 @@ class ProtocolTreePanel extends StatelessWidget {
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                draft.messageName(i),
+                                localizeProtocolMessageName(
+                                  l10n,
+                                  draft.messageName(i),
+                                ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -160,15 +165,16 @@ class ProtocolTreePanel extends StatelessWidget {
   }
 
   void _showCreateDialog(BuildContext context) {
+    final l10n = context.l10n;
     final initialName = nextDraftName(
-      '新建协议',
+      l10n.protocolNewButton,
       library.protocolDrafts.map((d) => d.values['name'] as String),
     );
     showFluentDialog<void>(
       context: context,
       builder: (_) => FluentNameDialog(
-        emptyMessage: '请输入协议名称',
-        title: '新建协议',
+        emptyMessage: l10n.protocolNameRequired,
+        title: l10n.protocolNewButton,
         initialName: initialName,
         onConfirm: (name) {
           final draft = library.createProtocol(name);
@@ -179,11 +185,12 @@ class ProtocolTreePanel extends StatelessWidget {
   }
 
   void _showRenameDialog(BuildContext context, ProtocolDraft draft) {
+    final l10n = context.l10n;
     showFluentDialog<void>(
       context: context,
       builder: (_) => FluentNameDialog(
-        emptyMessage: '请输入协议名称',
-        title: '重命名协议',
+        emptyMessage: l10n.protocolNameRequired,
+        title: l10n.protocolRenameTitle,
         initialName: draft.values['name'] as String? ?? '',
         onConfirm: (name) => draft.set('name', name),
       ),
@@ -214,6 +221,7 @@ class _ProtocolListItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.tokens;
     return FluentListDeleteMenu(
       onDelete: onDelete,
@@ -230,7 +238,9 @@ class _ProtocolListItem extends StatelessWidget {
               icon: expanded
                   ? FluentAppIcons.chevronDown
                   : FluentAppIcons.chevronRight,
-              tooltip: expanded ? '折叠消息列表' : '展开消息列表',
+              tooltip: expanded
+                  ? l10n.protocolCollapseMessages
+                  : l10n.protocolExpandMessages,
               size: FluentButtonSize.sm,
               onPressed: onToggle,
             ),
@@ -257,16 +267,16 @@ class _ProtocolListItem extends StatelessWidget {
               ),
             ),
             if (referenced)
-              const Padding(
-                padding: EdgeInsets.only(right: 4),
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
                 child: FluentTag(
-                  label: '已引用',
+                  label: l10n.protocolTagReferenced,
                   variant: FluentTagVariant.warning,
                 ),
               ),
             FluentButton.icon(
               icon: FluentAppIcons.edit,
-              tooltip: '重命名',
+              tooltip: l10n.luaRenameTooltip,
               size: FluentButtonSize.sm,
               onPressed: onRename,
             ),

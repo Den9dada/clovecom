@@ -71,6 +71,69 @@ void main() {
     expect(j16['hex'], '0x4B37');
   });
 
+  test('文件 CRC 在空文件与多块输入下保留实际字节数及各预设结果', () async {
+    final temp = await Directory.systemTemp.createTemp('clovecom-cli-crc-');
+    addTearDown(() => temp.delete(recursive: true));
+    final file = File(p.join(temp.path, 'input.bin'));
+    for (final size in [0, 131089]) {
+      final data = List.generate(size, (i) => i & 255);
+      await file.writeAsBytes(data);
+      for (final preset in CrcPresets.all) {
+        final result = await invoke([
+          '--json', 'bin', 'crc', '--file', file.path, '--algo', preset.name,
+        ]);
+        expect(result.code, 0, reason: result.stderr);
+        final json = jsonDecode(result.stdout) as Map<String, dynamic>;
+        expect(json['inputBytes'], size);
+        expect(json['value'], CrcCalculator.calculate(data, preset.params),
+            reason: preset.name);
+      }
+    }
+  });
+
+  test('bin2hex 跨写入块和地址段的输出与内存编码逐字符一致', () async {
+    final temp = await Directory.systemTemp.createTemp('clovecom-cli-hex-');
+    addTearDown(() => temp.delete(recursive: true));
+    final file = File(p.join(temp.path, 'input.bin'));
+    final output = File(p.join(temp.path, 'output.hex'));
+    for (final size in [0, 3, 65539, 131089]) {
+      final data = List.generate(size, (i) => i & 255);
+      await file.writeAsBytes(data);
+      final result = await invoke([
+        '--json', 'bin', 'bin2hex', file.path, '-o', output.path,
+        '--base-addr', '0xFFFD',
+      ]);
+      expect(result.code, 0, reason: result.stderr);
+      expect(jsonDecode(result.stdout)['size'], size);
+      final expected = HexWriter.bytesToHex(data, baseAddress: 0xFFFD);
+      expect(await output.readAsString(), expected);
+      await HexWriter.convertFile(file, file, baseAddress: 0xFFFD);
+      expect(await file.readAsString(), expected);
+    }
+  });
+
+  test('hex2bin 稀疏输入跨多块写出，保留基址、完整尺寸与 FF 空洞', () async {
+    final temp = await Directory.systemTemp.createTemp('clovecom-sparse-');
+    addTearDown(() => temp.delete(recursive: true));
+    final input = File(p.join(temp.path, 'sparse.hex'));
+    final output = File(p.join(temp.path, 'image.bin'));
+    await input.writeAsString(
+      ':0100100011DE\n:020000040002F8\n:0100100022CD\n:00000001FF',
+    );
+    final result = await invoke([
+      '--json', 'bin', 'hex2bin', input.path, '-o', output.path,
+    ]);
+    expect(result.code, 0, reason: result.stderr);
+    final json = jsonDecode(result.stdout) as Map<String, dynamic>;
+    expect(json['baseAddress'], '0x10');
+    expect(json['size'], 131073);
+    final bytes = await output.readAsBytes();
+    expect(bytes.length, 131073);
+    expect(bytes.first, 0x11);
+    expect(bytes.last, 0x22);
+    expect(bytes.getRange(1, 131072).every((b) => b == 255), isTrue);
+  });
+
   test('bin bin2hex -> hex2bin 往返无损一致', () async {
     final temp = await Directory.systemTemp.createTemp('clovecom-cli-hex-');
     addTearDown(() => temp.delete(recursive: true));

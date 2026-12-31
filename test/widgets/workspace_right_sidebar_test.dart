@@ -174,7 +174,7 @@ void main() {
       'GetVersion',
     );
     // 验证类型下拉列表、校验下拉列表（统一小字号与紧凑高度）、延时/重复纵向排列及去掉取消按键
-    expect(find.text('文本(T)'), findsOneWidget);
+    expect(find.text('文本'), findsOneWidget);
     final kindSelectRect = tester.getRect(
       find.byKey(const ValueKey('quick-command-kind-select')),
     );
@@ -210,8 +210,8 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('quick-command-kind-select')));
     await tester.pumpAndSettle();
-    expect(find.text('文件(F)'), findsOneWidget);
-    await tester.tap(find.text('HEX(H)'));
+    expect(find.text('文件'), findsOneWidget);
+    await tester.tap(find.text('HEX'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('quick-command-payload-input')),
@@ -801,8 +801,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('quick-cmd-menu-send')), findsNothing);
     expect(find.byKey(const ValueKey('quick-cmd-menu-edit')), findsNothing);
-    expect(find.text('复制 (2项)'), findsOneWidget);
-    expect(find.text('删除 (2项)'), findsOneWidget);
+    expect(find.text('复制 (2 项)'), findsOneWidget);
+    expect(find.text('删除 (2 项)'), findsOneWidget);
 
     // 4. 批量复制
     await tester.tap(find.byKey(const ValueKey('quick-cmd-menu-duplicate')));
@@ -823,7 +823,7 @@ void main() {
       kind: PointerDeviceKind.mouse,
     );
     await tester.pumpAndSettle();
-    expect(find.text('删除 (2项)'), findsOneWidget);
+    expect(find.text('删除 (2 项)'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('quick-cmd-menu-delete')));
     await tester.pumpAndSettle();
     expect(

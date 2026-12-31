@@ -64,7 +64,9 @@ int synthesizeCrc32(List<Crc32Run> runs) {
 /// n 个重复字节 [byte] 的标准 CRC-32，闭式倍增 O(log n)。
 int _fillCrc(int byte, int n) {
   // pow[i] = crc(byte^(2^i))，由 crc(f^(2k)) = T^k(crc(f^k)) ^ crc(f^k) 倍增。
-  final powCrc = <int>[CrcCalculator.calculate([byte], _params)];
+  final powCrc = <int>[
+    CrcCalculator.calculate([byte], _params),
+  ];
   final powLen = <int>[1];
   while (powLen.last < n) {
     final prev = powCrc.last;
@@ -86,31 +88,26 @@ int _fillCrc(int byte, int n) {
   return result & 0xFFFFFFFF;
 }
 
-/// 对 [crc] 施加“输入 n 个零字节”的 GF(2) 线性算子 T^n。
-/// zlib crc32_combine 的矩阵幂循环：odd/even交替平方，按 n 的位施加。
-int _shiftZeros(int crc, int n) {
-  if (n <= 0) return crc;
-  // odd = 一个零位的算子矩阵。
-  var odd = List<int>.filled(32, 0);
-  odd[0] = _poly;
-  var row = 1;
+// 按长度的二进制位惰性复用相同的字节移位矩阵，与具体数据和校验值无关。
+// 整个 isolate 的缓存大小仅受整数位宽限制。
+final _byteShifts = <List<int>>[_oneByteShift()];
+
+List<int> _oneByteShift() {
+  final bit = List<int>.filled(32, 0);
+  bit[0] = _poly;
   for (var i = 1; i < 32; i++) {
-    odd[i] = row;
-    row <<= 1;
+    bit[i] = 1 << (i - 1);
   }
-  var even = _square(odd); // 两个零位
-  odd = _square(even); // 四个零位
-  var len = n;
-  do {
-    // 首次平方得到“一个零字节（八位）”算子。
-    even = _square(odd);
-    if (len & 1 != 0) crc = _times(even, crc);
-    len >>= 1;
-    if (len == 0) break;
-    odd = _square(even);
-    if (len & 1 != 0) crc = _times(odd, crc);
-    len >>= 1;
-  } while (len != 0);
+  return _square(_square(_square(bit)));
+}
+
+int _shiftZeros(int crc, int n) {
+  for (var i = 0; n > 0; i++, n >>= 1) {
+    if (i == _byteShifts.length) {
+      _byteShifts.add(_square(_byteShifts.last));
+    }
+    if (n.isOdd) crc = _times(_byteShifts[i], crc);
+  }
   return crc & 0xFFFFFFFF;
 }
 

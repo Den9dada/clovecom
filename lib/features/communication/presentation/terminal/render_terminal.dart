@@ -212,6 +212,9 @@ class RenderTerminalBox extends RenderBox {
   int _lastRows = 0;
   int _lastLineNumDigits = 4;
   Rect? _lastReportedCaretRect;
+  final Paint _bgPaint = Paint()..isAntiAlias = false;
+  final Paint _rectPaint = Paint()..isAntiAlias = false;
+  final Paint _selPaint = Paint()..isAntiAlias = false;
 
   static const Duration _semanticsThrottle = Duration(milliseconds: 300);
   Timer? _semanticsTimer;
@@ -595,7 +598,8 @@ class RenderTerminalBox extends RenderBox {
 
     canvas.save();
     canvas.clipRect(offset & size);
-    canvas.drawRect(offset & size, Paint()..color = defaultBg);
+    _bgPaint.color = defaultBg;
+    canvas.drawRect(offset & size, _bgPaint);
 
     final gw = gutterWidth;
     final originX = offset.dx + gw + _padding.left;
@@ -606,8 +610,10 @@ class RenderTerminalBox extends RenderBox {
       _paintLeftGutter(canvas, offset, gw, originY, rows, defaultBg, defaultFg);
     }
 
-    final rectPaint = Paint();
-    final selPaint = Paint()..color = selectionColor;
+    final rectPaint = _rectPaint;
+    final selPaint = _selPaint..color = selectionColor;
+    final rowKeyPrefix =
+        '${_scheme.revisionKey}:$colorsVersion:${_semanticHighlight ? 1 : 0}:$_fontSize:';
 
     for (var y = 0; y < rows.length; y++) {
       final row = rows[y];
@@ -615,8 +621,7 @@ class RenderTerminalBox extends RenderBox {
       final rowTop = originY + y * _cellHeight;
       if (rowTop > offset.dy + size.height) break;
 
-      final key =
-          '${_scheme.revisionKey}:$colorsVersion:${_semanticHighlight ? 1 : 0}:$_fontSize:${row.cacheKey}';
+      final key = '$rowKeyPrefix${row.cacheKey}';
       var cached = _rowCache.remove(key);
       if (cached != null) {
         _rowCache[key] = cached;
@@ -710,6 +715,20 @@ class RenderTerminalBox extends RenderBox {
     }
   }
 
+  static bool _rowHasVisibleContent(TerminalRowSnapshot row) {
+    for (final c in row.cells) {
+      final t = c.text;
+      if (t.isEmpty) continue;
+      if (t.length == 1) {
+        final code = t.codeUnitAt(0);
+        if (code != 0x20 && code != 0x09 && code != 0x00) return true;
+      } else if (t.trim().isNotEmpty) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   void _paintLeftGutter(
     Canvas canvas,
     Offset offset,
@@ -725,7 +744,7 @@ class RenderTerminalBox extends RenderBox {
     for (var y = rows.length - 1; y > lastActiveRow; y--) {
       final row = rows[y];
       if (row == null) continue;
-      if (row.cells.any((c) => c.text.trim().isNotEmpty)) {
+      if (_rowHasVisibleContent(row)) {
         lastActiveRow = y;
         break;
       }

@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../l10n/generated/app_localizations.dart';
 import '../theme/fluent_theme.dart';
 import '../theme/fluent_tokens.dart';
 import 'fluent_button.dart';
@@ -57,18 +58,24 @@ Future<T?> showFluentDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool barrierDismissible = true,
-  String barrierLabel = '关闭对话框',
+  String? barrierLabel,
   Color? barrierColor,
 }) {
+  final effectiveBarrierLabel =
+      barrierLabel ?? AppLocalizations.of(context).dialogBarrierClose;
+  final softwareRendering = context.softwareRendering;
   return showGeneralDialog<T>(
     context: context,
     barrierDismissible: barrierDismissible,
-    barrierLabel: barrierLabel,
+    barrierLabel: effectiveBarrierLabel,
     barrierColor: barrierColor ?? const Color(0x00000000),
-    transitionDuration: const Duration(milliseconds: 120),
+    transitionDuration: softwareRendering
+        ? Duration.zero
+        : const Duration(milliseconds: 120),
     pageBuilder: (dialogContext, animation, secondaryAnimation) =>
         SafeArea(child: builder(dialogContext)),
     transitionBuilder: (context, animation, secondaryAnimation, child) {
+      if (softwareRendering) return child;
       final curved = CurvedAnimation(
         parent: animation,
         curve: Curves.easeOutCubic,
@@ -95,7 +102,7 @@ BoxDecoration fluentDialogSurfaceDecoration(
   color: color ?? tokens.bgElevated,
   borderRadius: FluentRadius.dialogBorder,
   border: Border.all(color: tokens.borderDefault),
-  boxShadow: [
+  boxShadow: tokens.shadowsOrNull([
     BoxShadow(
       color: tokens.shadowColor.withValues(alpha: tokens.isDark ? 0.56 : 0.18),
       blurRadius: 36,
@@ -107,7 +114,7 @@ BoxDecoration fluentDialogSurfaceDecoration(
       blurRadius: 8,
       offset: const Offset(0, 2),
     ),
-  ],
+  ]),
 );
 
 /// WinUI 3 ContentDialog 双区布局：上方 elevated 主体区 + 下方独立按钮底栏。
@@ -251,13 +258,13 @@ class FluentNameDialog extends StatefulWidget {
     required this.title,
     required this.initialName,
     required this.onConfirm,
-    this.emptyMessage = '请输入名称',
+    this.emptyMessage,
   });
 
   final String title;
   final String initialName;
   final ValueChanged<String> onConfirm;
-  final String emptyMessage;
+  final String? emptyMessage;
 
   @override
   State<FluentNameDialog> createState() => _FluentNameDialogState();
@@ -272,7 +279,11 @@ class _FluentNameDialogState extends State<FluentNameDialog> {
     if (_submitted) return;
     final name = _controller.text.trim();
     if (name.isEmpty) {
-      setState(() => _error = widget.emptyMessage);
+      setState(
+        () => _error =
+            widget.emptyMessage ??
+            AppLocalizations.of(context).dialogNamePlaceholder,
+      );
       return;
     }
     try {
@@ -291,26 +302,32 @@ class _FluentNameDialogState extends State<FluentNameDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => FluentDialog(
-    title: Text(widget.title),
-    content: FluentTextBox(
-      controller: _controller,
-      placeholder: '请输入名称',
-      expand: true,
-      autofocus: true,
-      errorText: _error,
-      onChanged: (_) {
-        if (_error != null) setState(() => _error = null);
-      },
-      onSubmitted: (_) => _confirm(),
-    ),
-    actions: [
-      FluentButton(label: '取消', onPressed: () => Navigator.of(context).pop()),
-      FluentButton(
-        label: '确定',
-        variant: FluentButtonVariant.accent,
-        onPressed: _confirm,
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return FluentDialog(
+      title: Text(widget.title),
+      content: FluentTextBox(
+        controller: _controller,
+        placeholder: l10n.dialogNamePlaceholder,
+        expand: true,
+        autofocus: true,
+        errorText: _error,
+        onChanged: (_) {
+          if (_error != null) setState(() => _error = null);
+        },
+        onSubmitted: (_) => _confirm(),
       ),
-    ],
-  );
+      actions: [
+        FluentButton(
+          label: l10n.commonCancel,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        FluentButton(
+          label: l10n.commonOk,
+          variant: FluentButtonVariant.accent,
+          onPressed: _confirm,
+        ),
+      ],
+    );
+  }
 }

@@ -1,10 +1,14 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
 import '../../application/session_traffic_stats.dart';
+
+export '../../application/traffic_chart_viewport_controller.dart'
+    show niceTrafficAxisMax;
 
 /// 底层曲线与坐标轴绘制器（独立 RepaintBoundary，鼠标悬停时不重绘）。
 class TrafficSeriesPainter extends CustomPainter {
@@ -21,6 +25,7 @@ class TrafficSeriesPainter extends CustomPainter {
     required this.labelColor,
     required this.padding,
     required this.renderEpoch,
+    this.softwareRendering = false,
   });
 
   final List<TrafficPlotSample> samples;
@@ -35,6 +40,7 @@ class TrafficSeriesPainter extends CustomPainter {
   final Color labelColor;
   final EdgeInsets padding;
   final int renderEpoch;
+  final bool softwareRendering;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -68,6 +74,7 @@ class TrafficSeriesPainter extends CustomPainter {
         canvas,
         Offset(plotRect.left - tp.width - 8, y - tp.height / 2),
       );
+      tp.dispose();
     }
 
     // X 轴整洁步长时间刻度（按浮点视口连续平滑滚动，不抖动）
@@ -100,6 +107,7 @@ class TrafficSeriesPainter extends CustomPainter {
         tp.paint(canvas, Offset(dx, plotRect.bottom + 7));
         lastLabelRight = dx + tp.width;
       }
+      tp.dispose();
     }
 
     if (samples.isEmpty) return;
@@ -121,9 +129,83 @@ class TrafficSeriesPainter extends CustomPainter {
     Color color,
   ) {
     final n = samples.length;
+    final safeYMax = yMax <= 0 ? 1.0 : yMax;
+
+    if (softwareRendering) {
+      // 纯 CPU 软渲染下跳过大面积线性渐变填充，并按像素列降采样 + drawRawPoints 避开 CPU 路径三角化。
+      final maxCols = math.max(1, plotRect.width.ceil());
+      final coords = <double>[];
+      if (n <= maxCols * 2) {
+        for (var i = 0; i < n; i++) {
+          final x = _timeToX(
+            _sampleCenterSec(samples[i]),
+            plotRect,
+            viewStartSec,
+            viewEndSec,
+          );
+          final norm = math.max(0.0, readValue(samples[i]) / safeYMax);
+          final y = plotRect.bottom - plotRect.height * norm;
+          coords
+            ..add(x)
+            ..add(y);
+        }
+      } else {
+        final bucketSize = n / maxCols;
+        for (var col = 0; col < maxCols; col++) {
+          final start = (col * bucketSize).floor();
+          final end = math.min(n, ((col + 1) * bucketSize).ceil());
+          if (start >= end) continue;
+          var minIdx = start;
+          var maxIdx = start;
+          var minVal = readValue(samples[start]);
+          var maxVal = minVal;
+          for (var i = start + 1; i < end; i++) {
+            final v = readValue(samples[i]);
+            if (v < minVal) {
+              minVal = v;
+              minIdx = i;
+            }
+            if (v > maxVal) {
+              maxVal = v;
+              maxIdx = i;
+            }
+          }
+          final firstIdx = minIdx <= maxIdx ? minIdx : maxIdx;
+          final secondIdx = minIdx <= maxIdx ? maxIdx : minIdx;
+          void push(int idx) {
+            final x = _timeToX(
+              _sampleCenterSec(samples[idx]),
+              plotRect,
+              viewStartSec,
+              viewEndSec,
+            );
+            final norm = math.max(0.0, readValue(samples[idx]) / safeYMax);
+            coords
+              ..add(x)
+              ..add(plotRect.bottom - plotRect.height * norm);
+          }
+
+          push(firstIdx);
+          if (secondIdx != firstIdx) push(secondIdx);
+        }
+      }
+      if (coords.length < 2) return;
+      final strokePaint = Paint()
+        ..color = color
+        ..strokeWidth = 1.5
+        ..isAntiAlias = false
+        ..style = PaintingStyle.stroke
+        ..strokeJoin = StrokeJoin.miter;
+      canvas.drawRawPoints(
+        ui.PointMode.polygon,
+        Float32List.fromList(coords),
+        strokePaint,
+      );
+      return;
+    }
+
     final linePath = Path();
     final fillPath = Path();
-    final safeYMax = yMax <= 0 ? 1.0 : yMax;
     var lastX = plotRect.left;
 
     for (var i = 0; i < n; i++) {
@@ -179,7 +261,8 @@ class TrafficSeriesPainter extends CustomPainter {
       rxColor != oldDelegate.rxColor ||
       txColor != oldDelegate.txColor ||
       gridColor != oldDelegate.gridColor ||
-      labelColor != oldDelegate.labelColor;
+      labelColor != oldDelegate.labelColor ||
+      softwareRendering != oldDelegate.softwareRendering;
 }
 
 /// 顶层悬停十字准星与浮窗绘制器（仅由 [hoverPos] 驱动，零 Widget 重建）。
@@ -199,6 +282,7 @@ class TrafficCrosshairPainter extends CustomPainter {
     required this.cardBorder,
     required this.textPrimary,
     required this.padding,
+    this.formatFrames,
   }) : super(repaint: hoverPos);
 
   final ValueNotifier<Offset?> hoverPos;
@@ -208,6 +292,7 @@ class TrafficCrosshairPainter extends CustomPainter {
   final double yMax;
   final bool showRx;
   final bool showTx;
+  final String Function(int count)? formatFrames;
   final Color rxColor;
   final Color txColor;
   final Color lineColor;
@@ -280,13 +365,13 @@ class TrafficCrosshairPainter extends CustomPainter {
       if (showRx)
         TextSpan(
           text:
-              'RX ${formatTrafficRate(item.rxBps)} (${formatTrafficBytes(item.rxBytes)}, ${item.rxPackets}帧)${showTx ? '\n' : ''}',
+              'RX ${formatTrafficRate(item.rxBps)} (${formatTrafficBytes(item.rxBytes)}, ${formatFrames?.call(item.rxPackets) ?? '${item.rxPackets} 帧'})${showTx ? '\n' : ''}',
           style: fluentMono(size: FluentFontSizes.bodyXs, color: rxColor),
         ),
       if (showTx)
         TextSpan(
           text:
-              'TX ${formatTrafficRate(item.txBps)} (${formatTrafficBytes(item.txBytes)}, ${item.txPackets}帧)',
+              'TX ${formatTrafficRate(item.txBps)} (${formatTrafficBytes(item.txBytes)}, ${formatFrames?.call(item.txPackets) ?? '${item.txPackets} 帧'})',
           style: fluentMono(size: FluentFontSizes.bodyXs, color: txColor),
         ),
     ];
@@ -321,6 +406,7 @@ class TrafficCrosshairPainter extends CustomPainter {
         ..strokeWidth = 1.0,
     );
     tp.paint(canvas, Offset(left + cardPad.left, top + cardPad.top));
+    tp.dispose();
   }
 
   @override
@@ -332,23 +418,6 @@ class TrafficCrosshairPainter extends CustomPainter {
       showRx != oldDelegate.showRx ||
       showTx != oldDelegate.showTx ||
       cardBg != oldDelegate.cardBg;
-}
-
-/// 计算整洁的纵轴上限刻度（1.2 / 2 / 2.5 / 5 / 10 阶梯）。
-double niceTrafficAxisMax(double value) {
-  if (value <= 10) return 10;
-  final exp = math.pow(10, (math.log(value) / math.ln10).floor()).toDouble();
-  final f = value / exp;
-  final mult = f <= 1.2
-      ? 1.2
-      : f <= 2.0
-      ? 2.0
-      : f <= 2.5
-      ? 2.5
-      : f <= 5.0
-      ? 5.0
-      : 10.0;
-  return mult * exp;
 }
 
 /// 计算整洁的横轴时间刻度步长（秒）。

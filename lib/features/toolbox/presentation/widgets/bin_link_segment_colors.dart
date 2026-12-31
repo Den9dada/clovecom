@@ -1,4 +1,5 @@
 import 'package:clovecom_core/shared/binary/bin_link_segment.dart';
+import 'package:clovecom_core/shared/binary/bin_link_service.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
@@ -33,75 +34,16 @@ Color binLinkSegmentColor(int colorIndex, {FluentDesignTokens? tokens}) {
   return palette[colorIndex.abs() % palette.length];
 }
 
-/// 解析片段最终展示颜色：
-/// - 插入段使用自身绑定的 `colorIndex`；
-/// - 覆盖段优先继承其所覆盖的目标插入段颜色（先匹配起点所在插入段，其次匹配任意相交插入段），
-///   未落在任何插入段上时回退为自身 `colorIndex`。
+/// 解析片段最终展示颜色（委托给 `BinLinkService.resolveSegmentColorIndex`）。
 Color resolveBinLinkSegmentColor(
   BinLinkSegment seg,
   List<BinLinkSegment> allSegments, {
   FluentDesignTokens? tokens,
-}) {
-  if (!seg.isOverwrite) {
-    return binLinkSegmentColor(seg.colorIndex, tokens: tokens);
-  }
-  BinLinkSegment? overlapHost;
-  for (final candidate in allSegments) {
-    if (!candidate.enabled ||
-        candidate.isOverwrite ||
-        candidate.bytes.isEmpty) {
-      continue;
-    }
-    if (seg.address >= candidate.address && seg.address < candidate.endAddress) {
-      return binLinkSegmentColor(candidate.colorIndex, tokens: tokens);
-    }
-    if (overlapHost == null &&
-        seg.bytes.isNotEmpty &&
-        seg.address < candidate.endAddress &&
-        seg.endAddress > candidate.address) {
-      overlapHost = candidate;
-    }
-  }
-  if (overlapHost != null) {
-    return binLinkSegmentColor(overlapHost.colorIndex, tokens: tokens);
-  }
-  return binLinkSegmentColor(seg.colorIndex, tokens: tokens);
-}
+}) => binLinkSegmentColor(
+  BinLinkService.resolveSegmentColorIndex(seg, allSegments),
+  tokens: tokens,
+);
 
 /// 本应用自动填充字节的高对比纯文本高亮色（与常规正文与地址列均保持高辨识度）。
 Color binLinkFillHighlightColor(FluentDesignTokens tokens) =>
     tokens.isDark ? const Color(0xFFFF6BB5) : const Color(0xFFD61F69);
-
-/// 计算 `[baseAddress, endAddress)` 内所有自动填充区间（半开区间 `[start, end)`，
-/// 统一覆盖段前间隙、段间间隙与段尾对齐填充）。
-List<({int start, int end})> computeBinLinkFillIntervals(
-  List<BinLinkSegment> segments,
-  int baseAddress,
-  int endAddress,
-) {
-  if (endAddress <= baseAddress) return const [];
-  final dataRanges = <({int start, int end})>[
-    for (final s in segments)
-      if (s.enabled && s.bytes.isNotEmpty)
-        (
-          start: s.address.clamp(baseAddress, endAddress),
-          end: s.endAddress.clamp(baseAddress, endAddress),
-        ),
-  ].where((r) => r.end > r.start).toList()
-    ..sort((a, b) => a.start.compareTo(b.start));
-
-  final fills = <({int start, int end})>[];
-  var cursor = baseAddress;
-  for (final r in dataRanges) {
-    if (r.start > cursor) {
-      fills.add((start: cursor, end: r.start));
-    }
-    if (r.end > cursor) {
-      cursor = r.end;
-    }
-  }
-  if (cursor < endAddress) {
-    fills.add((start: cursor, end: endAddress));
-  }
-  return fills;
-}

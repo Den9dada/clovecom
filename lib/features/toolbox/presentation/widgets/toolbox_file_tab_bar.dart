@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 
 /// 数据区多标签页单条标签描述。
 class ToolboxFileTabItem {
@@ -191,7 +192,7 @@ class _ToolboxFileTabChipState extends State<_ToolboxFileTabChip> {
                   height: 18,
                   child: FluentButton.icon(
                     key: ValueKey('toolbox-data-tab-close-${widget.index}'),
-                    tooltip: '关闭标签',
+                    tooltip: context.l10n.toolboxTabCloseTooltip,
                     size: FluentButtonSize.sm,
                     onPressed: () => widget.onClose(widget.index),
                     icon: FluentAppIcons.close,

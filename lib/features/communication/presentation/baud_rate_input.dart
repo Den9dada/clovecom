@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
 
 /// 支持直接输入及常用值选择；有效输入立即同步至串口配置。
 class BaudRateInput extends StatefulWidget {
@@ -89,12 +90,12 @@ class _BaudRateInputState extends State<BaudRateInput> {
             FilteringTextInputFormatter.digitsOnly,
             LengthLimitingTextInputFormatter(10),
           ],
-          errorText: _parsed == null ? '请输入有效的正整数' : null,
+          errorText: _parsed == null ? context.l10n.commBaudRateInvalid : null,
           padding: const EdgeInsets.only(left: 10, right: 2),
           suffix: FluentMenuButton<int>(
             anchorKey: _anchorKey,
             enabled: enabled,
-            tooltip: '常用波特率',
+            tooltip: context.l10n.commBaudRatePresetsTooltip,
             minWidth: menuWidth,
             maxWidth: menuWidth,
             maxHeight: 280,

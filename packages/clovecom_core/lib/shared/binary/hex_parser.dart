@@ -1,11 +1,14 @@
 import 'dart:typed_data';
 
+import 'byte_source.dart';
 import 'hex_lookup_tables.dart';
 
 class IntelHexParseResult {
   const IntelHexParseResult({required this.baseAddress, required this.bytes});
 
   final int baseAddress;
+
+  /// 按最低地址对齐的逻辑内容。稀疏镜像通过 [SparseBytes] 按需读取空洞。
   final List<int> bytes;
 }
 
@@ -13,10 +16,12 @@ class IntelHexParser {
   const IntelHexParser._();
 
   static IntelHexParseResult parse(String content) {
-    final segments = <({int address, Uint8List data})>[];
+    // 共用一个缓冲区，仅在跳址或重叠时记录新段，稍后按原顺序覆盖。
+    final data = BytesBuilder();
+    final segments = <({int address, int offset})>[];
+    var nextAddress = -1;
     var extendedBase = 0;
     var sawEof = false;
-    var hasData = false;
     var minAddress = 0;
     var maxAddress = 0;
 
@@ -126,17 +131,18 @@ class IntelHexParser {
             if (byteCount == 0) break;
             final absoluteAddress = extendedBase + address;
             final endAddress = absoluteAddress + byteCount - 1;
-            if (!hasData) {
-              hasData = true;
+            if (segments.isEmpty) {
               minAddress = absoluteAddress;
               maxAddress = endAddress;
             } else {
               if (absoluteAddress < minAddress) minAddress = absoluteAddress;
               if (endAddress > maxAddress) maxAddress = endAddress;
             }
-            final data = Uint8List(byteCount);
-            data.setRange(0, byteCount, recordBytes, 4);
-            segments.add((address: absoluteAddress, data: data));
+            if (absoluteAddress != nextAddress) {
+              segments.add((address: absoluteAddress, offset: data.length));
+            }
+            data.add(Uint8List.sublistView(recordBytes, 4, 4 + byteCount));
+            nextAddress = endAddress + 1;
           case 0x01:
             if (byteCount != 0) {
               throw FormatException(
@@ -188,17 +194,36 @@ class IntelHexParser {
     if (!sawEof) {
       throw const FormatException('缺少 EOF 记录');
     }
-    if (!hasData) {
+    if (segments.isEmpty) {
       return const IntelHexParseResult(baseAddress: 0, bytes: <int>[]);
     }
 
-    final bytes = Uint8List(maxAddress - minAddress + 1);
-    bytes.fillRange(0, bytes.length, 0xFF);
-    for (final segment in segments) {
-      final dst = segment.address - minAddress;
-      bytes.setRange(dst, dst + segment.data.length, segment.data);
+    final payload = data.takeBytes();
+    if (segments.length == 1) {
+      return IntelHexParseResult(
+        baseAddress: minAddress,
+        // 避免文档长期持有扩容后的空闲空间。
+        bytes: payload.buffer.lengthInBytes == payload.length
+            ? payload
+            : Uint8List.fromList(payload),
+      );
     }
-
-    return IntelHexParseResult(baseAddress: minAddress, bytes: bytes);
+    final span = maxAddress - minAddress + 1;
+    // 即使只有一个字节的空洞，也要保留它与显式 FF 的区别。
+    final image = SparseBytes.fromRecords(span, [
+      for (var i = 0; i < segments.length; i++)
+        (
+          offset: segments[i].address - minAddress,
+          data: Uint8List.sublistView(
+            payload,
+            segments[i].offset,
+            i + 1 < segments.length ? segments[i + 1].offset : payload.length,
+          ),
+        ),
+    ]);
+    return IntelHexParseResult(
+      baseAddress: minAddress,
+      bytes: image.hasHoles ? image : image.materialize(),
+    );
   }
 }

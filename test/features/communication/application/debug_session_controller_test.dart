@@ -128,6 +128,116 @@ void main() {
     expect(ctrl.endHistoryDrag(atTail: true), DebugTailAction.none);
   });
 
+  test('局部与跨页定位区分完成、预览、取消和暂停，旧操作不能恢复跟底', () async {
+    final env = await openSession();
+    final ctrl = env.controller;
+    DebugSeekAction end({bool local = false}) => ctrl.beginSeekToFraction(
+      1, first: 1, last: 900, local: local,
+    );
+    ctrl.enterLiveFollow();
+    ctrl.enterBrowseMode();
+    expect(end(), DebugSeekAction.follow);
+    expect(end(local: true), DebugSeekAction.follow);
+    ctrl.beginHistoryDrag();
+    ctrl.requestSeek(100);
+    final pending = ctrl.windowRevision;
+    expect(end(), DebugSeekAction.preview);
+    expect(ctrl.seekTarget, isNull);
+    expect(ctrl.isCurrentWindow(pending), isFalse);
+    ctrl.cancelHistoryDrag();
+    expect(ctrl.endHistoryDrag(atTail: true), DebugTailAction.none);
+    expect(ctrl.following, isFalse);
+    ctrl.pause();
+    expect(end(), DebugSeekAction.seek);
+    expect(end(local:true), DebugSeekAction.move);
+    expect(ctrl.canResumeFollow, isFalse);
+    expect(ctrl.paused, isTrue);
+    ctrl.resume();
+    env.session.display.follow = false;
+    expect(end(), DebugSeekAction.seek);
+    ctrl.returnToLatest();
+    expect(ctrl.following, isTrue);
+  });
+
+  group('向下补齐近期记录', () {
+    Future<DebugSessionController> browse(
+      OpenCommunicationSession session,
+    ) async {
+      await session.write(Uint8List.fromList([1]));
+      await eventually(() => session.latestSequence == 1);
+      final ctrl = DebugSessionController.of(session);
+      ctrl.enterLiveFollow();
+      ctrl.enterBrowseMode();
+      return ctrl;
+    }
+
+    Future<HistoryAdjacentOutcome?> newer(DebugSessionController ctrl) =>
+        ctrl.loadAdjacentPage(
+          older: false,
+          visibleAnchorSequence: () => ctrl.windowRecords.first.sequence,
+          stillBrowsing: () => true,
+        );
+
+    test('已落盘的连续记录复用内存，反向滚动取消旧请求，每页最多 160 条', () async {
+      final env = await openSession();
+      final ctrl = await browse(env.session);
+      for (var i = 0; i < 170; i++) {
+        env.transport.input.add(TransportInput(Uint8List.fromList([i])));
+      }
+      await eventually(() => env.session.latestSequence == 171);
+      await env.session.history.flush();
+      expect(env.session.history.publishedSequence, 171);
+
+      var down = true;
+      final pending = ctrl.loadAdjacentPage(
+        older: false,
+        visibleAnchorSequence: () => fail('反向后不应再取旧锚点'),
+        stillBrowsing: () => down,
+      );
+      down = false;
+      expect(await pending, isNull);
+      expect(ctrl.windowRecords.single.sequence, 1);
+
+      expect((await newer(ctrl))?.advanced, isTrue);
+      expect(ctrl.windowRecords.last, same(env.session.latest[160]));
+      expect((await newer(ctrl))?.advanced, isTrue);
+      expect(ctrl.windowRecords, env.session.latest);
+      expect(await newer(ctrl), isNull);
+    });
+
+    test('长报文按页字节预算拆开，下一页紧接前一页', () async {
+      final env = await openSession();
+      final ctrl = await browse(env.session);
+      for (var i = 0; i < 18; i++) {
+        env.transport.input.add(TransportInput(Uint8List(32 * 1024)));
+      }
+      await eventually(() => env.session.latestSequence == 19);
+      expect((await newer(ctrl))?.advanced, isTrue);
+      final count = ctrl.windowRecords.length;
+      final bytes = ctrl.windowRecords
+          .skip(1)
+          .fold<int>(0, (total, record) => total + record.cost);
+      expect(bytes, lessThanOrEqualTo(512 * 1024));
+      expect(bytes + env.session.latest[count].cost, greaterThan(512 * 1024));
+      expect((await newer(ctrl))?.advanced, isTrue);
+      expect(ctrl.windowRecords, env.session.latest);
+    });
+
+    test('隐藏接收时跳过连续接收记录，直接加载下一条发送记录', () async {
+      final env = await openSession();
+      final ctrl = await browse(env.session);
+      env.session.display.hideReceive = true;
+      env.transport.input.add(TransportInput(Uint8List.fromList([2])));
+      await eventually(() => env.session.latestSequence == 2);
+      await env.session.write(Uint8List.fromList([3]));
+      await eventually(() => env.session.latestSequence == 3);
+      await env.session.history.flush();
+      expect((await newer(ctrl))?.advanced, isTrue);
+      expect(ctrl.windowRecords.map((record) => record.sequence), [1, 3]);
+      expect(ctrl.skippedReceive, isTrue);
+    });
+  });
+
   test('跨磁盘历史翻页、检索与代际重置守卫在控制器接口上工作正常', () async {
     final env = await openSession();
     final ctrl = env.controller;
@@ -262,13 +372,13 @@ void main() {
 
     // 比例跳转：重复目标去重，fraction >= 1 指示返回末尾
     final dup = ctrl.beginSeekToFraction(0.5, first: 0, last: 10);
-    expect(dup.started, isFalse);
+    expect(dup, DebugSeekAction.none);
     final tail = ctrl.beginSeekToFraction(1.0, first: 0, last: 10);
-    expect(tail.returnToLatest, isTrue);
+    expect(tail, DebugSeekAction.follow);
 
     env.session.display.follow = false;
     final browse = ctrl.beginSeekToFraction(1, first: 0, last: 10);
-    expect(browse.returnToLatest, isFalse);
+    expect(browse, DebugSeekAction.seek);
     expect(ctrl.seekTarget, 10);
     expect(ctrl.following, isFalse);
 

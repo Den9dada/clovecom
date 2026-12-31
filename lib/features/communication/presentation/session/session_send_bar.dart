@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 import '../../../../shared/platform/file_dialogs.dart';
 import '../../../protocol_editor/protocol_editor.dart';
 import '../../application/communication_sessions.dart';
@@ -78,10 +79,13 @@ class SessionSendBarState extends State<SessionSendBar> {
   ProtocolTaskSnapshot? get _protocolTask =>
       session.runtime.protocolTasks.taskFor(session.id);
 
-  static String _transferKindLabel(ProtocolTaskKind kind) => switch (kind) {
-    ProtocolTaskKind.fileSend => '文件发送',
-    ProtocolTaskKind.fileReceive => '文件接收',
-    ProtocolTaskKind.interaction => '协议交互',
+  static String _transferKindLabel(
+    ProtocolTaskKind kind,
+    AppLocalizations l10n,
+  ) => switch (kind) {
+    ProtocolTaskKind.fileSend => l10n.sendBarKindFileSend,
+    ProtocolTaskKind.fileReceive => l10n.sendBarKindFileReceive,
+    ProtocolTaskKind.interaction => l10n.sendBarKindInteraction,
   };
 
   @override
@@ -215,7 +219,7 @@ class SessionSendBarState extends State<SessionSendBar> {
 
   Future<void> _pickReceiveDirectory() async {
     final directory = await FileDialogs.selectDirectory(
-      confirmButtonText: '选择接收文件目录',
+      confirmButtonText: context.l10n.sendBarSelectReceiveDir,
     );
     if (directory == null || directory.isEmpty || !mounted) return;
     _controller.setTransferDirectory(directory);
@@ -247,18 +251,21 @@ class SessionSendBarState extends State<SessionSendBar> {
     return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
   }
 
-  String _transferTaskSummary(ProtocolTaskSnapshot task) {
+  String _transferTaskSummary(
+    ProtocolTaskSnapshot task,
+    AppLocalizations l10n,
+  ) {
     final phaseLabel = switch (task.phase) {
-      ProtocolTaskPhase.running => '执行中',
-      ProtocolTaskPhase.succeeded => '已完成',
-      ProtocolTaskPhase.failed => '失败',
-      ProtocolTaskPhase.cancelled => '已停止',
-      ProtocolTaskPhase.notExecuted => '未执行',
+      ProtocolTaskPhase.running => l10n.sendBarPhaseRunning,
+      ProtocolTaskPhase.succeeded => l10n.sendBarPhaseSucceeded,
+      ProtocolTaskPhase.failed => l10n.sendBarPhaseFailed,
+      ProtocolTaskPhase.cancelled => l10n.sendBarPhaseCancelled,
+      ProtocolTaskPhase.notExecuted => l10n.sendBarPhaseNotExecuted,
     };
     final kindLabel = switch (task.kind) {
-      ProtocolTaskKind.fileSend => '发送',
-      ProtocolTaskKind.fileReceive => '接收',
-      ProtocolTaskKind.interaction => '交互',
+      ProtocolTaskKind.fileSend => l10n.sendBarKindShortSend,
+      ProtocolTaskKind.fileReceive => l10n.sendBarKindShortReceive,
+      ProtocolTaskKind.interaction => l10n.sendBarKindShortInteraction,
     };
     final progressLabel = task.isIndeterminateProgress
         ? _formatByteCount(task.transferredBytes!)
@@ -270,20 +277,23 @@ class SessionSendBarState extends State<SessionSendBar> {
   void _showTransferTaskDetails() {
     final task = _protocolTask;
     if (task == null) return;
+    final l10n = context.l10n;
     unawaited(
       showFluentDialog<void>(
         context: context,
         builder: (context) => FluentDialog(
           maxWidth: 480,
-          title: Text('文件传输 · ${task.protocolName}'),
+          title: Text(l10n.sendBarTransferDetailTitle(task.protocolName)),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 320),
             child: SingleChildScrollView(
               child: FluentSelectableText(
                 [
-                  _transferTaskSummary(task),
-                  if (task.fileName != null) '文件：${task.fileName!}',
-                  if (task.savedPath != null) '保存路径：${task.savedPath!}',
+                  _transferTaskSummary(task, l10n),
+                  if (task.fileName != null)
+                    l10n.sendBarDetailFile(task.fileName!),
+                  if (task.savedPath != null)
+                    l10n.commProtocolLogSavedPath(task.savedPath!),
                   ...task.logs,
                 ].join('\n'),
               ),
@@ -291,7 +301,7 @@ class SessionSendBarState extends State<SessionSendBar> {
           ),
           actions: [
             FluentButton(
-              label: '关闭',
+              label: l10n.commonClose,
               onPressed: () => Navigator.pop(context),
             ),
           ],
@@ -308,39 +318,42 @@ class SessionSendBarState extends State<SessionSendBar> {
 
   String? _updateLoopIntervalInline(String raw) {
     final parsed = int.tryParse(raw.trim());
-    if (parsed == null) return '请输入有效的整数毫秒';
+    if (parsed == null) return context.l10n.sendBarLoopIntervalInvalid;
     final error = _controller.setLoopMs(parsed);
     if (error != null) return error;
     widget.saveDisplay();
     return null;
   }
 
-  Future<void> _openComposer() => showFluentDialog<void>(
-    context: context,
-    builder: (context) => FluentDialog(
-      maxWidth: 480,
-      title: Text('向 ${widget.connection.name} 发送'),
-      content: SizedBox(width: 440, height: 120, child: _input()),
-      actions: [
-        FluentButton(
-          label: '取消',
-          onPressed: () => Navigator.pop(context),
-        ),
-        FluentButton(
-          label: '发送',
-          variant: FluentButtonVariant.accent,
-          onPressed: _canSend
-              ? () {
-                  Navigator.pop(context);
-                  unawaited(sendNow());
-                }
-              : null,
-        ),
-      ],
-    ),
-  );
+  Future<void> _openComposer() {
+    final l10n = context.l10n;
+    return showFluentDialog<void>(
+      context: context,
+      builder: (context) => FluentDialog(
+        maxWidth: 480,
+        title: Text(l10n.sendBarSendToTitle(widget.connection.name)),
+        content: SizedBox(width: 440, height: 120, child: _input(l10n)),
+        actions: [
+          FluentButton(
+            label: l10n.commonCancel,
+            onPressed: () => Navigator.pop(context),
+          ),
+          FluentButton(
+            label: l10n.qcActionSend,
+            variant: FluentButtonVariant.accent,
+            onPressed: _canSend
+                ? () {
+                    Navigator.pop(context);
+                    unawaited(sendNow());
+                  }
+                : null,
+          ),
+        ],
+      ),
+    );
+  }
 
-  Widget _input() => FluentTextBox(
+  Widget _input(AppLocalizations l10n) => FluentTextBox(
     key: ValueKey('session-send-input-${session.id}'),
     controller: _draft,
     focusNode: _inputFocus,
@@ -351,25 +364,26 @@ class SessionSendBarState extends State<SessionSendBar> {
     fontSize: FluentFontSizes.bodyMd,
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
     placeholder: display.sendHex
-        ? '输入 HEX 字节（如 01 03 00 00 00 02，支持粘贴 0x01,0x03 后点格式化）'
-        : '输入发送内容（Enter 发送，Alt+Enter 换行）',
+        ? l10n.sendBarHexPlaceholder
+        : l10n.sendBarTextPlaceholder,
     onChanged: _controller.setDraft,
   );
 
-  String get _lineEndingLabel {
+  String _lineEndingLabel(AppLocalizations l10n) {
     if (display.appendCR && display.appendLF) return 'CRLF';
     if (display.appendCR) return 'CR';
     if (display.appendLF) return 'LF';
-    return '无行尾';
+    return l10n.sendBarNoLineEnding;
   }
 
   Future<void> _openProtocolFrameBuilder() async {
+    final l10n = context.l10n;
     final library = _readProtocolLibrary();
     final protocols = library?.savedProtocols ?? const <ProtocolDefinition>[];
     if (library == null || protocols.isEmpty) {
       if (mounted) {
         showFluentToast(
-          '协议库中暂无已保存的解析协议，请先在协议编辑页保存',
+          l10n.commNoSavedParserProtocols,
           kind: FluentToastKind.warning,
         );
       }
@@ -388,41 +402,57 @@ class SessionSendBarState extends State<SessionSendBar> {
     }
   }
 
-  String _toolbarMenuTooltip() {
+  static String _sendModeLabel(SessionSendMode mode, AppLocalizations l10n) =>
+      switch (mode) {
+        SessionSendMode.data => l10n.commSendModeData,
+        SessionSendMode.fileTransfer => l10n.commSendModeFileTransfer,
+      };
+
+  static String _checksumLabel(
+    SessionSendChecksum cs,
+    AppLocalizations l10n,
+  ) => cs == SessionSendChecksum.none ? l10n.commChecksumNone : cs.label;
+
+  String _toolbarMenuTooltip(AppLocalizations l10n) {
     if (_isFileTransferMode) {
-      return '发送工具菜单（文件传输 · ${_transferKindLabel(_transferKind)}）';
+      return l10n.sendBarToolsTransferTooltip(
+        _transferKindLabel(_transferKind, l10n),
+      );
     }
     final parts = <String>[
-      display.sendHex ? 'HEX' : '文本',
-      if (display.appendCR || display.appendLF) _lineEndingLabel,
+      display.sendHex ? 'HEX' : l10n.commFormatText,
+      if (display.appendCR || display.appendLF) _lineEndingLabel(l10n),
       if (display.sendChecksum != SessionSendChecksum.none)
-        display.sendChecksum.label,
-      if (_loop) '循环中 ${display.loopMs}ms',
+        _checksumLabel(display.sendChecksum, l10n),
+      if (_loop) l10n.sendBarLoopingStatus(display.loopMs),
     ];
-    return '发送工具菜单（${parts.join(' · ')}）';
+    return l10n.sendBarToolsTooltip(parts.join(' · '));
   }
 
-  List<FluentMenuEntry<void>> _buildToolbarMenuEntries() {
+  List<FluentMenuEntry<void>> _buildToolbarMenuEntries(AppLocalizations l10n) {
     final history = _controller.history;
     void setLineEnding({required bool cr, required bool lf}) {
       _controller.setLineEnding(cr: cr, lf: lf);
       widget.saveDisplay();
     }
 
-    final modeSubmenu = sessionSubmenu('发送模式 (${display.sendMode.label})', [
-      for (final mode in SessionSendMode.values)
-        sessionMenuCheck(
-          mode.label,
-          display.sendMode == mode,
-          () {
-            if (display.sendMode != mode) {
-              _controller.setSendMode(mode);
-              widget.saveDisplay();
-            }
-          },
-          closeOnActivate: true,
-        ),
-    ]);
+    final modeSubmenu = sessionSubmenu(
+      l10n.sendBarMenuSendMode(_sendModeLabel(display.sendMode, l10n)),
+      [
+        for (final mode in SessionSendMode.values)
+          sessionMenuCheck(
+            _sendModeLabel(mode, l10n),
+            display.sendMode == mode,
+            () {
+              if (display.sendMode != mode) {
+                _controller.setSendMode(mode);
+                widget.saveDisplay();
+              }
+            },
+            closeOnActivate: true,
+          ),
+      ],
+    );
 
     if (_isFileTransferMode) {
       final task = _protocolTask;
@@ -433,13 +463,16 @@ class SessionSendBarState extends State<SessionSendBar> {
           const FluentMenuDivider(),
           if (taskActive)
             sessionMenuCommand(
-              '停止传输',
+              l10n.sendBarStopTransfer,
               () => unawaited(session.runtime.protocolTasks.cancel(session.id)),
             ),
-          sessionMenuCommand('查看传输详情', _showTransferTaskDetails),
+          sessionMenuCommand(
+            l10n.sendBarViewTransferDetails,
+            _showTransferTaskDetails,
+          ),
           if (!taskActive)
             sessionMenuCommand(
-              '清除任务状态',
+              l10n.sendBarClearTaskStatus,
               () => session.runtime.protocolTasks.clearFinished(session.id),
             ),
         ],
@@ -449,38 +482,43 @@ class SessionSendBarState extends State<SessionSendBar> {
     return [
       modeSubmenu,
       const FluentMenuDivider(),
-      sessionSubmenu('发送格式 (${display.sendHex ? 'HEX' : '文本'})', [
-        sessionMenuCheck(
-          '文本',
-          !display.sendHex,
-          () {
-            if (display.sendHex) {
-              _controller.toggleSendFormat();
-              widget.saveDisplay();
-            }
-          },
-          closeOnActivate: true,
+      sessionSubmenu(
+        l10n.sendBarMenuSendFormat(
+          display.sendHex ? 'HEX' : l10n.commFormatText,
         ),
+        [
+          sessionMenuCheck(
+            l10n.commFormatText,
+            !display.sendHex,
+            () {
+              if (display.sendHex) {
+                _controller.toggleSendFormat();
+                widget.saveDisplay();
+              }
+            },
+            closeOnActivate: true,
+          ),
+          sessionMenuCheck(
+            'HEX',
+            display.sendHex,
+            () {
+              if (!display.sendHex) {
+                _controller.toggleSendFormat();
+                widget.saveDisplay();
+              }
+            },
+            closeOnActivate: true,
+          ),
+          const FluentMenuDivider(),
+          sessionMenuCommand(
+            l10n.sendBarFormatHex,
+            display.sendHex ? _controller.formatHexDraft : null,
+          ),
+        ],
+      ),
+      sessionSubmenu(l10n.sendBarMenuLineEnding(_lineEndingLabel(l10n)), [
         sessionMenuCheck(
-          'HEX',
-          display.sendHex,
-          () {
-            if (!display.sendHex) {
-              _controller.toggleSendFormat();
-              widget.saveDisplay();
-            }
-          },
-          closeOnActivate: true,
-        ),
-        const FluentMenuDivider(),
-        sessionMenuCommand(
-          '格式化 HEX',
-          display.sendHex ? _controller.formatHexDraft : null,
-        ),
-      ]),
-      sessionSubmenu('行尾设置 ($_lineEndingLabel)', [
-        sessionMenuCheck(
-          '无行尾',
+          l10n.sendBarNoLineEnding,
           !display.appendCR && !display.appendLF,
           () => setLineEnding(cr: false, lf: false),
           closeOnActivate: true,
@@ -504,56 +542,67 @@ class SessionSendBarState extends State<SessionSendBar> {
           closeOnActivate: true,
         ),
       ]),
-      sessionSubmenu('自动校验 (${display.sendChecksum.label})', [
-        for (final cs in SessionSendChecksum.values)
-          sessionMenuCheck(
-            cs.label,
-            display.sendChecksum == cs,
-            () {
-              _controller.setChecksum(cs);
-              widget.saveDisplay();
-            },
-            closeOnActivate: true,
-          ),
-      ]),
-      const FluentMenuDivider(),
-      sessionMenuCommand(
-        '协议构帧...',
-        () => unawaited(_openProtocolFrameBuilder()),
-      ),
-      sessionSubmenu(_loop ? '循环发送 (运行中)' : '循环发送', [
-        sessionMenuCommand(
-          _loop ? '停止循环发送' : '开始循环发送',
-          (_canSend || _loop) ? _toggleLoop : null,
-        ),
-        FluentMenuEditableItem<void>(
-          key: const ValueKey('session-loop-interval-item'),
-          inputKey: const ValueKey('session-loop-interval-input'),
-          submitKey: const ValueKey('session-loop-interval-save'),
-          label: '循环间隔',
-          value: '${display.loopMs}',
-          suffix: 'ms',
-          keyboardType: TextInputType.number,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          onSubmit: _updateLoopIntervalInline,
-        ),
-      ]),
-      sessionSubmenu(history.isEmpty ? '发送历史' : '发送历史 (${history.length})', [
-        if (history.isEmpty)
-          const FluentMenuItem<void>(label: '暂无发送历史', enabled: false)
-        else
-          for (final item in history.take(15))
-            FluentMenuItem<void>(
-              label: '${item.hex ? "[HEX] " : ""}${item.draft}',
-              onTap: () {
-                _controller.applyHistory(item);
+      sessionSubmenu(
+        l10n.sendBarMenuChecksum(_checksumLabel(display.sendChecksum, l10n)),
+        [
+          for (final cs in SessionSendChecksum.values)
+            sessionMenuCheck(
+              _checksumLabel(cs, l10n),
+              display.sendChecksum == cs,
+              () {
+                _controller.setChecksum(cs);
                 widget.saveDisplay();
               },
+              closeOnActivate: true,
             ),
-      ]),
+        ],
+      ),
       const FluentMenuDivider(),
       sessionMenuCommand(
-        '清空输入',
+        l10n.sendBarBuildFrameEllipsis,
+        () => unawaited(_openProtocolFrameBuilder()),
+      ),
+      sessionSubmenu(
+        _loop ? l10n.sendBarMenuLoopRunning : l10n.sendBarMenuLoop,
+        [
+          sessionMenuCommand(
+            _loop ? l10n.sendBarStopLoop : l10n.sendBarStartLoop,
+            (_canSend || _loop) ? _toggleLoop : null,
+          ),
+          FluentMenuEditableItem<void>(
+            key: const ValueKey('session-loop-interval-item'),
+            inputKey: const ValueKey('session-loop-interval-input'),
+            submitKey: const ValueKey('session-loop-interval-save'),
+            label: l10n.sendBarLoopIntervalLabel,
+            value: '${display.loopMs}',
+            suffix: 'ms',
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            onSubmit: _updateLoopIntervalInline,
+          ),
+        ],
+      ),
+      sessionSubmenu(
+        history.isEmpty
+            ? l10n.sendBarMenuHistory
+            : l10n.sendBarMenuHistoryCount(history.length),
+        [
+          if (history.isEmpty)
+            FluentMenuItem<void>(label: l10n.sendBarNoHistory, enabled: false)
+          else
+            for (final item in history.take(15))
+              FluentMenuItem<void>(
+                label: '${item.hex ? "[HEX] " : ""}${item.draft}',
+                onTap: () {
+                  _controller.applyHistory(item);
+                  widget.saveDisplay();
+                },
+              ),
+        ],
+      ),
+      const FluentMenuDivider(),
+      sessionMenuCommand(
+        l10n.sendBarClearInput,
         _draft.text.isEmpty ? null : _controller.clearDraft,
       ),
     ];
@@ -565,6 +614,7 @@ class SessionSendBarState extends State<SessionSendBar> {
     required String? selectedProtocolId,
     required ProtocolTaskSnapshot? task,
   }) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
     final kind = _transferKind;
     final taskActive = task?.isActive == true;
@@ -579,7 +629,9 @@ class SessionSendBarState extends State<SessionSendBar> {
     if (widget.compact) {
       return Center(
         child: FluentButton(
-          label: kind == ProtocolTaskKind.fileReceive ? '选择目录' : '选择文件',
+          label: kind == ProtocolTaskKind.fileReceive
+              ? l10n.sendBarPickDir
+              : l10n.sendBarPickFile,
           icon: kind == ProtocolTaskKind.fileReceive
               ? FluentAppIcons.folderOpen
               : FluentAppIcons.documentUpload,
@@ -596,13 +648,15 @@ class SessionSendBarState extends State<SessionSendBar> {
       );
     }
 
-    const labelWidth = 58.0;
+    final labelWidth = l10n.localeName == 'zh' ? 58.0 : 116.0;
     const fieldHeight = FluentControlHeight.md;
 
     Widget rowLabel(String text) => SizedBox(
       width: labelWidth,
       child: Text(
         text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: fluentText(
           size: FluentFontSizes.bodySm,
           color: tokens.textSecondary,
@@ -637,7 +691,7 @@ class SessionSendBarState extends State<SessionSendBar> {
               padding: const EdgeInsets.symmetric(horizontal: 8),
               suffix: !taskActive && hasText
                   ? FluentButton.icon(
-                      tooltip: '清空路径',
+                      tooltip: l10n.sendBarClearPathTooltip,
                       size: FluentButtonSize.sm,
                       onPressed: () {
                         controller.clear();
@@ -673,7 +727,9 @@ class SessionSendBarState extends State<SessionSendBar> {
         : task.phase == ProtocolTaskPhase.succeeded
         ? tokens.statusSuccess
         : tokens.accentPrimary;
-    final statusDetail = task == null ? '就绪 · 0%' : _transferTaskSummary(task);
+    final statusDetail = task == null
+        ? l10n.sendBarReadyZero
+        : _transferTaskSummary(task, l10n);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -698,7 +754,7 @@ class SessionSendBarState extends State<SessionSendBar> {
                   // 1. 文件传输类型（文件发送 / 文件接收 / 协议交互）+ 右侧日志按键
                   Row(
                     children: [
-                      rowLabel('传输类型'),
+                      rowLabel(l10n.sendBarRowTransferType),
                       const SizedBox(width: FluentSpacing.s8),
                       Expanded(
                         child: Wrap(
@@ -710,7 +766,7 @@ class SessionSendBarState extends State<SessionSendBar> {
                                 key: ValueKey(
                                   'session-transfer-kind-${item.name}-${session.id}',
                                 ),
-                                label: _transferKindLabel(item),
+                                label: _transferKindLabel(item, l10n),
                                 selected: kind == item,
                                 onTap: taskActive
                                     ? null
@@ -726,8 +782,10 @@ class SessionSendBarState extends State<SessionSendBar> {
                             'session-transfer-log-toggle-${session.id}',
                           ),
                           icon: FluentAppIcons.fileText,
-                          label: '日志',
-                          tooltip: widget.protocolLogOpen ? '收起协议日志' : '展开协议日志',
+                          label: l10n.sendBarLogButton,
+                          tooltip: widget.protocolLogOpen
+                              ? l10n.sendBarCollapseLogTooltip
+                              : l10n.sendBarExpandLogTooltip,
                           selected: widget.protocolLogOpen,
                           onTap: widget.onToggleProtocolLog,
                         ),
@@ -738,7 +796,7 @@ class SessionSendBarState extends State<SessionSendBar> {
                   // 2. 协议选择框
                   Row(
                     children: [
-                      rowLabel('传输协议'),
+                      rowLabel(l10n.sendBarRowInteractionProtocol),
                       const SizedBox(width: FluentSpacing.s8),
                       Expanded(
                         child: protocols.isEmpty
@@ -756,7 +814,9 @@ class SessionSendBarState extends State<SessionSendBar> {
                                 ),
                                 alignment: Alignment.centerLeft,
                                 child: Text(
-                                  '协议库中暂无可用的「${_transferKindLabel(kind)}」交互协议',
+                                  l10n.sendBarNoProtocolsForKind(
+                                    _transferKindLabel(kind, l10n),
+                                  ),
                                   overflow: TextOverflow.ellipsis,
                                   style: fluentText(
                                     size: FluentFontSizes.bodySm,
@@ -793,7 +853,7 @@ class SessionSendBarState extends State<SessionSendBar> {
                   if (showSendPath) ...[
                     const SizedBox(height: 6),
                     pathPickerRow(
-                      label: '发送文件',
+                      label: l10n.sendBarRowSendFile,
                       inputKey: ValueKey(
                         'session-transfer-send-path-${session.id}',
                       ),
@@ -802,9 +862,9 @@ class SessionSendBarState extends State<SessionSendBar> {
                       ),
                       controller: _sendFilePath,
                       hintText: isInteraction
-                          ? '选择或输入待发送文件路径（可选）'
-                          : '选择或输入待发送文件路径',
-                      buttonLabel: '选择文件',
+                          ? l10n.sendBarSendFileOptionalHint
+                          : l10n.sendBarSendFileHint,
+                      buttonLabel: l10n.sendBarPickFile,
                       onChanged: _controller.setTransferFilePath,
                       onBrowse: () => unawaited(_pickSendFile()),
                     ),
@@ -812,7 +872,7 @@ class SessionSendBarState extends State<SessionSendBar> {
                   if (showReceivePath) ...[
                     const SizedBox(height: 6),
                     pathPickerRow(
-                      label: '接收路径',
+                      label: l10n.sendBarRowReceivePath,
                       inputKey: ValueKey(
                         'session-transfer-receive-path-${session.id}',
                       ),
@@ -821,9 +881,9 @@ class SessionSendBarState extends State<SessionSendBar> {
                       ),
                       controller: _receiveFilePath,
                       hintText: isInteraction
-                          ? '选择或输入接收文件保存目录（可选）'
-                          : '选择或输入接收文件保存目录',
-                      buttonLabel: '选择目录',
+                          ? l10n.sendBarReceivePathOptionalHint
+                          : l10n.sendBarReceivePathHint,
+                      buttonLabel: l10n.sendBarPickDir,
                       onChanged: _controller.setTransferDirectory,
                       onBrowse: () => unawaited(_pickReceiveDirectory()),
                     ),
@@ -836,7 +896,7 @@ class SessionSendBarState extends State<SessionSendBar> {
                       key: ValueKey('session-transfer-progress-${session.id}'),
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        rowLabel('传输进度'),
+                        rowLabel(l10n.sendBarRowProgress),
                         const SizedBox(width: FluentSpacing.s8),
                         Expanded(
                           child: FluentProgressBar(
@@ -881,6 +941,7 @@ class SessionSendBarState extends State<SessionSendBar> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
     final collapsed = widget.collapsed ?? display.sendBarCollapsed;
     final preview = (!collapsed && !_isFileTransferMode)
@@ -897,7 +958,7 @@ class SessionSendBarState extends State<SessionSendBar> {
     final taskActive = task?.isActive == true;
 
     Widget loopStopBadge({required String label}) => FluentTooltip(
-      message: '点击停止循环发送',
+      message: l10n.sendBarClickStopLoopTooltip,
       child: GestureDetector(
         onTap: _toggleLoop,
         child: MouseRegion(
@@ -937,7 +998,9 @@ class SessionSendBarState extends State<SessionSendBar> {
           child: Row(
             children: [
               Text(
-                _isFileTransferMode ? '文件传输区已折叠' : '发送区已折叠',
+                _isFileTransferMode
+                    ? l10n.sendBarTransferCollapsed
+                    : l10n.sendBarSendCollapsed,
                 style: fluentText(
                   size: FluentFontSizes.bodySm,
                   color: tokens.textMuted,
@@ -945,14 +1008,20 @@ class SessionSendBarState extends State<SessionSendBar> {
               ),
               if (_loop) ...[
                 const SizedBox(width: 8),
-                loopStopBadge(label: '循环中 ${display.loopMs}ms · 停止'),
+                loopStopBadge(
+                  label: l10n.sendBarLoopingStopBadge(display.loopMs),
+                ),
               ],
               if (taskActive && task != null) ...[
                 const SizedBox(width: 8),
                 Text(
                   task.isIndeterminateProgress
-                      ? '传输中 ${_formatByteCount(task.transferredBytes!)}'
-                      : '传输中 ${(task.progress * 100).round()}%',
+                      ? l10n.sendBarTransferringBytes(
+                          _formatByteCount(task.transferredBytes!),
+                        )
+                      : l10n.sendBarTransferringPercent(
+                          (task.progress * 100).round(),
+                        ),
                   style: fluentText(
                     size: FluentFontSizes.bodySm,
                     color: tokens.accentPrimary,
@@ -962,7 +1031,7 @@ class SessionSendBarState extends State<SessionSendBar> {
               const Spacer(),
               FluentButton.icon(
                 key: ValueKey('session-send-collapse-${session.id}'),
-                tooltip: '展开发送区',
+                tooltip: l10n.sendBarExpandTooltip,
                 size: FluentButtonSize.sm,
                 onPressed: widget.onToggleCollapse,
                 icon: FluentAppIcons.chevronUp,
@@ -988,9 +1057,9 @@ class SessionSendBarState extends State<SessionSendBar> {
         selectedProtocolId != null &&
         pathReady;
     final transferActionLabel = switch (kind) {
-      ProtocolTaskKind.fileSend => '发送文件',
-      ProtocolTaskKind.fileReceive => '接收文件',
-      ProtocolTaskKind.interaction => '执行协议',
+      ProtocolTaskKind.fileSend => l10n.sendBarRowSendFile,
+      ProtocolTaskKind.fileReceive => l10n.sendBarActionReceiveFile,
+      ProtocolTaskKind.interaction => l10n.sendBarActionRunProtocol,
     };
     final transferActionIcon = switch (kind) {
       ProtocolTaskKind.fileSend => FluentAppIcons.upload,
@@ -998,17 +1067,20 @@ class SessionSendBarState extends State<SessionSendBar> {
       ProtocolTaskKind.interaction => FluentAppIcons.play,
     };
     final transferActionTooltip = taskActive
-        ? '停止当前文件传输'
+        ? l10n.sendBarStopCurrentTransferTooltip
         : !_canSend
-        ? '请先连接接口'
+        ? l10n.sendBarConnectFirstTooltip
         : library == null || selectedProtocolId == null
-        ? '协议库中暂无可用协议'
+        ? l10n.sendBarNoProtocolTooltip
         : !pathReady
-        ? (kind == ProtocolTaskKind.fileReceive ? '请先选择接收路径' : '请先选择待发送文件')
-        : '开始$transferActionLabel';
+        ? (kind == ProtocolTaskKind.fileReceive
+              ? l10n.sendBarSelectReceivePathFirst
+              : l10n.sendBarSelectSendFileFirst)
+        : l10n.sendBarStartTransferTooltip(transferActionLabel);
 
     return ColoredBox(
       color: tokens.bgSidebar,
+      isAntiAlias: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
         child: Column(
@@ -1028,13 +1100,13 @@ class SessionSendBarState extends State<SessionSendBar> {
                           child: widget.compact
                               ? Center(
                                   child: FluentButton.icon(
-                                    tooltip: '打开发送输入框',
+                                    tooltip: l10n.sendBarOpenInputDialogTooltip,
                                     size: FluentButtonSize.sm,
                                     onPressed: _openComposer,
                                     icon: FluentAppIcons.edit,
                                   ),
                                 )
-                              : _input(),
+                              : _input(l10n),
                         ),
                         if (!widget.compact)
                           Positioned(
@@ -1062,11 +1134,11 @@ class SessionSendBarState extends State<SessionSendBar> {
                 children: [
                   FluentMenuButton<void>(
                     key: ValueKey('session-send-menu-${session.id}'),
-                    tooltip: _toolbarMenuTooltip(),
+                    tooltip: _toolbarMenuTooltip(l10n),
                     minWidth: 196,
                     maxWidth: 300,
                     maxHeight: 460,
-                    entries: _buildToolbarMenuEntries(),
+                    entries: _buildToolbarMenuEntries(l10n),
                     child: SizedBox(
                       width: FluentControlHeight.sm,
                       height: FluentControlHeight.sm,
@@ -1083,7 +1155,9 @@ class SessionSendBarState extends State<SessionSendBar> {
                   ),
                   if (_loop) ...[
                     const SizedBox(width: 6),
-                    loopStopBadge(label: '循环中 ${display.loopMs}ms'),
+                    loopStopBadge(
+                      label: l10n.sendBarLoopingStatus(display.loopMs),
+                    ),
                   ],
                   const Spacer(),
                   if (!widget.compact) ...[
@@ -1095,7 +1169,7 @@ class SessionSendBarState extends State<SessionSendBar> {
                                 key: ValueKey(
                                   'session-transfer-stop-${session.id}',
                                 ),
-                                label: '停止传输',
+                                label: l10n.sendBarStopTransfer,
                                 icon: FluentAppIcons.stop,
                                 variant: FluentButtonVariant.danger,
                                 size: FluentButtonSize.sm,
@@ -1120,10 +1194,12 @@ class SessionSendBarState extends State<SessionSendBar> {
                       )
                     else
                       FluentTooltip(
-                        message: _canSend ? '发送' : '请先连接接口',
+                        message: _canSend
+                            ? l10n.qcActionSend
+                            : l10n.sendBarConnectFirstTooltip,
                         child: FluentButton(
                           key: ValueKey('session-send-${session.id}'),
-                          label: '发送',
+                          label: l10n.qcActionSend,
                           icon: FluentAppIcons.send,
                           variant: FluentButtonVariant.accent,
                           size: FluentButtonSize.sm,
@@ -1134,7 +1210,7 @@ class SessionSendBarState extends State<SessionSendBar> {
                   const SizedBox(width: 4),
                   FluentButton.icon(
                     key: ValueKey('session-send-collapse-${session.id}'),
-                    tooltip: '折叠发送区',
+                    tooltip: l10n.sendBarCollapseTooltip,
                     size: FluentButtonSize.sm,
                     onPressed: widget.onToggleCollapse,
                     icon: FluentAppIcons.chevronDown,
@@ -1208,11 +1284,12 @@ class _ProtocolFrameBuilderDialogState
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
     final preview = _tryEncode();
     return FluentDialog(
       maxWidth: 490,
-      title: const Text('按解析协议构帧'),
+      title: Text(l10n.sendBarBuildFrameTitle),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 420),
         child: SingleChildScrollView(
@@ -1221,7 +1298,7 @@ class _ProtocolFrameBuilderDialogState
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               FluentComboBox<String>(
-                label: '解析协议',
+                label: l10n.sendBarParserProtocolLabel,
                 value: _form.protocolId,
                 expand: true,
                 items: [
@@ -1239,7 +1316,7 @@ class _ProtocolFrameBuilderDialogState
               if (_form.messageTypes.length > 1) ...[
                 const SizedBox(height: 10),
                 FluentComboBox<String>(
-                  label: '消息类型',
+                  label: l10n.sendBarMessageTypeLabel,
                   value: _form.messageTypeId,
                   expand: true,
                   items: [
@@ -1278,8 +1355,11 @@ class _ProtocolFrameBuilderDialogState
                 ),
                 child: Text(
                   preview.error != null
-                      ? '构帧错误：${preview.error}'
-                      : '预览 (${preview.bytes!.length}B)：${preview.hexPreview}',
+                      ? l10n.sendBarBuildFrameError(preview.error!)
+                      : l10n.sendBarBuildFramePreview(
+                          preview.bytes!.length,
+                          preview.hexPreview ?? '',
+                        ),
                   style: fluentMono(
                     size: FluentFontSizes.bodyMd,
                     color: preview.error != null
@@ -1294,11 +1374,11 @@ class _ProtocolFrameBuilderDialogState
       ),
       actions: [
         FluentButton(
-          label: '取消',
+          label: l10n.commonCancel,
           onPressed: () => Navigator.pop(context),
         ),
         FluentButton(
-          label: '填入发送框',
+          label: l10n.sendBarFillInputButton,
           onPressed: preview.bytes == null
               ? null
               : () => Navigator.pop(context, (
@@ -1307,7 +1387,7 @@ class _ProtocolFrameBuilderDialogState
                 )),
         ),
         FluentButton(
-          label: '直接发送',
+          label: l10n.sendBarDirectSendButton,
           variant: FluentButtonVariant.accent,
           onPressed: preview.bytes == null
               ? null

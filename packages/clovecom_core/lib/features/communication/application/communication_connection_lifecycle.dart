@@ -38,7 +38,7 @@ class _ConnectionLifecycle {
         c.phase != ConnectionPhase.reconnecting) {
       return;
     }
-    final definition = c.definition;
+    final definition = c.definitionForOpen;
     final driver = interfaces.driver(definition.driverId);
     final resource = driver.physicalResource(definition);
     if (resource != null) {
@@ -135,7 +135,9 @@ class _ConnectionLifecycle {
       if (lifecycle.transientReconnecting) {
         final ready = await driver.isReconnectReady(definition);
         if (generation != lifecycle.generation || isDisposed()) return;
-        if (ready) {
+        // 烧录期间（如 Keil 使用 CMSIS-DAP）探针可能短暂被占用或重枚举：
+        // 前 3 次重试宽容继续等待，避免烧录中途过早放弃自动续接。
+        if (ready || lifecycle.retryAttempt < 3) {
           _scheduleRetry(c);
           return;
         }

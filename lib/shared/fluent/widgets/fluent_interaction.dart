@@ -456,29 +456,37 @@ class FluentColorSwatch extends StatelessWidget {
       selected: selected,
       onTap: onTap,
       padding: const EdgeInsets.all(2),
-      child: Opacity(
-        opacity: onTap == null ? 0.5 : 1,
-        child: Container(
-          width: 20,
-          height: 20,
-          decoration: BoxDecoration(
-            color: Color(argb),
-            borderRadius: FluentRadius.smBorder,
-            border: Border.all(color: tokens.borderDefault),
+      child: Container(
+        width: 20,
+        height: 20,
+        decoration: BoxDecoration(
+          color: onTap == null
+              ? Color(argb).withValues(alpha: 0.5)
+              : Color(argb),
+          borderRadius: FluentRadius.smBorder,
+          border: Border.all(
+            color: onTap == null
+                ? tokens.borderDefault.withValues(alpha: 0.5)
+                : tokens.borderDefault,
           ),
-          child: selected
-              ? Center(
-                  child: Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: tokens.accentFg, width: 2),
+        ),
+        child: selected
+            ? Center(
+                child: Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: onTap == null
+                          ? tokens.accentFg.withValues(alpha: 0.5)
+                          : tokens.accentFg,
+                      width: 2,
                     ),
                   ),
-                )
-              : null,
-        ),
+                ),
+              )
+            : null,
       ),
     );
   }

@@ -3,6 +3,7 @@ import 'package:re_editor/re_editor.dart';
 import 'package:re_highlight/languages/lua.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
 
 /// 基于 `re_editor` + `re_highlight` (`langLua`) 的 Lua 代码编辑器组件（纯 Fluent 2 壳）。
 class LuaCodeEditorView extends StatelessWidget {
@@ -144,6 +145,7 @@ class _LuaFindPanel extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     final value = controller.value;
     if (value == null) return const SizedBox.shrink();
+    final l10n = context.l10n;
     final tokens = context.tokens;
     final matchCount = value.result?.matches.length ?? 0;
     final currentIndex =
@@ -168,7 +170,9 @@ class _LuaFindPanel extends StatelessWidget implements PreferredSizeWidget {
                 icon: value.replaceMode
                     ? FluentAppIcons.chevronDown
                     : FluentAppIcons.chevronRight,
-                tooltip: value.replaceMode ? '收起替换' : '展开替换',
+                tooltip: value.replaceMode
+                    ? l10n.editorCollapseReplace
+                    : l10n.editorExpandReplace,
                 size: FluentButtonSize.sm,
                 onPressed: controller.toggleMode,
               ),
@@ -177,14 +181,14 @@ class _LuaFindPanel extends StatelessWidget implements PreferredSizeWidget {
                 width: 220,
                 child: FluentTextBox(
                   controller: controller.findInputController,
-                  placeholder: '查找…',
+                  placeholder: l10n.editorFindPlaceholder,
                   onSubmitted: (_) => controller.nextMatch(),
                 ),
               ),
               const SizedBox(width: 6),
               FluentButton(
                 label: 'Aa',
-                tooltip: '区分大小写',
+                tooltip: l10n.editorCaseSensitive,
                 size: FluentButtonSize.sm,
                 active: value.option.caseSensitive,
                 onPressed: controller.toggleCaseSensitive,
@@ -192,7 +196,7 @@ class _LuaFindPanel extends StatelessWidget implements PreferredSizeWidget {
               const SizedBox(width: 4),
               FluentButton(
                 label: '.*',
-                tooltip: '正则表达式',
+                tooltip: l10n.editorRegex,
                 size: FluentButtonSize.sm,
                 active: value.option.regex,
                 onPressed: controller.toggleRegex,
@@ -211,21 +215,21 @@ class _LuaFindPanel extends StatelessWidget implements PreferredSizeWidget {
                 ),
               FluentButton.icon(
                 icon: FluentAppIcons.chevronUp,
-                tooltip: '上一处',
+                tooltip: l10n.editorPrevMatch,
                 size: FluentButtonSize.sm,
                 onPressed: matchCount > 0 ? controller.previousMatch : null,
               ),
               const SizedBox(width: 4),
               FluentButton.icon(
                 icon: FluentAppIcons.chevronDown,
-                tooltip: '下一处',
+                tooltip: l10n.editorNextMatch,
                 size: FluentButtonSize.sm,
                 onPressed: matchCount > 0 ? controller.nextMatch : null,
               ),
               const Spacer(),
               FluentButton.icon(
                 icon: FluentAppIcons.close,
-                tooltip: '关闭查找 (Esc)',
+                tooltip: l10n.editorCloseFind,
                 size: FluentButtonSize.sm,
                 onPressed: controller.close,
               ),
@@ -240,19 +244,19 @@ class _LuaFindPanel extends StatelessWidget implements PreferredSizeWidget {
                   width: 220,
                   child: FluentTextBox(
                     controller: controller.replaceInputController,
-                    placeholder: '替换为…',
+                    placeholder: l10n.editorReplacePlaceholder,
                     onSubmitted: (_) => controller.replaceMatch(),
                   ),
                 ),
                 const SizedBox(width: 6),
                 FluentButton(
-                  label: '替换',
+                  label: l10n.editorReplace,
                   size: FluentButtonSize.sm,
                   onPressed: matchCount > 0 ? controller.replaceMatch : null,
                 ),
                 const SizedBox(width: 4),
                 FluentButton(
-                  label: '全部替换',
+                  label: l10n.editorReplaceAll,
                   size: FluentButtonSize.sm,
                   onPressed: matchCount > 0
                       ? controller.replaceAllMatches

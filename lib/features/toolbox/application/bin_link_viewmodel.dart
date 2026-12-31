@@ -1,11 +1,13 @@
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:clovecom/shared/l10n/l10n.dart';
 import 'package:clovecom/shared/platform/file_dialogs.dart';
 import 'package:flutter/foundation.dart';
 
 import 'package:clovecom_core/shared/binary/bin_link_segment.dart';
 import 'package:clovecom_core/shared/binary/bin_link_service.dart';
+import 'package:clovecom_core/shared/binary/binary_file.dart';
 import 'package:clovecom_core/shared/binary/hex_text_parser.dart';
 
 class BinLinkViewModel extends ChangeNotifier {
@@ -46,9 +48,13 @@ class BinLinkViewModel extends ChangeNotifier {
   String get paddingFormatted => _formatSize(paddingBytes);
 
   bool get hasConflicts => _preview.overlappingPairs.isNotEmpty;
-  String get conflictStatus => hasConflicts ? '检测到重叠' : '无冲突';
+  String get conflictStatus => hasConflicts
+      ? (AppL10n.isZh ? '检测到重叠' : 'Overlap detected')
+      : (AppL10n.isZh ? '无冲突' : 'No conflicts');
 
   List<({int i, int j})> get overlappingPairs => _preview.overlappingPairs;
+  List<BinLinkAddressInterval> get fillIntervals => _preview.fillIntervals;
+  List<BinLinkSegmentSpan> get segmentSpans => _preview.segmentSpans;
 
   int getSegmentCrc(int index) {
     if (index < 0 || index >= _segments.length) return 0;
@@ -73,20 +79,24 @@ class BinLinkViewModel extends ChangeNotifier {
           crc: data.crc,
         ));
       } catch (error) {
-        errorMessage = '读取 BIN 片段失败: $error';
+        errorMessage = AppL10n.isZh
+            ? '读取 BIN 片段失败：$error'
+            : 'Failed to read BIN segment: $error';
       }
     }
     if (_disposed) return;
+    var nextAddress = _nextAddress();
     for (final data in imported) {
       _segments.add(
         BinLinkSegment(
           name: data.name,
-          address: _nextAddress(),
+          address: nextAddress,
           bytes: data.bytes,
           colorIndex: _nextColorIndex++,
           crc: data.crc,
         ),
       );
+      nextAddress = _segments.last.alignedEndAddress;
     }
     _refreshPreview(error: errorMessage);
   }
@@ -102,7 +112,7 @@ class BinLinkViewModel extends ChangeNotifier {
     final manualCount = _segments.where((s) => s.isManual).length + 1;
     _segments.add(
       BinLinkSegment(
-        name: '数据段 $manualCount',
+        name: AppL10n.isZh ? '数据段 $manualCount' : 'Segment $manualCount',
         address: _nextAddress(),
         bytes: Uint8List(0).asUnmodifiableView(),
         isManual: true,
@@ -153,7 +163,9 @@ class BinLinkViewModel extends ChangeNotifier {
           ? await _parseSegmentHex(hexText)
           : Uint8List.fromList(HexTextParser.parseBytes(hexText));
       if (bytes.isEmpty) {
-        throw const FormatException('手动 HEX 数据不能为空');
+        throw FormatException(
+          AppL10n.isZh ? '手动 HEX 数据不能为空' : 'Manual HEX data cannot be empty',
+        );
       }
       while (!_disposed) {
         final index = _findContainingSegment(address, bytes.length);
@@ -173,7 +185,9 @@ class BinLinkViewModel extends ChangeNotifier {
         if (current == null) {
           _segments.add(
             BinLinkSegment(
-              name: '手动HEX ${_segments.length + 1}',
+              name: AppL10n.isZh
+                  ? '手动 HEX ${_segments.length + 1}'
+                  : 'Manual HEX ${_segments.length + 1}',
               address: address,
               bytes: data.bytes,
               isManual: true,
@@ -290,7 +304,9 @@ class BinLinkViewModel extends ChangeNotifier {
     try {
       final bytes = HexTextParser.parseBytes(text);
       if (bytes.length != 1) {
-        throw const FormatException('填充值必须是单字节');
+        throw FormatException(
+          AppL10n.isZh ? '填充值必须是单字节' : 'Fill value must be a single byte',
+        );
       }
       _fillByte = bytes.single;
       _lastError = null;
@@ -316,15 +332,23 @@ class BinLinkViewModel extends ChangeNotifier {
   }
 
   void _stableSortByAddress() {
-    final indexed = [
-      for (var i = 0; i < _segments.length; i++) (index: i, seg: _segments[i]),
+    // 仅对插入段按地址稳定升序重排；覆盖段按列表先后顺序决定覆盖优先级（靠后者覆盖靠前者），
+    // 必须保持其原有相对顺序，防止自动排列静默反转覆盖结果。
+    final sortedInserts = [
+      for (var i = 0; i < _segments.length; i++)
+        if (!_segments[i].isOverwrite) (index: i, seg: _segments[i]),
     ]..sort((a, b) {
         final cmp = a.seg.address.compareTo(b.seg.address);
         return cmp != 0 ? cmp : a.index.compareTo(b.index);
       });
+    final overwrites = [
+      for (final seg in _segments)
+        if (seg.isOverwrite) seg,
+    ];
     _segments
       ..clear()
-      ..addAll(indexed.map((e) => e.seg));
+      ..addAll(sortedInserts.map((e) => e.seg))
+      ..addAll(overwrites);
   }
 
   /// 拖拽调整片段拼接顺序，并从原最小基地址自动顺排地址与对齐填充。
@@ -410,32 +434,32 @@ class BinLinkViewModel extends ChangeNotifier {
 
   String checkConflicts() {
     _refreshPreview();
-    return _preview.error ?? '未检测到冲突';
+    return _preview.error != null
+        ? localizeCoreText(AppL10n.current, _preview.error!)
+        : (AppL10n.isZh ? '未检测到冲突' : 'No conflicts detected');
   }
 
   Future<void> exportLinked() async {
     _refreshPreview();
     if (!canExport) {
-      _lastError ??= '没有可导出的拼接结果';
+      _lastError ??= AppL10n.isZh
+          ? '没有可导出的拼接结果'
+          : 'No linked image available to export';
       notifyListeners();
       return;
     }
     final image = _preview.image;
     final path = await FileDialogs.savePath(
-      confirmButtonText: '导出拼接BIN文件',
+      confirmButtonText: AppL10n.isZh ? '导出拼接 BIN 文件' : 'Export Linked BIN',
       suggestedName: 'linked.bin',
-      filter: const FileDialogFilter('BIN 文件', ['bin']),
+      filter: FileDialogFilter(AppL10n.isZh ? 'BIN 文件' : 'BIN Files', const [
+        'bin',
+      ]),
     );
     if (path == null) {
       return;
     }
-    final sink = File(path).openWrite();
-    try {
-      await image.writeToSink(sink);
-      await sink.flush();
-    } finally {
-      await sink.close();
-    }
+    await writeByteSourceFile(File(path), image);
     _lastError = null;
     notifyListeners();
   }

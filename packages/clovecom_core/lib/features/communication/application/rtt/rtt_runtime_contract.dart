@@ -1,5 +1,45 @@
 import '../../../../shared/transport/rtt_params.dart';
 
+/// 通道号是驱动上报的标识，上下行分别选择。无可用下行时允许只读。
+typedef RttChannelSelection = ({int up, int? down});
+
+class RttChannels {
+  const RttChannels({required this.up, required this.down});
+
+  final Set<int> up;
+  final Set<int> down;
+
+  static const fixed = RttChannels(up: {0}, down: {0});
+  static const unknown = RttChannels(up: {}, down: {});
+
+  // J-Link 的缓冲区用连续下标寻址，0 或负数不能当作存在一个通道。
+  factory RttChannels.indexed(int up, int down) {
+    Set<int> indices(int count) => Set.unmodifiable(
+        [for (var i = 0; i < count && i <= 15; i++) i]);
+    return RttChannels(up: indices(up), down: indices(down));
+  }
+
+  /// probe-rs 首次发现时含描述符，后续回执及运行时快照只含实际编号。
+  factory RttChannels.fromMap(Map<String, dynamic> data) {
+    Set<int> ids(Object? raw) {
+      final result = <int>{};
+      if (raw is List) {
+        for (final item in raw) {
+          final index = item is Map ? item['index'] : item;
+          if (index is int && index >= 0 && index <= 15) result.add(index);
+        }
+      }
+      return Set.unmodifiable(result.toList()..sort());
+    }
+    return RttChannels(up: ids(data['upChannels']), down: ids(data['downChannels']));
+  }
+
+  RttChannelSelection selection(int upChannel, int? downChannel) =>
+      (up: upChannel, down: down.contains(downChannel) ? downChannel : null);
+}
+
+enum RttChannelStatus { confirmed, switching, unknown }
+
 /// 强类型 RTT 运行时状态快照（替代跨 Seam 的 15 键弱类型 `Map<String, dynamic>`）。
 ///
 /// 经 `toMap()` / `fromMap()` 兼容 `RuntimeControlCommunicationTransport` 契约，
@@ -10,14 +50,16 @@ class RttRuntimeSnapshot {
     required this.controlBlockAddress,
     this.upChannel = 0,
     this.downChannel = 0,
-    this.upChannelCount = 1,
-    this.downChannelCount = 1,
+    this.channels = RttChannels.unknown,
+    this.channelStatus = RttChannelStatus.confirmed,
+    this.supportsChannelSwitch = false,
     this.virtualTerminal,
     this.virtualTerminals = const {},
     this.activeTerminal = 0,
     this.halted = false,
     this.supportsTargetControl = false,
     this.supportsServerShare = false,
+    this.supportsFlash = false,
     this.serverRunning = false,
     this.serverPort = 19021,
     this.serverClients = 0,
@@ -28,9 +70,14 @@ class RttRuntimeSnapshot {
   final RttBackendKind backend;
   final String controlBlockAddress;
   final int upChannel;
-  final int downChannel;
-  final int upChannelCount;
-  final int downChannelCount;
+  final int? downChannel;
+  final RttChannels channels;
+  final RttChannelStatus channelStatus;
+  final bool supportsChannelSwitch;
+  int get upChannelCount => channels.up.length;
+  int get downChannelCount => channels.down.length;
+  bool get hasUpChannel => channels.up.contains(upChannel);
+  bool get hasDownChannel => channels.down.contains(downChannel);
 
   /// 单选兼容字段：当仅选中单个虚拟终端时为其编号，全部或多选时为 `null`。
   final int? virtualTerminal;
@@ -46,6 +93,7 @@ class RttRuntimeSnapshot {
   final bool halted;
   final bool supportsTargetControl;
   final bool supportsServerShare;
+  final bool supportsFlash;
   final bool serverRunning;
   final int serverPort;
   final int serverClients;
@@ -63,6 +111,10 @@ class RttRuntimeSnapshot {
       'controlBlockAddress': controlBlockAddress,
       'upChannel': upChannel,
       'downChannel': downChannel,
+      'upChannels': channels.up.toList(),
+      'downChannels': channels.down.toList(),
+      'channelStatus': channelStatus.name,
+      'supportsChannelSwitch': supportsChannelSwitch,
       'upChannelCount': upChannelCount,
       'downChannelCount': downChannelCount,
       'virtualTerminal': sortedTerminals.length == 1
@@ -73,6 +125,7 @@ class RttRuntimeSnapshot {
       'halted': halted,
       'supportsTargetControl': supportsTargetControl,
       'supportsServerShare': supportsServerShare,
+      'supportsFlash': supportsFlash,
       'serverRunning': serverRunning,
       'serverPort': serverPort,
       'serverClients': serverClients,
@@ -110,10 +163,15 @@ class RttRuntimeSnapshot {
       controlBlockAddress:
           (map['controlBlockAddress'] as String?) ?? defaultCb,
       upChannel: (map['upChannel'] as num?)?.toInt() ?? fallbackParams.upChannel,
-      downChannel:
-          (map['downChannel'] as num?)?.toInt() ?? fallbackParams.downChannel,
-      upChannelCount: (map['upChannelCount'] as num?)?.toInt() ?? 1,
-      downChannelCount: (map['downChannelCount'] as num?)?.toInt() ?? 1,
+      downChannel: map.containsKey('downChannel')
+          ? map['downChannel'] as int? : fallbackParams.downChannel,
+      channels: backend == RttBackendKind.tcpServer
+          ? RttChannels.fixed : RttChannels.fromMap(map),
+      channelStatus: RttChannelStatus.values.firstWhere(
+        (s) => s.name == map['channelStatus'],
+        orElse: () => RttChannelStatus.confirmed,
+      ),
+      supportsChannelSwitch: map['supportsChannelSwitch'] == true,
       virtualTerminal: terminals.length == 1 ? terminals.first : null,
       virtualTerminals: Set<int>.unmodifiable(terminals),
       activeTerminal: (map['activeTerminal'] as num?)?.toInt() ?? 0,
@@ -123,6 +181,9 @@ class RttRuntimeSnapshot {
           (backend != RttBackendKind.tcpServer),
       supportsServerShare:
           (map['supportsServerShare'] as bool?) ??
+          (backend != RttBackendKind.tcpServer),
+      supportsFlash:
+          (map['supportsFlash'] as bool?) ??
           (backend != RttBackendKind.tcpServer),
       serverRunning: (map['serverRunning'] as bool?) ?? false,
       serverPort: (map['serverPort'] as num?)?.toInt() ?? 19021,
@@ -140,7 +201,8 @@ enum RttRuntimeAction {
   go('go'),
   rescanCb('rescanCb'),
   startServer('startServer'),
-  stopServer('stopServer');
+  stopServer('stopServer'),
+  flashFirmware('flashFirmware');
 
   const RttRuntimeAction(this.wireName);
 
@@ -166,6 +228,8 @@ class RttRuntimePatch {
     this.downChannel,
     this.action,
     this.serverPort,
+    this.firmwarePath,
+    this.flashBaseAddress,
   });
 
   final bool setVirtualTerminal;
@@ -176,6 +240,8 @@ class RttRuntimePatch {
   final int? downChannel;
   final RttRuntimeAction? action;
   final int? serverPort;
+  final String? firmwarePath;
+  final String? flashBaseAddress;
 
   Map<String, dynamic> toMap() => {
     if (setVirtualTerminals)
@@ -185,6 +251,8 @@ class RttRuntimePatch {
     if (downChannel != null) 'downChannel': downChannel,
     if (action != null) 'action': action!.wireName,
     if (serverPort != null) 'port': serverPort,
+    if (firmwarePath != null) 'firmwarePath': firmwarePath,
+    if (flashBaseAddress != null) 'flashBaseAddress': flashBaseAddress,
   };
 
   factory RttRuntimePatch.fromMap(Map<String, dynamic> map) {
@@ -201,10 +269,12 @@ class RttRuntimePatch {
       virtualTerminal: (map['virtualTerminal'] as num?)?.toInt(),
       setVirtualTerminals: hasList,
       virtualTerminals: Set<int>.unmodifiable(parsedTerminals),
-      upChannel: (map['upChannel'] as num?)?.toInt(),
-      downChannel: (map['downChannel'] as num?)?.toInt(),
+      upChannel: map['upChannel'] as int?,
+      downChannel: map['downChannel'] as int?,
       action: RttRuntimeAction.tryParse(map['action'] as String?),
       serverPort: (map['port'] as num?)?.toInt(),
+      firmwarePath: map['firmwarePath'] as String?,
+      flashBaseAddress: map['flashBaseAddress'] as String?,
     );
   }
 }

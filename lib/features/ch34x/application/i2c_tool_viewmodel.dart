@@ -11,6 +11,7 @@
 import 'dart:async';
 import 'package:clovecom_core/shared/binary/hex_text_parser.dart';
 import 'package:flutter/foundation.dart';
+import '../../../shared/l10n/l10n.dart';
 import '../domain/ch341_device_info.dart';
 import '../domain/ch341_operation_result.dart';
 import '../domain/i2c_register_map.dart';
@@ -122,8 +123,9 @@ class I2cToolViewModel extends ChangeNotifier {
   // ─── 日志 ─────────────────────────────────────────────
 
   final List<Ch341OperationResult> _operationLog = [];
+  List<Ch341OperationResult>? _logSnapshot;
   List<Ch341OperationResult> get operationLog =>
-      List.unmodifiable(_operationLog);
+      _logSnapshot ??= List.unmodifiable(_operationLog);
 
   // ─── 合并通知 ─────────────────────────────────────────
 
@@ -161,8 +163,11 @@ class I2cToolViewModel extends ChangeNotifier {
     if (_disposed) return;
     _driverLoaded = ok;
     if (!ok) {
-      _driverError = 'CH341DLLA64.dll 加载失败，请确认驱动已安装\n'
-          '下载地址：https://www.wch.cn/downloads/CH341PAR_ZIP.html';
+      _driverError = AppL10n.isZh
+          ? 'CH341DLLA64.dll 加载失败，请确认驱动已安装\n'
+                '下载地址：https://www.wch.cn/downloads/CH341PAR_ZIP.html'
+          : 'Failed to load CH341DLLA64.dll. Please verify the driver is installed.\n'
+                'Download: https://www.wch.cn/downloads/CH341PAR_ZIP.html';
     } else {
       startAutoScan();
     }
@@ -238,7 +243,9 @@ class I2cToolViewModel extends ChangeNotifier {
         _addLog(Ch341OperationResult.ok(
           data: null,
           duration: Duration.zero,
-          description: '检测到 ${_availableDevices.length} 个 CH341 设备',
+          description: AppL10n.isZh
+              ? '检测到 ${_availableDevices.length} 个 CH341 设备'
+              : 'Detected ${_availableDevices.length} CH341 device(s)',
         ));
         shouldNotify = true;
       }
@@ -249,9 +256,11 @@ class I2cToolViewModel extends ChangeNotifier {
             .any((d) => d.deviceIndex == _selectedDeviceIndex);
         if (!stillPresent) {
           _addLog(Ch341OperationResult.fail(
-            errorMessage: 'CH341 设备 #$_selectedDeviceIndex 已断开',
+            errorMessage: AppL10n.isZh
+                ? 'CH341 设备 #$_selectedDeviceIndex 已断开'
+                : 'CH341 device #$_selectedDeviceIndex disconnected',
             duration: Duration.zero,
-            description: '设备断开',
+            description: AppL10n.isZh ? '设备断开' : 'Device disconnected',
           ));
           _doDisconnect();
           shouldNotify = true;
@@ -298,25 +307,36 @@ class I2cToolViewModel extends ChangeNotifier {
       if (ok) {
         _selectedDeviceIndex = deviceIndex;
         _isConnected = true;
-        _statusMessage = '已连接: $devName';
+        _statusMessage = AppL10n.isZh
+            ? '已连接：$devName'
+            : 'Connected: $devName';
         _addLog(Ch341OperationResult.ok(
           data: null,
           duration: Duration.zero,
-          description: '已连接 $devName (I2C ${i2cSpeedOptions[_i2cSpeed]['label']})',
+          description: AppL10n.isZh
+              ? '已连接 $devName (I2C ${i2cSpeedOptions[_i2cSpeed]['label']})'
+              : 'Connected $devName (I2C ${i2cSpeedOptions[_i2cSpeed]['label']})',
         ));
       } else {
         _addLog(Ch341OperationResult.fail(
-          errorMessage: '无法打开设备 #$deviceIndex ($devName)，'
-              '可能原因：设备被其他程序占用、驱动未正确安装、设备未切换到 I2C 模式',
+          errorMessage: AppL10n.isZh
+              ? '无法打开设备 #$deviceIndex ($devName)，'
+                    '可能原因：设备被其他程序占用、驱动未正确安装、设备未切换到 I2C 模式'
+              : 'Failed to open device #$deviceIndex ($devName). '
+                    'Check if it is in use, the driver is installed, or the mode is set to I2C.',
           duration: Duration.zero,
-          description: '连接失败: $devName',
+          description: AppL10n.isZh
+              ? '连接失败：$devName'
+              : 'Connect failed: $devName',
         ));
       }
     } catch (e) {
       _addLog(Ch341OperationResult.fail(
-        errorMessage: '连接异常: $e',
+        errorMessage: AppL10n.isZh ? '连接异常：$e' : 'Connection error: $e',
         duration: Duration.zero,
-        description: '连接失败: $devName',
+        description: AppL10n.isZh
+            ? '连接失败：$devName'
+            : 'Connect failed: $devName',
       ));
     }
     _isConnecting = false;
@@ -334,7 +354,7 @@ class I2cToolViewModel extends ChangeNotifier {
     _addLog(Ch341OperationResult.ok(
       data: null,
       duration: Duration.zero,
-      description: '已断开 $devName',
+      description: AppL10n.isZh ? '已断开 $devName' : 'Disconnected $devName',
     ));
     _doDisconnect();
     notifyListeners();
@@ -365,7 +385,9 @@ class I2cToolViewModel extends ChangeNotifier {
   Future<void> loadExcelFile([String? filePath]) async {
     if (filePath == null) return;
     _isBusy = true;
-    _statusMessage = '正在解析寄存器映射...';
+    _statusMessage = AppL10n.isZh
+        ? '正在解析寄存器映射…'
+        : 'Parsing register map…';
     notifyListeners();
 
     try {
@@ -379,34 +401,47 @@ class I2cToolViewModel extends ChangeNotifier {
       final speedLabel =
           i2cSpeedOptions.firstWhere((o) => o['value'] == _i2cSpeed)['label'];
 
-      _statusMessage = '加载完成：${_registerMap!.registerCount} 个寄存器'
-          ' | 地址: ${config.deviceAddressHex}'
-          ' | 速率: $speedLabel';
+      _statusMessage = AppL10n.isZh
+          ? '加载完成：${_registerMap!.registerCount} 个寄存器'
+                ' | 地址：${config.deviceAddressHex}'
+                ' | 速率：$speedLabel'
+          : 'Loaded: ${_registerMap!.registerCount} registers'
+                ' | Addr: ${config.deviceAddressHex}'
+                ' | Speed: $speedLabel';
 
       _addLog(Ch341OperationResult.ok(
         data: null,
         duration: Duration.zero,
-        description: 'Excel 加载: ${config.moduleName} v${config.version}'
-            ' (${_registerMap!.registerCount} 寄存器,'
-            ' 地址=${config.deviceAddressHex}, 接口=${config.interfaceType}, 速率=$speedLabel)',
+        description: AppL10n.isZh
+            ? 'Excel 加载：${config.moduleName} v${config.version}'
+                  ' (${_registerMap!.registerCount} 寄存器,'
+                  ' 地址=${config.deviceAddressHex}, 接口=${config.interfaceType}, 速率=$speedLabel)'
+            : 'Excel loaded: ${config.moduleName} v${config.version}'
+                  ' (${_registerMap!.registerCount} registers,'
+                  ' addr=${config.deviceAddressHex}, if=${config.interfaceType}, speed=$speedLabel)',
       ));
 
       if (_registerMap!.parseErrors.isNotEmpty) {
         for (final err in _registerMap!.parseErrors) {
           _addLog(Ch341OperationResult.fail(
-            errorMessage: 'Excel 解析警告: $err',
+            errorMessage: AppL10n.isZh
+                ? 'Excel 解析警告：$err'
+                : 'Excel parse warning: $err',
             duration: Duration.zero,
-            description: '解析警告',
+            description: AppL10n.isZh ? '解析警告' : 'Parse warning',
           ));
         }
       }
     } catch (e) {
-      _statusMessage = '解析失败';
+      _statusMessage = AppL10n.isZh ? '解析失败' : 'Parse failed';
       _addLog(Ch341OperationResult.fail(
-        errorMessage: 'Excel 文件解析失败: $e\n'
-            '请确认文件格式正确（参考 SC7061 寄存器映射模板）',
+        errorMessage: AppL10n.isZh
+            ? 'Excel 文件解析失败：$e\n'
+                  '请确认文件格式正确（参考 SC7061 寄存器映射模板）'
+            : 'Failed to parse Excel file: $e\n'
+                  'Please verify the file format matches the register map template.',
         duration: Duration.zero,
-        description: 'Excel 加载失败',
+        description: AppL10n.isZh ? 'Excel 加载失败' : 'Excel load failed',
       ));
     }
     _isBusy = false;
@@ -476,8 +511,11 @@ class I2cToolViewModel extends ChangeNotifier {
     final finalValue = reg.resolveWriteValue();
     if (finalValue == null) {
       _addLog(Ch341OperationResult.fail(
-        errorMessage: '寄存器 ${reg.name}(${reg.offsetHex}) 没有要写入的值，'
-            '请先点击"读取"获取当前值，或编辑后再写入',
+        errorMessage: AppL10n.isZh
+            ? '寄存器 ${reg.name}(${reg.offsetHex}) 没有要写入的值，'
+                  '请先点击“读取”获取当前值，或编辑后再写入'
+            : 'Register ${reg.name}(${reg.offsetHex}) has no value to write. '
+                  'Read the current value or enter a new value first.',
         duration: Duration.zero,
         description: 'WR ${reg.offsetHex} ${reg.name}',
       ));
@@ -517,7 +555,7 @@ class I2cToolViewModel extends ChangeNotifier {
 
     _isBusy = true;
     _progress = 0;
-    _progressLabel = '全部读取中...';
+    _progressLabel = AppL10n.isZh ? '全部读取中…' : 'Reading all…';
     notifyListeners();
 
     int successCount = 0;
@@ -546,8 +584,11 @@ class I2cToolViewModel extends ChangeNotifier {
     }
 
     _isBusy = false;
-    _progressLabel = '读取完成: $successCount/${registers.length} 成功'
-        '${failCount > 0 ? ', $failCount 失败' : ''}';
+    _progressLabel = AppL10n.isZh
+        ? '读取完成：$successCount/${registers.length} 成功'
+              '${failCount > 0 ? '，$failCount 失败' : ''}'
+        : 'Read done: $successCount/${registers.length} succeeded'
+              '${failCount > 0 ? ', $failCount failed' : ''}';
     notifyListeners();
   }
 
@@ -560,7 +601,7 @@ class I2cToolViewModel extends ChangeNotifier {
 
     _isBusy = true;
     _progress = 0;
-    _progressLabel = '全部写入中...';
+    _progressLabel = AppL10n.isZh ? '全部写入中…' : 'Writing all…';
     notifyListeners();
 
     int successCount = 0;
@@ -594,8 +635,11 @@ class I2cToolViewModel extends ChangeNotifier {
 
     _isBusy = false;
     final total = successCount + failCount;
-    _progressLabel = '写入完成: $successCount/$total 成功'
-        '${failCount > 0 ? ', $failCount 失败' : ''}';
+    _progressLabel = AppL10n.isZh
+        ? '写入完成：$successCount/$total 成功'
+              '${failCount > 0 ? '，$failCount 失败' : ''}'
+        : 'Write done: $successCount/$total succeeded'
+              '${failCount > 0 ? ', $failCount failed' : ''}';
     notifyListeners();
   }
 
@@ -648,23 +692,28 @@ class I2cToolViewModel extends ChangeNotifier {
   Future<void> exportExcel(String outputPath) async {
     if (_registerMap == null) return;
     _isBusy = true;
-    _statusMessage = '正在导出...';
+    _statusMessage = AppL10n.isZh ? '正在导出…' : 'Exporting…';
     notifyListeners();
     try {
       await _writer.writeToFile(_registerMap!, outputPath);
-      _statusMessage = '导出完成';
+      _statusMessage = AppL10n.isZh ? '导出完成' : 'Export complete';
       _addLog(Ch341OperationResult.ok(
         data: null,
         duration: Duration.zero,
-        description: 'Excel 导出: $outputPath',
+        description: AppL10n.isZh
+            ? 'Excel 导出：$outputPath'
+            : 'Excel exported: $outputPath',
       ));
     } catch (e) {
-      _statusMessage = '导出失败';
+      _statusMessage = AppL10n.isZh ? '导出失败' : 'Export failed';
       _addLog(Ch341OperationResult.fail(
-        errorMessage: 'Excel 导出失败: $e\n'
-            '请检查目标路径是否有写入权限',
+        errorMessage: AppL10n.isZh
+            ? 'Excel 导出失败：$e\n'
+                  '请检查目标路径是否有写入权限'
+            : 'Failed to export Excel: $e\n'
+                  'Please check write permissions for the target path.',
         duration: Duration.zero,
-        description: '导出失败',
+        description: AppL10n.isZh ? '导出失败' : 'Export failed',
       ));
     }
     _isBusy = false;
@@ -675,19 +724,23 @@ class I2cToolViewModel extends ChangeNotifier {
 
   Future<void> exportNewMap(I2cRegisterMap map, String outputPath) async {
     _isBusy = true;
-    _statusMessage = '正在导出...';
+    _statusMessage = AppL10n.isZh ? '正在导出…' : 'Exporting…';
     notifyListeners();
     try {
       await _writer.writeToFile(map, outputPath);
-      _statusMessage = '导出完成';
+      _statusMessage = AppL10n.isZh ? '导出完成' : 'Export complete';
       _addLog(Ch341OperationResult.ok(
-        data: null, duration: Duration.zero,
-        description: 'New Register 导出: $outputPath',
+        data: null,
+        duration: Duration.zero,
+        description: AppL10n.isZh
+            ? 'New Register 导出：$outputPath'
+            : 'New Register exported: $outputPath',
       ));
     } catch (e) {
       _addLog(Ch341OperationResult.fail(
-        errorMessage: '导出失败: $e',
-        duration: Duration.zero, description: '导出失败',
+        errorMessage: AppL10n.isZh ? '导出失败：$e' : 'Export failed: $e',
+        duration: Duration.zero,
+        description: AppL10n.isZh ? '导出失败' : 'Export failed',
       ));
     }
     _isBusy = false;
@@ -699,8 +752,11 @@ class I2cToolViewModel extends ChangeNotifier {
   Future<void> transformRead(int devAddr, int regAddr, int len) async {
     if (!_isConnected) {
       _addLog(Ch341OperationResult.fail(
-        errorMessage: '未连接 CH341 设备',
-        duration: Duration.zero, description: 'I2C 读取失败',
+        errorMessage: AppL10n.isZh
+            ? '未连接 CH341 设备'
+            : 'CH341 device not connected',
+        duration: Duration.zero,
+        description: AppL10n.isZh ? 'I2C 读取失败' : 'I2C read failed',
       ));
       notifyListeners();
       return;
@@ -711,8 +767,11 @@ class I2cToolViewModel extends ChangeNotifier {
     if (_disposed) return;
     _addLog(Ch341OperationResult(
       success: result.success,
-      errorMessage: result.success ? null
-          : 'I2C 读取失败: 0x${devAddr.toRadixString(16)}+0x${regAddr.toRadixString(16)} — ${result.errorMessage ?? "无应答"}',
+      errorMessage: result.success
+          ? null
+          : (AppL10n.isZh
+                ? 'I2C 读取失败：0x${devAddr.toRadixString(16)}+0x${regAddr.toRadixString(16)} — ${result.errorMessage ?? "无应答"}'
+                : 'I2C read failed: 0x${devAddr.toRadixString(16)}+0x${regAddr.toRadixString(16)} — ${result.errorMessage ?? "No ACK"}'),
       data: result.data, duration: result.duration,
       timestamp: result.timestamp,
       description: 'RD 0x${devAddr.toRadixString(16)}+0x${regAddr.toRadixString(16)} (${len}B)',
@@ -723,8 +782,11 @@ class I2cToolViewModel extends ChangeNotifier {
   Future<void> transformWrite(int devAddr, int regAddr, List<int> data) async {
     if (!_isConnected) {
       _addLog(Ch341OperationResult.fail(
-        errorMessage: '未连接 CH341 设备',
-        duration: Duration.zero, description: 'I2C 写入失败',
+        errorMessage: AppL10n.isZh
+            ? '未连接 CH341 设备'
+            : 'CH341 device not connected',
+        duration: Duration.zero,
+        description: AppL10n.isZh ? 'I2C 写入失败' : 'I2C write failed',
       ));
       notifyListeners();
       return;
@@ -735,8 +797,11 @@ class I2cToolViewModel extends ChangeNotifier {
     if (_disposed) return;
     _addLog(Ch341OperationResult(
       success: result.success,
-      errorMessage: result.success ? null
-          : 'I2C 写入失败: 0x${devAddr.toRadixString(16)}+0x${regAddr.toRadixString(16)} — ${result.errorMessage ?? "无应答"}',
+      errorMessage: result.success
+          ? null
+          : (AppL10n.isZh
+                ? 'I2C 写入失败：0x${devAddr.toRadixString(16)}+0x${regAddr.toRadixString(16)} — ${result.errorMessage ?? "无应答"}'
+                : 'I2C write failed: 0x${devAddr.toRadixString(16)}+0x${regAddr.toRadixString(16)} — ${result.errorMessage ?? "No ACK"}'),
       data: result.data, duration: result.duration,
       timestamp: result.timestamp,
       description: 'WR 0x${devAddr.toRadixString(16)}+0x${regAddr.toRadixString(16)} ← ${result.hexData}',
@@ -750,7 +815,12 @@ class I2cToolViewModel extends ChangeNotifier {
     String hexInput,
   ) async {
     if (!_isConnected) {
-      addLogMessage('请先连接 CH341 设备', false);
+      addLogMessage(
+        AppL10n.isZh
+            ? '请先连接 CH341 设备'
+            : 'Connect a CH341 device first',
+        false,
+      );
       return;
     }
     final List<int> data;
@@ -761,7 +831,12 @@ class I2cToolViewModel extends ChangeNotifier {
       return;
     }
     if (data.isEmpty) {
-      addLogMessage('请输入要写入的十六进制数据', false);
+      addLogMessage(
+        AppL10n.isZh
+            ? '请输入要写入的十六进制数据'
+            : 'Enter HEX data to write',
+        false,
+      );
       return;
     }
     await transformWrite(devAddr, regAddr, data);
@@ -775,8 +850,11 @@ class I2cToolViewModel extends ChangeNotifier {
     final found = <int>{};
     if (!_isConnected) {
       _addLog(Ch341OperationResult.fail(
-        errorMessage: '未连接 CH341 设备',
-        duration: Duration.zero, description: 'I2C 扫描失败',
+        errorMessage: AppL10n.isZh
+            ? '未连接 CH341 设备'
+            : 'CH341 device not connected',
+        duration: Duration.zero,
+        description: AppL10n.isZh ? 'I2C 扫描失败' : 'I2C scan failed',
       ));
       notifyListeners();
       return found;
@@ -809,8 +887,11 @@ class I2cToolViewModel extends ChangeNotifier {
     _busScanProgress = 128;
     _isBusScanning = false;
     _addLog(Ch341OperationResult.ok(
-      data: found.toList(), duration: Duration.zero,
-      description: 'I2C 扫描完成: ${found.length} 个设备',
+      data: found.toList(),
+      duration: Duration.zero,
+      description: AppL10n.isZh
+          ? 'I2C 扫描完成：${found.length} 个设备'
+          : 'I2C scan complete: ${found.length} device(s)',
     ));
     _isBusy = false;
     notifyListeners();
@@ -829,10 +910,12 @@ class I2cToolViewModel extends ChangeNotifier {
 
   void clearLog() {
     _operationLog.clear();
+    _logSnapshot = null;
     notifyListeners();
   }
 
   void _addLog(Ch341OperationResult result) {
+    _logSnapshot = null;
     _operationLog.insert(0, result);
     if (_operationLog.length > _maxLogEntries) {
       _operationLog.removeRange(
@@ -846,18 +929,22 @@ class I2cToolViewModel extends ChangeNotifier {
   bool _ensureReady() {
     if (!_isConnected) {
       _addLog(Ch341OperationResult.fail(
-        errorMessage: '未连接 CH341 设备，请先在设备栏中选择并连接设备',
+        errorMessage: AppL10n.isZh
+            ? '未连接 CH341 设备，请先在设备栏中选择并连接设备'
+            : 'CH341 device not connected. Select and connect a device in the toolbar first.',
         duration: Duration.zero,
-        description: '操作失败: 未连接',
+        description: AppL10n.isZh ? '操作失败：未连接' : 'Failed: Not connected',
       ));
       notifyListeners();
       return false;
     }
     if (_registerMap == null) {
       _addLog(Ch341OperationResult.fail(
-        errorMessage: '未加载寄存器映射文件，请先加载芯片的 .xlsx 寄存器定义文件',
+        errorMessage: AppL10n.isZh
+            ? '未加载寄存器映射文件，请先加载芯片的 .xlsx 寄存器定义文件'
+            : 'No register map loaded. Load a chip .xlsx register definition file first.',
         duration: Duration.zero,
-        description: '操作失败: 无映射',
+        description: AppL10n.isZh ? '操作失败：无映射' : 'Failed: No register map',
       ));
       notifyListeners();
       return false;

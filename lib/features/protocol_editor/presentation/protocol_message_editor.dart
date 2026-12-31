@@ -2,6 +2,7 @@ import 'package:clovecom_core/features/protocol_editor/application/drafts.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
 import '../protocol_editor.dart';
 import 'protocol_binary_preview.dart';
 import 'protocol_field_properties.dart';
@@ -34,16 +35,17 @@ class ProtocolMessageEditor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.tokens;
     return Column(
       children: [
         _MessageTypeBar(draft: draft),
         if (draft.messageCount == 0)
-          const Expanded(
+          Expanded(
             child: FluentEmptyState(
               icon: FluentAppIcons.layers,
-              title: '暂无消息类型',
-              description: '请点击上方“新增消息”后编辑协议字段结构',
+              title: l10n.protocolNoMessageTitle,
+              description: l10n.protocolNoMessageDesc,
             ),
           )
         else
@@ -56,15 +58,15 @@ class ProtocolMessageEditor extends StatelessWidget {
                       FluentSubTabBar(
                         selectedId: panelTab == 0 ? 'frame' : 'binary',
                         onSelected: (id) => onPanelTab(id == 'frame' ? 0 : 1),
-                        items: const [
+                        items: [
                           FluentSubTabItem(
                             id: 'frame',
-                            label: '帧结构',
+                            label: l10n.protocolTabFrameStructure,
                             icon: FluentAppIcons.list,
                           ),
                           FluentSubTabItem(
                             id: 'binary',
-                            label: '二进制预览',
+                            label: l10n.protocolTabBinaryPreview,
                             icon: FluentAppIcons.dataArray,
                           ),
                         ],
@@ -93,7 +95,7 @@ class ProtocolMessageEditor extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '二进制预览',
+                                l10n.protocolTabBinaryPreview,
                                 style: fluentText(
                                   size: FluentFontSizes.bodyMd,
                                   color: tokens.textSecondary,
@@ -105,7 +107,7 @@ class ProtocolMessageEditor extends StatelessWidget {
                                 child: SingleChildScrollView(
                                   scrollDirection: Axis.horizontal,
                                   child: FluentSelectableText(
-                                    draft.sampleHex,
+                                    localizeCoreText(l10n, draft.sampleHex),
                                     style: fluentMono(
                                       size: FluentFontSizes.bodyMd,
                                       color: tokens.code.plain,
@@ -143,82 +145,89 @@ class _MessageTypeBar extends StatelessWidget {
   final ProtocolDraft draft;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-    decoration: BoxDecoration(
-      border: Border(bottom: BorderSide(color: context.tokens.borderSubtle)),
-    ),
-    child: Row(
-      children: [
-        Expanded(
-          child: Text(
-            '消息类型：${draft.selectedMessageName}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: context.tokens.borderSubtle)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              l10n.protocolMessageTypeLabel(
+                localizeProtocolMessageName(l10n, draft.selectedMessageName),
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
-        ),
-        const SizedBox(width: 8),
-        FluentButton(
-          label: '新增消息',
-          size: FluentButtonSize.sm,
-          onPressed: draft.addMessage,
-        ),
-        const SizedBox(width: 8),
-        FluentButton(
-          label: '复制消息',
-          size: FluentButtonSize.sm,
-          onPressed: draft.messageCount == 0
-              ? null
-              : () => draft.addMessage(copySelected: true),
-        ),
-        const SizedBox(width: 4),
-        FluentButton.icon(
-          icon: FluentAppIcons.edit,
-          tooltip: '重命名消息类型',
-          onPressed: draft.messageCount == 0
-              ? null
-              : () => showFluentDialog<void>(
-                  context: context,
-                  builder: (_) => FluentNameDialog(
-                    title: '重命名消息类型',
-                    emptyMessage: '请输入消息类型名称',
-                    initialName: draft.selectedMessageName,
-                    onConfirm: draft.renameMessage,
-                  ),
-                ),
-        ),
-        FluentButton.icon(
-          icon: FluentAppIcons.delete,
-          tooltip: '删除消息类型',
-          onPressed: draft.messageCount == 0
-              ? null
-              : () => showFluentDialog<void>(
-                  context: context,
-                  builder: (dialogContext) => FluentDialog(
-                    title: const Text('删除消息类型'),
-                    content: Text(
-                      '确认删除“${draft.selectedMessageName}”？此修改将在保存整份协议后生效。',
+          const SizedBox(width: 8),
+          FluentButton(
+            label: l10n.protocolAddMessage,
+            size: FluentButtonSize.sm,
+            onPressed: draft.addMessage,
+          ),
+          const SizedBox(width: 8),
+          FluentButton(
+            label: l10n.protocolCopyMessage,
+            size: FluentButtonSize.sm,
+            onPressed: draft.messageCount == 0
+                ? null
+                : () => draft.addMessage(copySelected: true),
+          ),
+          const SizedBox(width: 4),
+          FluentButton.icon(
+            icon: FluentAppIcons.edit,
+            tooltip: l10n.protocolRenameMessageTitle,
+            onPressed: draft.messageCount == 0
+                ? null
+                : () => showFluentDialog<void>(
+                    context: context,
+                    builder: (_) => FluentNameDialog(
+                      title: l10n.protocolRenameMessageTitle,
+                      emptyMessage: l10n.protocolMessageNameRequired,
+                      initialName: draft.selectedMessageName,
+                      onConfirm: draft.renameMessage,
                     ),
-                    actions: [
-                      FluentButton(
-                        label: '取消',
-                        onPressed: () => Navigator.pop(dialogContext),
-                      ),
-                      FluentButton(
-                        label: '删除',
-                        variant: FluentButtonVariant.danger,
-                        onPressed: () {
-                          Navigator.pop(dialogContext);
-                          draft.removeMessage();
-                        },
-                      ),
-                    ],
                   ),
-                ),
-        ),
-      ],
-    ),
-  );
+          ),
+          FluentButton.icon(
+            icon: FluentAppIcons.delete,
+            tooltip: l10n.protocolDeleteMessageTitle,
+            onPressed: draft.messageCount == 0
+                ? null
+                : () => showFluentDialog<void>(
+                    context: context,
+                    builder: (dialogContext) => FluentDialog(
+                      title: Text(l10n.protocolDeleteMessageTitle),
+                      content: Text(
+                        l10n.protocolDeleteMessageConfirm(
+                          draft.selectedMessageName,
+                        ),
+                      ),
+                      actions: [
+                        FluentButton(
+                          label: l10n.commonCancel,
+                          onPressed: () => Navigator.pop(dialogContext),
+                        ),
+                        FluentButton(
+                          label: l10n.commonDelete,
+                          variant: FluentButtonVariant.danger,
+                          onPressed: () {
+                            Navigator.pop(dialogContext);
+                            draft.removeMessage();
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _EditorFooter extends StatelessWidget {
@@ -238,6 +247,7 @@ class _EditorFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.tokens;
     final busy = library.operation != null;
     final validation = draft.validate().firstOrNull;
@@ -254,7 +264,9 @@ class _EditorFooter extends StatelessWidget {
       child: Row(
         children: [
           FluentTag(
-            label: draft.isDirty ? '未保存' : '已保存',
+            label: draft.isDirty
+                ? l10n.protocolStatusUnsaved
+                : l10n.protocolStatusSaved,
             variant: draft.isDirty
                 ? FluentTagVariant.warning
                 : FluentTagVariant.success,
@@ -263,7 +275,7 @@ class _EditorFooter extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Text(
-                lastError ?? validation ?? '',
+                localizeCoreText(l10n, lastError ?? validation ?? ''),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: fluentText(
@@ -274,26 +286,26 @@ class _EditorFooter extends StatelessWidget {
             ),
           ),
           FluentButton(
-            label: '复制为副本',
+            label: l10n.protocolDuplicateButton,
             icon: FluentAppIcons.copy,
             onPressed: busy
                 ? null
                 : () {
                     final newDraft = library.duplicateProtocol(
                       draft.id,
-                      '${draft.values['name']} 副本',
+                      l10n.protocolDuplicateSuffix('${draft.values['name']}'),
                     );
                     onSelectProtocol(newDraft.id);
                   },
           ),
           const SizedBox(width: FluentSpacing.s8),
           FluentButton(
-            label: '丢弃修改',
+            label: l10n.protocolDiscardChanges,
             onPressed: draft.isDirty && !busy ? () => draft.discard() : null,
           ),
           const SizedBox(width: FluentSpacing.s8),
           FluentButton(
-            label: busy ? '保存中…' : '保存协议',
+            label: busy ? l10n.protocolSaving : l10n.protocolSaveButton,
             icon: FluentAppIcons.save,
             variant: FluentButtonVariant.accent,
             onPressed: busy || validation != null
@@ -302,7 +314,7 @@ class _EditorFooter extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           FluentButton(
-            label: '测试解析',
+            label: l10n.protocolTestParse,
             icon: FluentAppIcons.play,
             variant: FluentButtonVariant.accent,
             onPressed:
@@ -320,7 +332,7 @@ class _EditorFooter extends StatelessWidget {
                       );
                     } catch (error) {
                       showFluentToast(
-                        error.toString(),
+                        localizeCoreError(context, error),
                         kind: FluentToastKind.error,
                       );
                     }
@@ -329,7 +341,9 @@ class _EditorFooter extends StatelessWidget {
           if (draft.preview != null) ...[
             const SizedBox(width: 12),
             FluentTag(
-              label: draft.preview!.succeeded ? '解析成功' : '解析失败',
+              label: draft.preview!.succeeded
+                  ? l10n.protocolParseSucceeded
+                  : l10n.protocolParseFailed,
               variant: draft.preview!.succeeded
                   ? FluentTagVariant.success
                   : FluentTagVariant.error,

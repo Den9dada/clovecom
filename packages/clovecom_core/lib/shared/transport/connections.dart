@@ -23,7 +23,7 @@ class ConnectionConfig {
     if (id.trim().isEmpty) {
       throw const FormatException('连接标识不能为空');
     }
-    if (this.name.trim().isEmpty) throw const FormatException('数据源名称不能为空');
+    if (this.name.trim().isEmpty) throw const FormatException('连接名称不能为空');
     if (!['none', 'rts_cts', 'dtr_dsr', 'xon_xoff'].contains(flowControl)) {
       throw const FormatException('流控模式无效');
     }

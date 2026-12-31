@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.0+13
+version: 1.0.0+14
 
 environment:
   sdk: ^3.14.0
@@ -35,6 +35,9 @@ workspace:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any
   clovecom_core: any
 
   # 状态管理
@@ -83,6 +86,7 @@ dev_dependencies:
 
 # The following section is specific to Flutter packages.
 flutter:
+  generate: true
 
   fonts:
     - family: MapleMonoCN
@@ -96,6 +100,10 @@ flutter:
     - docs/development/lua-script-guide.md
     - docs/development/lua-ai-prompt.md
     - docs/development/lua-general-ai-prompt.md
+    - docs/development/en/lua-host-api.md
+    - docs/development/en/lua-script-guide.md
+    - docs/development/en/lua-ai-prompt.md
+    - docs/development/en/lua-general-ai-prompt.md
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

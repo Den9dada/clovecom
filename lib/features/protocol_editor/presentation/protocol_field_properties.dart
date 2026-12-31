@@ -2,6 +2,7 @@ import 'package:clovecom_core/features/protocol_editor/application/drafts.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
 import '../protocol_editor.dart';
 
 class ProtocolFieldProperties extends StatelessWidget {
@@ -30,7 +31,7 @@ class ProtocolFieldProperties extends StatelessWidget {
           ? ListView(
               padding: const EdgeInsets.all(24),
               children: [
-                _empty(context, '选择字段查看属性'),
+                _empty(context, context.l10n.protocolSelectFieldHint),
                 const SizedBox(height: 20),
                 _ProtocolSettings(draft: draft),
               ],
@@ -148,6 +149,7 @@ class _FieldPropsState extends State<_FieldProps> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.tokens;
     final coverage = widget.draft.coverageOf(widget.index);
     final derived = coverage?.derivedField == _field['name'];
@@ -155,7 +157,7 @@ class _FieldPropsState extends State<_FieldProps> {
       controller: _scrollController,
       padding: const EdgeInsets.all(24),
       children: [
-        _sectionTitle('字段属性'),
+        _sectionTitle(l10n.protocolFieldPropertiesTitle),
         if (_editError != null)
           Text(
             _editError!,
@@ -165,12 +167,15 @@ class _FieldPropsState extends State<_FieldProps> {
             ),
           ),
         Text(
-          '字节偏移：${widget.draft.tryByteOffset(widget.index) ?? '待完善'}',
+          l10n.protocolByteOffsetValue(
+            widget.draft.tryByteOffset(widget.index)?.toString() ??
+                l10n.protocolByteOffsetPending,
+          ),
           style: fluentMono(size: FluentFontSizes.bodyMd),
         ),
         const SizedBox(height: 12),
         _formRow(
-          '字段名称',
+          l10n.protocolFieldNameLabel,
           FluentTextBox(
             key: const ValueKey('protocol-field-name'),
             controller: _nameController,
@@ -179,7 +184,7 @@ class _FieldPropsState extends State<_FieldProps> {
           ),
         ),
         _formRow(
-          '数据类型',
+          l10n.protocolDataTypeLabel,
           FluentComboBox<String>(
             key: const ValueKey('protocol-field-type'),
             value: _field['type'] as String? ?? 'uint',
@@ -194,7 +199,7 @@ class _FieldPropsState extends State<_FieldProps> {
           ),
         ),
         _formRow(
-          '字段角色',
+          l10n.protocolFieldRoleLabel,
           FluentComboBox<String>(
             key: const ValueKey('protocol-field-role'),
             value: _field['role'] as String? ?? 'data',
@@ -212,7 +217,7 @@ class _FieldPropsState extends State<_FieldProps> {
           ),
         ),
         _formRow(
-          '长度（字节）',
+          l10n.protocolLengthBytesLabel,
           FluentTextBox(
             key: const ValueKey('protocol-field-size'),
             controller: _sizeController,
@@ -229,7 +234,9 @@ class _FieldPropsState extends State<_FieldProps> {
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: Text(
-              '自动长度：${widget.draft.lengthFormula(coverage!)}',
+              l10n.protocolAutoLengthValue(
+                widget.draft.lengthFormula(coverage!),
+              ),
               style: fluentText(
                 size: FluentFontSizes.bodyMd,
                 color: tokens.accentPrimary,
@@ -242,7 +249,7 @@ class _FieldPropsState extends State<_FieldProps> {
             source: _field['name'] as String,
           ),
         _formRow(
-          '样例值',
+          l10n.protocolSampleValueLabel,
           FluentTextBox(
             controller: _sampleController,
             expand: true,
@@ -251,7 +258,7 @@ class _FieldPropsState extends State<_FieldProps> {
         ),
         if (_field['role'] == 'header' || _field['role'] == 'tail')
           _formRow(
-            '固定字节（HEX）',
+            l10n.protocolFixedBytesHexLabel,
             FluentTextBox(
               key: const ValueKey('protocol-field-fixed'),
               controller: _fixedController,
@@ -269,7 +276,7 @@ class _FieldPropsState extends State<_FieldProps> {
           ),
         const SizedBox(height: FluentSpacing.s8),
         Text(
-          '字节序',
+          l10n.protocolEndianLabel,
           style: fluentText(
             size: FluentFontSizes.bodySm,
             color: tokens.textSecondary,
@@ -277,22 +284,25 @@ class _FieldPropsState extends State<_FieldProps> {
         ),
         Row(
           children: [
-            _radio('little', '小端', _field['littleEndian'] == true),
-            _radio('big', '大端', _field['littleEndian'] != true),
+            _radio('little', l10n.protocolEndianLittle, _field['littleEndian'] == true),
+            _radio('big', l10n.protocolEndianBig, _field['littleEndian'] != true),
           ],
         ),
         const SizedBox(height: FluentSpacing.s12),
         if (!widget.draft.usesLengthCoverage)
           Row(
             children: [
-              const Expanded(child: Text('从帧末尾定位')),
+              Expanded(child: Text(l10n.protocolPositionFromEnd)),
               FluentToggleSwitch(
                 value: _field['fromEnd'] == true,
                 onChanged: (value) => _update('fromEnd', value),
               ),
             ],
           ),
-        for (final item in [('scale', '缩放'), ('bias', '偏移量')])
+        for (final item in [
+          ('scale', l10n.protocolScaleLabel),
+          ('bias', l10n.protocolBiasLabel),
+        ])
           _formRow(
             item.$2,
             FluentTextBox(
@@ -302,7 +312,7 @@ class _FieldPropsState extends State<_FieldProps> {
             ),
           ),
         Text(
-          '描述',
+          l10n.protocolDescriptionLabel,
           style: fluentText(
             size: FluentFontSizes.bodySm,
             color: tokens.textSecondary,
@@ -402,7 +412,7 @@ class _LengthCoverageEditor extends StatelessWidget {
                   FluentComboItem(
                     value: option.name,
                     label: option.name.isEmpty
-                        ? '无需自动计算（全部定长）'
+                        ? context.l10n.protocolCoverageNoAuto
                         : option.label,
                   ),
               ],
@@ -413,10 +423,14 @@ class _LengthCoverageEditor extends StatelessWidget {
       );
     }
 
+    final l10n = context.l10n;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('长度覆盖范围', style: fluentText(size: FluentFontSizes.bodyBase)),
+        Text(
+          l10n.protocolCoverageTitle,
+          style: fluentText(size: FluentFontSizes.bodyBase),
+        ),
         const SizedBox(height: 12),
         for (final issue in state.issues)
           Padding(
@@ -431,24 +445,24 @@ class _LengthCoverageEditor extends StatelessWidget {
           ),
         select(
           'start',
-          '覆盖起始字段',
+          l10n.protocolCoverageStart,
           rule?.startField,
           (v) => draft.setLengthCoverage(source, startField: v),
         ),
         select(
           'end',
-          '覆盖结束字段',
+          l10n.protocolCoverageEnd,
           rule?.endField,
           (v) => draft.setLengthCoverage(source, endField: v),
         ),
         select(
           'derived',
-          '自动长度字段（bytes，可选）',
+          l10n.protocolCoverageAutoField,
           rule?.derivedField,
           (v) => draft.setLengthCoverage(source, derivedField: v),
         ),
         Text(
-          '全部定长时无需自动计算；选择一个变长数据段后，其类型设为 bytes，长度由 Length 减去范围内其余字段长度得到。样例值填写 HEX 字节。',
+          l10n.protocolCoverageHint,
           style: fluentText(size: FluentFontSizes.bodySm),
         ),
         if (rule != null) ...[
@@ -458,7 +472,7 @@ class _LengthCoverageEditor extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           FluentButton(
-            label: '移除覆盖规则',
+            label: l10n.protocolCoverageRemove,
             size: FluentButtonSize.sm,
             onPressed: () => draft.removeLengthCoverage(source),
           ),
@@ -475,6 +489,7 @@ class _ProtocolSettings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final values = draft.values;
     final variable = !draft.usesLengthCoverage && values['lengthField'] != null;
     final mode = draft.usesLengthCoverage
@@ -498,19 +513,34 @@ class _ProtocolSettings extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('协议设置', style: fluentText(size: FluentFontSizes.bodyBase)),
+        Text(
+          l10n.protocolSettingsTitle,
+          style: fluentText(size: FluentFontSizes.bodyBase),
+        ),
         const SizedBox(height: 16),
         form(
-          '帧类型',
+          l10n.protocolFrameTypeLabel,
           FluentComboBox<String>(
             key: const ValueKey('protocol-frame-mode'),
             value: mode,
             expand: true,
-            items: const [
-              FluentComboItem(value: 'fixed', label: '固定长度'),
-              FluentComboItem(value: 'length', label: '长度字段'),
-              FluentComboItem(value: 'tail', label: '帧尾定界'),
-              FluentComboItem(value: 'coverage', label: '按长度覆盖范围确定帧长'),
+            items: [
+              FluentComboItem(
+                value: 'fixed',
+                label: l10n.protocolFrameTypeFixed,
+              ),
+              FluentComboItem(
+                value: 'length',
+                label: l10n.protocolFrameTypeLength,
+              ),
+              FluentComboItem(
+                value: 'tail',
+                label: l10n.protocolFrameTypeTail,
+              ),
+              FluentComboItem(
+                value: 'coverage',
+                label: l10n.protocolFrameTypeCoverage,
+              ),
             ],
             onChanged: (value) {
               draft.setFrameMode(ProtocolFrameMode.values.byName(value));
@@ -519,7 +549,7 @@ class _ProtocolSettings extends StatelessWidget {
         ),
         if (mode == 'fixed')
           form(
-            '长度（字节）',
+            l10n.protocolLengthBytesLabel,
             FluentTextBox(
               initialValue: '${values['fixedLength'] ?? ''}',
               expand: true,
@@ -528,7 +558,7 @@ class _ProtocolSettings extends StatelessWidget {
           )
         else if (variable) ...[
           form(
-            '长度字段',
+            l10n.protocolLengthFieldLabel,
             FluentComboBox<String>(
               value: values['lengthField'] as String,
               expand: true,
@@ -544,8 +574,8 @@ class _ProtocolSettings extends StatelessWidget {
             ),
           ),
           for (final item in [
-            ('lengthMultiplier', '长度乘数'),
-            ('lengthAdjustment', '长度调整'),
+            ('lengthMultiplier', l10n.protocolLengthMultiplierLabel),
+            ('lengthAdjustment', l10n.protocolLengthAdjustmentLabel),
           ])
             form(
               item.$2,
@@ -558,7 +588,7 @@ class _ProtocolSettings extends StatelessWidget {
         ],
         if (draft.usesLengthCoverage) ...[
           Text(
-            '选中 length 字段配置各自的覆盖范围；其他字段保持固定长度。',
+            l10n.protocolCoverageConfigHint,
             style: fluentText(size: FluentFontSizes.bodyMd),
           ),
           for (final rule in draft.lengthCoverages)
@@ -574,7 +604,9 @@ class _ProtocolSettings extends StatelessWidget {
                   ),
                   FluentButton.icon(
                     icon: FluentAppIcons.close,
-                    tooltip: '移除 ${rule.lengthField} 覆盖规则',
+                    tooltip: l10n.protocolRemoveCoverageTooltip(
+                      rule.lengthField,
+                    ),
                     size: FluentButtonSize.sm,
                     onPressed: () =>
                         draft.removeLengthCoverage(rule.lengthField),
@@ -584,7 +616,7 @@ class _ProtocolSettings extends StatelessWidget {
             ),
         ],
         form(
-          '最大帧长（字节）',
+          l10n.protocolMaxFrameLengthLabel,
           FluentTextBox(
             key: const ValueKey('protocol-max-frame-length'),
             initialValue: '${values['maxFrameLength']}',
@@ -594,15 +626,15 @@ class _ProtocolSettings extends StatelessWidget {
           ),
         ),
         form(
-          '校验规则',
+          l10n.protocolChecksumRuleLabel,
           FluentComboBox<String>(
             value: (values['checksum'] as String?) ?? '',
             expand: true,
-            items: const [
-              FluentComboItem(value: '', label: '无'),
-              FluentComboItem(value: 'sum8', label: 'SUM8'),
-              FluentComboItem(value: 'xor8', label: 'XOR8'),
-              FluentComboItem(value: 'crc16Modbus', label: 'CRC16 Modbus'),
+            items: [
+              FluentComboItem(value: '', label: l10n.protocolChecksumNone),
+              const FluentComboItem(value: 'sum8', label: 'SUM8'),
+              const FluentComboItem(value: 'xor8', label: 'XOR8'),
+              const FluentComboItem(value: 'crc16Modbus', label: 'CRC16 Modbus'),
             ],
             onChanged: (v) => draft.set('checksum', v.isEmpty ? null : v),
           ),

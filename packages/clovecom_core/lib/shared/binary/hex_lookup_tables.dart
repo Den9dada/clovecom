@@ -41,7 +41,7 @@ class HexLookupTables {
     final stop = end ?? bytes.length;
     final count = stop - start;
     if (count <= 0) return '';
-    final codes = Uint16List(count * 2);
+    final codes = Uint8List(count * 2);
     var out = 0;
     for (var i = start; i < stop; i++) {
       final b = bytes[i] & 0xFF;
@@ -55,7 +55,7 @@ class HexLookupTables {
   static String hexLine(List<int> bytes, int start, int end) {
     final count = end - start;
     if (count <= 0) return '';
-    final codes = Uint16List(count * 3 - 1);
+    final codes = Uint8List(count * 3 - 1);
     var out = 0;
     for (var i = start; i < end; i++) {
       if (i > start) codes[out++] = 0x20;
@@ -69,7 +69,7 @@ class HexLookupTables {
   static String asciiLine(List<int> bytes, int start, int end) {
     final count = end - start;
     if (count <= 0) return '';
-    final codes = Uint16List(count);
+    final codes = Uint8List(count);
     for (var i = 0; i < count; i++) {
       final b = bytes[start + i] & 0xFF;
       codes[i] = (b >= 0x20 && b <= 0x7E) ? b : 0x2E;

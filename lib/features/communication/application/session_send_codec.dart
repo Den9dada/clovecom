@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:clovecom_core/shared/checksum/crc_params.dart';
 import 'package:clovecom_core/shared/checksum/crc_calculator.dart';
+import '../../../shared/l10n/l10n.dart';
 import 'communication_sessions.dart';
 
 final _hexTokenRegExp = RegExp(r'^[0-9a-fA-F]+$');
@@ -95,14 +96,20 @@ Uint8List buildSendWireBytes({
   if (hex) {
     final parsed = tryParseHexBytes(draft);
     if (parsed == null) {
-      throw const FormatException('HEX 发送包含无效的十六进制字符');
+      throw FormatException(
+        AppL10n.isZh
+            ? 'HEX 发送包含无效的十六进制字符'
+            : 'HEX payload contains invalid hexadecimal characters',
+      );
     }
     payload = parsed;
   } else {
     payload = utf8.encode(draft);
   }
   if (payload.isEmpty && !appendCR && !appendLF) {
-    throw const FormatException('请输入要发送的数据');
+    throw FormatException(
+      AppL10n.isZh ? '请输入要发送的数据' : 'Enter data to send',
+    );
   }
   final checkBytes = payload.isEmpty
       ? const <int>[]

@@ -95,7 +95,7 @@ void main() {
       await tester.pump();
     }
     expect(find.byKey(const ValueKey('lua-api-panel')), findsOneWidget);
-    expect(find.text('API约定'), findsOneWidget);
+    expect(find.text('API 约定'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('lua-usage-tab')));
     await tester.pumpAndSettle();

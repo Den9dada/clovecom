@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 import '../../application/bin_link_viewmodel.dart';
 import 'bin_link_segment_card.dart';
 import 'bin_link_segment_colors.dart';
@@ -101,10 +102,10 @@ class _BinLinkSegmentListState extends State<BinLinkSegmentList> {
                 ),
                 const SizedBox(height: 8),
                 if (viewModel.segments.isEmpty)
-                  const FluentEmptyState(
+                  FluentEmptyState(
                     icon: FluentAppIcons.storage,
-                    title: '尚未添加片段',
-                    description: '点击顶部“导入BIN”或拖入文件',
+                    title: context.l10n.binLinkEmptyListTitle,
+                    description: context.l10n.binLinkEmptyListDesc,
                   )
                 else ...[
                   const Padding(

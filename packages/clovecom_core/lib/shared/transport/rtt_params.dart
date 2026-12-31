@@ -72,6 +72,7 @@ class RttInterfaceParams {
     this.speedKhz = 4000,
     this.jlinkDllPath = '',
     this.hotAttach = true,
+    this.releaseProbeOnBlur = false,
     this.tcpHost = '127.0.0.1',
     this.tcpPort = 19021,
     this.autoReconnect = true,
@@ -79,6 +80,7 @@ class RttInterfaceParams {
     this.controlBlockAddress = '',
     this.controlBlockRangeSize = '0x20000',
     this.elfPath = '',
+    this.firmwarePath = '',
     this.upChannel = 0,
     this.downChannel = 0,
   });
@@ -103,6 +105,9 @@ class RttInterfaceParams {
   /// 无侵入热挂接（连接时不复位目标芯片）。
   final bool hotAttach;
 
+  /// 窗口失焦时自动释放探针句柄（供 Keil 等外部 IDE 烧录，切回窗口后自动重连）。
+  final bool releaseProbeOnBlur;
+
   /// 本地 RTT Server TCP 主机地址。
   final String tcpHost;
 
@@ -123,6 +128,9 @@ class RttInterfaceParams {
 
   /// `.elf` 固件文件路径（当 [controlBlockMode] 为 [RttControlBlockMode.elf] 时使用）。
   final String elfPath;
+
+  /// 内置烧录固件文件路径（支持 `.elf` / `.axf` / `.hex` / `.bin`，可留空）。
+  final String firmwarePath;
 
   /// 默认上行通道号（Target -> Host）。
   final int upChannel;
@@ -202,6 +210,7 @@ class RttInterfaceParams {
     int? speedKhz,
     String? jlinkDllPath,
     bool? hotAttach,
+    bool? releaseProbeOnBlur,
     String? tcpHost,
     int? tcpPort,
     bool? autoReconnect,
@@ -209,6 +218,7 @@ class RttInterfaceParams {
     String? controlBlockAddress,
     String? controlBlockRangeSize,
     String? elfPath,
+    String? firmwarePath,
     int? upChannel,
     int? downChannel,
   }) => RttInterfaceParams(
@@ -219,6 +229,7 @@ class RttInterfaceParams {
     speedKhz: speedKhz ?? this.speedKhz,
     jlinkDllPath: jlinkDllPath ?? this.jlinkDllPath,
     hotAttach: hotAttach ?? this.hotAttach,
+    releaseProbeOnBlur: releaseProbeOnBlur ?? this.releaseProbeOnBlur,
     tcpHost: tcpHost ?? this.tcpHost,
     tcpPort: tcpPort ?? this.tcpPort,
     autoReconnect: autoReconnect ?? this.autoReconnect,
@@ -226,6 +237,7 @@ class RttInterfaceParams {
     controlBlockAddress: controlBlockAddress ?? this.controlBlockAddress,
     controlBlockRangeSize: controlBlockRangeSize ?? this.controlBlockRangeSize,
     elfPath: elfPath ?? this.elfPath,
+    firmwarePath: firmwarePath ?? this.firmwarePath,
     upChannel: upChannel ?? this.upChannel,
     downChannel: downChannel ?? this.downChannel,
   );
@@ -238,6 +250,7 @@ class RttInterfaceParams {
     'speedKhz': speedKhz,
     'jlinkDllPath': jlinkDllPath,
     'hotAttach': hotAttach,
+    'releaseProbeOnBlur': releaseProbeOnBlur,
     'tcpHost': tcpHost,
     'tcpPort': tcpPort,
     'autoReconnect': autoReconnect,
@@ -245,6 +258,7 @@ class RttInterfaceParams {
     'controlBlockAddress': controlBlockAddress,
     'controlBlockRangeSize': controlBlockRangeSize,
     'elfPath': elfPath,
+    'firmwarePath': firmwarePath,
     'upChannel': upChannel,
     'downChannel': downChannel,
   };
@@ -268,6 +282,7 @@ class RttInterfaceParams {
       speedKhz: json['speedKhz'] as int? ?? 4000,
       jlinkDllPath: json['jlinkDllPath'] as String? ?? '',
       hotAttach: json['hotAttach'] as bool? ?? true,
+      releaseProbeOnBlur: json['releaseProbeOnBlur'] as bool? ?? false,
       tcpHost: json['tcpHost'] as String? ?? '127.0.0.1',
       tcpPort: json['tcpPort'] as int? ?? 19021,
       autoReconnect: json['autoReconnect'] as bool? ?? true,
@@ -278,6 +293,7 @@ class RttInterfaceParams {
       controlBlockAddress: json['controlBlockAddress'] as String? ?? '',
       controlBlockRangeSize: json['controlBlockRangeSize'] as String? ?? '0x20000',
       elfPath: json['elfPath'] as String? ?? '',
+      firmwarePath: json['firmwarePath'] as String? ?? '',
       upChannel: json['upChannel'] as int? ?? 0,
       downChannel: json['downChannel'] as int? ?? 0,
     );

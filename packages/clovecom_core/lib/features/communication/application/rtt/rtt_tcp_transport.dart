@@ -15,7 +15,7 @@ class RttTcpBackendAdapter implements RttBackendAdapter {
     _socket.setOption(SocketOption.tcpNoDelay, true);
     _sub = _socket.listen(
       (chunk) {
-        if (!_closed && chunk.isNotEmpty) _rawIncoming.add(chunk);
+        if (!_closed && chunk.isNotEmpty) _rawIncoming.add((bytes: chunk, channel: 0));
       },
       onError: (Object error) {
         if (!_closed) _errors.add(RttBackendFailure('RTT TCP 连接异常：$error'));
@@ -29,7 +29,7 @@ class RttTcpBackendAdapter implements RttBackendAdapter {
 
   final Socket _socket;
   final RttInterfaceParams _params;
-  final _rawIncoming = StreamController<Uint8List>.broadcast(sync: true);
+  final _rawIncoming = StreamController<RttBackendInput>.broadcast(sync: true);
   final _errors = StreamController<RttBackendFailure>.broadcast();
   StreamSubscription<Uint8List>? _sub;
   bool _closed = false;
@@ -94,10 +94,7 @@ class RttTcpBackendAdapter implements RttBackendAdapter {
       : '由外部 RTT Server 托管';
 
   @override
-  int get upChannelCount => 1;
-
-  @override
-  int get downChannelCount => 1;
+  RttChannels get channels => RttChannels.fixed;
 
   @override
   bool get supportsTargetControl => false;
@@ -109,16 +106,22 @@ class RttTcpBackendAdapter implements RttBackendAdapter {
   bool get supportsServerShare => false;
 
   @override
+  bool get supportsFlash => false;
+
+  @override
   String? get endpoint => peer;
 
   @override
   String? get targetDevice => null;
 
   @override
-  Stream<Uint8List> get rawIncoming => _rawIncoming.stream;
+  Stream<RttBackendInput> get rawIncoming => _rawIncoming.stream;
 
   @override
   Stream<RttBackendFailure> get errors => _errors.stream;
+
+  @override
+  Stream<String> get flashLogs => const Stream.empty();
 
   @override
   Future<SerialWriteResult> writeChannel(
@@ -147,10 +150,11 @@ class RttTcpBackendAdapter implements RttBackendAdapter {
   }
 
   @override
-  Future<void> setChannels({
-    required int upChannel,
-    required int downChannel,
-  }) async {}
+  Future<RttChannelSelection> setChannels(RttChannelSelection requested) async =>
+      throw UnsupportedError('本地 RTT Server 使用固定通道');
+
+  @override
+  Future<RttChannelSelection> readChannels() async => (up: 0, down: 0);
 
   @override
   Future<RttBackendActionResult> performAction(RttRuntimeAction action) async {
@@ -159,6 +163,12 @@ class RttTcpBackendAdapter implements RttBackendAdapter {
     }
     return const RttBackendActionResult();
   }
+
+  @override
+  Future<RttBackendActionResult> flashFirmware({
+    required String firmwarePath,
+    String? baseAddress,
+  }) => Future.error(UnsupportedError('本地 RTT Server (TCP) 模式不支持内置烧录'));
 
   @override
   Future<void> close() async {

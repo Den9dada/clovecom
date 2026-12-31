@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 import '../../../../shared/platform/file_dialogs.dart';
 import '../../application/communication_sessions.dart';
 import '../../application/session_export.dart';
@@ -69,16 +70,25 @@ FluentMenuEntry<void> sessionSubmenu(
   children: menuChildren,
 );
 
+String _exportFormatLabel(SessionExportFormat fmt, AppLocalizations? l10n) =>
+    switch (fmt) {
+      SessionExportFormat.jsonl => l10n?.commExportJsonl ?? fmt.label,
+      SessionExportFormat.text => l10n?.commExportText ?? fmt.label,
+      SessionExportFormat.binaryAll => l10n?.commExportBinaryAll ?? fmt.label,
+      SessionExportFormat.binaryRxOnly => l10n?.commExportBinaryRx ?? fmt.label,
+    };
+
 /// 统一的原始会话历史导出流程（调试模式与终端模式共用）。
 Future<void> exportSessionRawHistory({
   required OpenCommunicationSession session,
   required SessionExportFormat format,
   required bool Function() isMounted,
+  AppLocalizations? l10n,
 }) async {
   final ext = format.extension;
   final destination = await FileDialogs.savePath(
     suggestedName: 'session_${session.id}.$ext',
-    filter: FileDialogFilter(format.label, [ext]),
+    filter: FileDialogFilter(_exportFormatLabel(format, l10n), [ext]),
   );
   if (destination == null || !isMounted() || session.closed) return;
   try {
@@ -91,11 +101,17 @@ Future<void> exportSessionRawHistory({
       encoding: display.encoding,
     );
     if (isMounted()) {
-      showFluentToast('导出完成（$bytes B）', kind: FluentToastKind.success);
+      showFluentToast(
+        l10n?.commExportDoneToast(bytes) ?? '导出完成（$bytes B）',
+        kind: FluentToastKind.success,
+      );
     }
   } catch (error) {
     if (isMounted()) {
-      showFluentToast('导出失败：$error', kind: FluentToastKind.error);
+      showFluentToast(
+        l10n?.commExportFailedToast('$error') ?? '导出失败：$error',
+        kind: FluentToastKind.error,
+      );
     }
   }
 }
@@ -109,6 +125,7 @@ Future<void> exportSessionRawHistory({
 /// 4. 传输、导出与历史（串口文件传输 + 导出 + 清理/复位 + 恢复记录）
 /// 5. 会话组布局
 List<FluentMenuEntry<void>> buildSessionContextMenu({
+  AppLocalizations? l10n,
   required OpenCommunicationSession session,
   required List<FluentMenuEntry<void>> clipboardAndSearchItems,
   required List<FluentMenuEntry<void>> modeSpecificItems,
@@ -128,10 +145,13 @@ List<FluentMenuEntry<void>> buildSessionContextMenu({
       ? layoutMenu
       : layoutActions == null
       ? const <FluentMenuEntry<void>>[]
-      : buildSessionLayoutMenu(layoutActions);
+      : buildSessionLayoutMenu(layoutActions, l10n: l10n);
   final rawExportItems = <FluentMenuEntry<void>>[
     for (final fmt in SessionExportFormat.values)
-      sessionMenuCommand(fmt.label, () => onExportRawHistory(fmt)),
+      sessionMenuCommand(
+        _exportFormatLabel(fmt, l10n),
+        () => onExportRawHistory(fmt),
+      ),
   ];
 
   return [
@@ -142,16 +162,16 @@ List<FluentMenuEntry<void>> buildSessionContextMenu({
     if (onModeChanged != null || modeSpecificItems.isNotEmpty) ...[
       const FluentMenuDivider(),
       if (onModeChanged != null)
-        sessionSubmenu('会话模式', [
+        sessionSubmenu(l10n?.commMenuSessionMode ?? '会话模式', [
           sessionMenuCheck(
-            '调试',
+            l10n?.commModeDebug ?? '调试',
             display.mode == SessionViewMode.debug,
             () => onModeChanged(SessionViewMode.debug),
             key: ValueKey('session-mode-debug-${session.id}'),
             closeOnActivate: true,
           ),
           sessionMenuCheck(
-            '终端',
+            l10n?.commModeTerminal ?? '终端',
             display.mode == SessionViewMode.terminal,
             () => onModeChanged(SessionViewMode.terminal),
             key: ValueKey('session-mode-terminal-${session.id}'),
@@ -163,29 +183,29 @@ List<FluentMenuEntry<void>> buildSessionContextMenu({
 
     // 三、外观与缩放（双模式共享）
     const FluentMenuDivider(),
-    sessionSubmenu('左边距栏', [
+    sessionSubmenu(l10n?.commMenuGutter ?? '左边距栏', [
       sessionMenuCheck(
-        '空白',
+        l10n?.commMenuGutterBlank ?? '空白',
         display.gutterPadding,
         () => onMutateGutter(
           () => display.gutterPadding = !display.gutterPadding,
         ),
       ),
       sessionMenuCheck(
-        '行号',
+        l10n?.commMenuGutterLineNo ?? '行号',
         display.lineNumbers,
         () => onMutateGutter(() => display.lineNumbers = !display.lineNumbers),
       ),
       if (includeDirectionMarks) ...[
         sessionMenuCheck(
-          '符号',
+          l10n?.commMenuGutterSymbol ?? '符号',
           display.directionMarks,
           () => onMutateGutter(
             () => display.directionMarks = !display.directionMarks,
           ),
         ),
         sessionMenuCheck(
-          '使用收发箭头',
+          l10n?.commMenuGutterArrows ?? '使用收发箭头',
           display.directionArrows,
           () => onMutateGutter(
             () => display.directionArrows = !display.directionArrows,
@@ -193,19 +213,19 @@ List<FluentMenuEntry<void>> buildSessionContextMenu({
         ),
       ],
       sessionMenuCheck(
-        '时间戳',
+        l10n?.commMenuGutterTimestamp ?? '时间戳',
         display.timestamps,
         () => onMutateGutter(() => display.timestamps = !display.timestamps),
       ),
       sessionMenuCheck(
-        '时间戳显示毫秒',
+        l10n?.commMenuGutterTimestampMs ?? '时间戳显示毫秒',
         display.timestampMillis,
         () => onMutateGutter(
           () => display.timestampMillis = !display.timestampMillis,
         ),
       ),
       sessionMenuCheck(
-        '加宽左侧空白',
+        l10n?.commMenuGutterWidePadding ?? '加宽左侧空白',
         display.wideGutterPadding,
         () => onMutateGutter(() {
           display.gutterPadding = true;
@@ -213,15 +233,21 @@ List<FluentMenuEntry<void>> buildSessionContextMenu({
         }),
       ),
     ]),
-    sessionSubmenu('字号缩放', [
-      sessionMenuCommand('放大字号', () => onZoomDelta(1)),
-      sessionMenuCommand('缩小字号', () => onZoomDelta(-1)),
-      sessionMenuCommand('重置字号', () => onZoomDelta(13 - display.fontSize)),
+    sessionSubmenu(l10n?.commMenuFontZoom ?? '字号缩放', [
+      sessionMenuCommand(l10n?.commMenuZoomIn ?? '放大字号', () => onZoomDelta(1)),
+      sessionMenuCommand(
+        l10n?.commMenuZoomOut ?? '缩小字号',
+        () => onZoomDelta(-1),
+      ),
+      sessionMenuCommand(
+        l10n?.commMenuZoomReset ?? '重置字号',
+        () => onZoomDelta(13 - display.fontSize),
+      ),
     ]),
 
     // 四、导出与历史（双模式共享）
     const FluentMenuDivider(),
-    sessionSubmenu('导出', [
+    sessionSubmenu(l10n?.commonExport ?? '导出', [
       if (terminalExportItems.isNotEmpty) ...[
         ...terminalExportItems,
         const FluentMenuDivider(),
@@ -230,36 +256,45 @@ List<FluentMenuEntry<void>> buildSessionContextMenu({
     ]),
     ...clearItems,
     if (session.history.error != null)
-      sessionMenuCommand('恢复记录', onRecoverHistory),
+      sessionMenuCommand(
+        l10n?.commMenuRecoverHistory ?? '恢复记录',
+        onRecoverHistory,
+      ),
 
     // 五、工作区布局
     if (resolvedLayoutMenu.isNotEmpty) ...[
       const FluentMenuDivider(),
-      sessionSubmenu('会话组布局', resolvedLayoutMenu),
+      sessionSubmenu(
+        l10n?.commMenuSessionLayout ?? '会话组布局',
+        resolvedLayoutMenu,
+      ),
     ],
   ];
 }
 
 /// 根据会话组语义布局契约构建「会话组布局」右键子菜单。
 List<FluentMenuEntry<void>> buildSessionLayoutMenu(
-  SessionLayoutActions actions,
-) => [
+  SessionLayoutActions actions, {
+  AppLocalizations? l10n,
+}) => [
   FluentMenuItem<void>(
-    label: actions.focusMode ? '退出专注模式 (F11)' : '专注模式 (F11)',
+    label: actions.focusMode
+        ? (l10n?.commExitFocusTooltip ?? '退出专注模式 (F11)')
+        : (l10n?.commMenuFocusMode ?? '专注模式 (F11)'),
     onTap: actions.onToggleFocusMode,
   ),
   FluentMenuItem<void>(
-    label: '向右拆分',
+    label: l10n?.commMenuSplitRight ?? '向右拆分',
     enabled: actions.canSplit && actions.onSplitRight != null,
     onTap: actions.canSplit ? actions.onSplitRight : null,
   ),
   FluentMenuItem<void>(
-    label: '向下拆分',
+    label: l10n?.commMenuSplitDown ?? '向下拆分',
     enabled: actions.canSplit && actions.onSplitDown != null,
     onTap: actions.canSplit ? actions.onSplitDown : null,
   ),
   FluentMenuItem<void>(
-    label: '合并会话组',
+    label: l10n?.commMenuMergeGroups ?? '合并会话组',
     enabled: actions.canMerge && actions.onMerge != null,
     onTap: actions.canMerge ? actions.onMerge : null,
   ),

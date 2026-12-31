@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer';
+import 'dart:ffi' hide Size;
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
@@ -17,6 +18,11 @@ import 'package:clovecom/features/communication/application/session_history.dart
 import 'package:clovecom_core/features/communication/domain/interface_params.dart';
 import 'package:clovecom/features/communication/presentation/communication_session_data_view.dart';
 import 'package:clovecom/shared/fluent/fluent.dart';
+import 'package:clovecom/shared/platform/windows_frame_binding.dart';
+import 'package:clovecom/app/presentation/home_view.dart';
+import 'package:clovecom/features/communication/presentation/communication_session_workspace.dart';
+import 'package:clovecom/shared/platform/core_listenable_bridge.dart';
+import 'package:clovecom/shared/workbench/rectangular_border_painter.dart';
 import 'package:clovecom_core/shared/transport/recording.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
@@ -24,6 +30,9 @@ import 'package:flutter/rendering.dart'
     show ClearSelectionEvent, SelectWordSelectionEvent;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
+import 'package:ffi/ffi.dart';
+import 'package:win32/win32.dart' as win;
+import 'package:window_manager/window_manager.dart';
 
 part 'benchmark_session_udp.dart';
 
@@ -289,18 +298,261 @@ class _BurstTransport implements CommunicationTransport {
   Future<void> close() => input.close();
 }
 
-Future<void> _measureSessionBurst() async {
+int _processMicros() => using((arena) {
+  final times = arena<win.FILETIME>(4);
+  final result = win.GetProcessTimes(
+    win.GetCurrentProcess(),
+    times,
+    times + 1,
+    times + 2,
+    times + 3,
+  );
+  if (!result.value) throw StateError('读取 CPU 时间失败 ${result.error}');
+  final ticks = times.cast<Uint64>();
+  return (ticks[2] + ticks[3]) ~/ 10;
+});
+
+class _ScrollBenchmarkBinding extends WindowsFrameBinding {
+  // 热重载时框架会暂时锁住输入，下一次定时器回调再合并这些滚轮步数。
+  bool get acceptsWheel => !locked;
+}
+
+// 无需串口。用 flutter build windows --profile -t tool/benchmark_session_view.dart
+// 构建后，设置 CLOVECOM_BENCH_SCROLL=1 运行 Profile 下的 clovecom.exe。
+// CLOVECOM_BENCH_LIMIT_FRAMES 留空使用实际设备策略，0/1 用于同机对照。
+// CLOVECOM_BENCH_LARGE_WINDOW=1 请求大窗口，以输出的物理尺寸为准。
+// CLOVECOM_BENCH_WORKSPACE=1 包含真实导航、会话工具栏、侧栏和发送区。
+// CLOVECOM_BENCH_SLOW_WHEEL=1 每 100 毫秒滚动一次，测量分散输入的绘制次数。
+// 在 Windows 11 上可以再设置 CLOVECOM_BENCH_WIN10_BORDER=1 模拟旧系统的窗口描边。
+// CPU 包含渲染线程与驱动在进程内的开销，百分比按整机逻辑核数计算。
+Future<bool> _configureScrollBenchmark() async {
+  final capabilities = WindowsBackdropController();
+  await capabilities.initialize();
+  final binding = WidgetsBinding.instance as WindowsFrameBinding;
+  binding.softwareRendering =
+      switch (Platform.environment['CLOVECOM_BENCH_LIMIT_FRAMES']) {
+        '0' => false,
+        '1' => true,
+        _ => capabilities.softwareRendering,
+      };
+  stdout.writeln(
+    '软件适配器 ${capabilities.softwareRendering}，限制帧请求 ${binding.softwareRendering}',
+  );
+  final simulateBorder =
+      capabilities.isWindows11 &&
+      Platform.environment['CLOVECOM_BENCH_WIN10_BORDER'] == '1';
+  capabilities.dispose();
+  await windowManager.ensureInitialized();
+  final view = binding.platformDispatcher.views.first;
+  if (Platform.environment['CLOVECOM_BENCH_LARGE_WINDOW'] == '1') {
+    await windowManager.setSize(const Size(2560, 1440) / view.devicePixelRatio);
+  }
+  await windowManager.show();
+  return simulateBorder;
+}
+
+Future<void> _measureScroll(
+  OpenCommunicationSession session,
+  _BurstTransport transport, {
+  required bool workspace,
+}) async {
+  final binding = WidgetsBinding.instance as _ScrollBenchmarkBinding;
+  final view = binding.platformDispatcher.views.first;
+  for (var i = 0; i < 2400; i++) {
+    transport.input.add(
+      TransportInput(
+        utf8.encode('seq=$i tick=${i * 1000} ms rx_bytes=64 rx_lines=1\r\n'),
+      ),
+    );
+  }
+  await session.write(Uint8List.fromList([42]));
+  await session.history.flush();
+  if (!workspace) {
+    runApp(
+      FluentApp(
+        home: CommunicationSessionDataView(
+          session: session,
+          saveDisplay: () {},
+        ),
+      ),
+    );
+  }
+  await binding.endOfFrame;
+  // 连接提示消失后再测量空闲阶段。
+  await Future<void>.delayed(Duration(seconds: workspace ? 4 : 1));
+  final box =
+      _findWidget<CommunicationSessionDataView>().findRenderObject()!
+          as RenderBox;
+  final size = view.physicalSize;
+  stdout.writeln(
+    '视窗物理尺寸 ${size.width}×${size.height}，缩放 ${view.devicePixelRatio}',
+  );
+  final center = box.localToGlobal(box.size.center(Offset.zero));
+  final cores = Platform.numberOfProcessors;
+  final slowWheel = Platform.environment['CLOVECOM_BENCH_SLOW_WHEEL'] == '1';
+  final wheelPeriod = Duration(milliseconds: slowWheel ? 100 : 16);
+  final totalSteps = 5000 ~/ wheelPeriod.inMilliseconds;
+  var frames = 0;
+  final intervals = <int>[];
+  final timings = <FrameTiming>[];
+  final clock = Stopwatch()..start();
+  final wheelLatencies = <int>[];
+  int? pendingWheelAt;
+  int? previous;
+  binding.addPersistentFrameCallback((time) {
+    frames++;
+    // 取每批最早的输入，到框架完成该帧绘制的耗时。此处不包含光栅化和远程传输。
+    if (pendingWheelAt case final start?) {
+      wheelLatencies.add(clock.elapsedMicroseconds - start);
+      pendingWheelAt = null;
+    }
+    if (previous != null) intervals.add(time.inMicroseconds - previous!);
+    previous = time.inMicroseconds;
+  });
+  binding.addTimingsCallback(timings.addAll);
+  try {
+    for (final scrolling in [false, true]) {
+      frames = 0;
+      intervals.clear();
+      timings.clear();
+      previous = null;
+      var events = 0;
+      var steps = 0;
+      // CPU 紧张时定时器可能跳过若干周期，合并这些位移，保证各轮滚动距离相同。
+      void scrollToStep(int tick) {
+        final target = min(totalSteps, tick);
+        if (target <= steps || !binding.acceptsWheel) return;
+        events++;
+        pendingWheelAt ??= clock.elapsedMicroseconds;
+        GestureBinding.instance.handlePointerEvent(
+          PointerScrollEvent(
+            position: center,
+            scrollDelta: Offset(0, -56.0 * (target - steps)),
+          ),
+        );
+        steps = target;
+      }
+
+      final start = _processMicros();
+      final watch = Stopwatch()..start();
+      // 从第 0 毫秒开始，避免最后一步恰好在采样窗口结束时才发出。
+      final timer = scrolling
+          ? Timer.periodic(wheelPeriod, (timer) => scrollToStep(timer.tick + 1))
+          : null;
+      if (scrolling) scrollToStep(1);
+      await Future<void>.delayed(Duration(seconds: scrolling ? 5 : 2));
+      timer?.cancel();
+      if (scrolling) scrollToStep(totalSteps);
+      final cpu = _processMicros() - start;
+      final elapsed = watch.elapsedMicroseconds;
+      final percent = cpu * 100 / elapsed / cores;
+      final measuredFrames = frames;
+      final line =
+          '${scrolling ? "滚动" : "空闲"} CPU ${percent.toStringAsFixed(2)}% '
+          '($cores 逻辑核)，进程 ${cpu ~/ 1000} ms，耗时 ${elapsed ~/ 1000} ms，'
+          '滚轮 $events 次/$steps 步，帧数 $frames，'
+          '锚点 ${session.historyAnchor?.sequence}';
+      stdout.writeln(line);
+      if (scrolling && intervals.isNotEmpty) {
+        stdout.writeln(
+          '每帧进程 CPU ${cpu ~/ frames} µs，帧间隔 P50/P95/P99 '
+          '${_percentiles(intervals..sort())} µs，超过 50ms ${intervals.where((v) => v > 50000).length} 帧',
+        );
+        if (timings.isNotEmpty) {
+          stdout.writeln(
+            '构建 / 光栅化 P50/P95/P99 '
+            '${_percentiles(timings.map((f) => f.buildDuration.inMicroseconds).toList()..sort())} / '
+            '${_percentiles(timings.map((f) => f.rasterDuration.inMicroseconds).toList()..sort())} µs',
+          );
+        }
+      }
+      if (scrolling) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        if (wheelLatencies.isNotEmpty) {
+          stdout.writeln(
+            '输入到框架绘制 P50/P95/P99 ${_percentiles(wheelLatencies..sort())} µs，'
+            '合计 ${wheelLatencies.length} 批',
+          );
+        }
+        stdout.writeln('滚动停止后锚点 ${session.historyAnchor?.sequence}');
+      }
+      if (scrolling &&
+          (steps != totalSteps ||
+              (session.historyAnchor?.sequence ?? 2400) >
+                  (slowWheel ? 2350 : 2100) ||
+              measuredFrames == 0 ||
+              percent >= 90 ||
+              (binding.softwareRendering && measuredFrames > 155))) {
+        throw StateError(line);
+      }
+    }
+  } finally {
+    binding.removeTimingsCallback(timings.addAll);
+  }
+}
+
+Element _findWidget<T extends Widget>() {
+  Element? found;
+  void visit(Element element) {
+    if (found != null) return;
+    if (element.widget is T) {
+      found = element;
+    } else {
+      element.visitChildren(visit);
+    }
+  }
+
+  visit(WidgetsBinding.instance.rootElement!);
+  return found ?? (throw StateError('未找到 $T'));
+}
+
+Future<CommunicationSessions> _mountWorkbench(
+  CommunicationRuntime runtime, {
+  required bool simulateBorder,
+}) async {
+  await runtime.initialize();
+  const home = HomeView();
+  stdout.writeln('完整工作台，模拟 Win10 窗口描边 $simulateBorder');
+  runApp(
+    CoreChangeNotifierProvider<CommunicationRuntime>.value(
+      value: runtime,
+      child: FluentApp(
+        home: simulateBorder
+            ? CustomPaint(
+                foregroundPainter: RectangularBorderPainter(
+                  color: FluentThemeData.fallbackLight.tokens.borderDefault,
+                ),
+                child: home,
+              )
+            : home,
+      ),
+    ),
+  );
+  await SchedulerBinding.instance.endOfFrame;
+  final workspace =
+      _findWidget<CommunicationSessionWorkspace>().widget
+          as CommunicationSessionWorkspace;
+  return workspace.sessions;
+}
+
+Future<void> _measureSessionBurst({bool scroll = false}) async {
   final transport = _BurstTransport();
   final root = await Directory.systemTemp.createTemp('clovecom-burst-bench-');
   final runtime = CommunicationRuntime(
     transportFactory: (_) async => transport,
   );
-  final sessions = CommunicationSessions(
-    runtime: runtime,
-    defaults: DisplayConfig.new,
-    historyRoot: () async => root,
-  );
+  final workspace =
+      scroll && Platform.environment['CLOVECOM_BENCH_WORKSPACE'] == '1';
+  CommunicationSessions? sessions;
   try {
+    final simulateBorder = scroll && await _configureScrollBenchmark();
+    sessions = workspace
+        ? await _mountWorkbench(runtime, simulateBorder: simulateBorder)
+        : CommunicationSessions(
+            runtime: runtime,
+            defaults: DisplayConfig.new,
+            historyRoot: () async => root,
+          );
     await sessions.ready;
     const id = 'burst';
     runtime.addConnection(
@@ -312,6 +564,10 @@ Future<void> _measureSessionBurst() async {
     );
     await sessions.connect(id, sessions.layout.groups.first);
     final session = sessions[id]!;
+    if (scroll) {
+      await _measureScroll(session, transport, workspace: workspace);
+      return;
+    }
     final input = TransportInput.takeOwned(Uint8List(192));
     final command = Uint8List.fromList([0x42]);
     final samples = <int>[];
@@ -338,13 +594,21 @@ Future<void> _measureSessionBurst() async {
     final timings = _percentiles(samples);
     stdout.writeln('回执前消费 128 条接收记录 P50/P95/P99 $timings µs');
   } finally {
+    if (scroll) {
+      runApp(const SizedBox.shrink());
+      await SchedulerBinding.instance.endOfFrame;
+    }
     await runtime.dispose();
-    sessions.dispose();
+    if (!workspace) sessions?.dispose();
     await root.delete(recursive: true);
   }
 }
 
 Future<void> _run() async {
+  if (Platform.environment['CLOVECOM_BENCH_SCROLL'] == '1') {
+    _ScrollBenchmarkBinding();
+    return _measureSessionBurst(scroll: true);
+  }
   WidgetsFlutterBinding.ensureInitialized();
   if (Platform.environment['CLOVECOM_BENCH_UDP_PPS'] case final rate?) {
     await _measureUdpSession(

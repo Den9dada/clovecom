@@ -335,8 +335,18 @@ Future<bool> checkRttUsbProbePresent(RttInterfaceParams params) async {
         return false;
       }
     case RttBackendKind.probeRs:
+      // Windows 上优先走零侵入 PnP 只读查询，不打开任何 USB/HID 句柄，
+      // 彻底避免在 Keil 等外部烧录工具独占 CMSIS-DAP 期间误判为物理拔出或抢占句柄。
+      if (Platform.isWindows) {
+        try {
+          final pnpPresent = await Isolate.run(
+            () => _checkProbeRsUsbPresentViaPnpSync(params.probeSerial.trim()),
+          );
+          if (pnpPresent) return true;
+        } catch (_) {}
+      }
       final scan = await scanRttEnvironmentAsync(
-        probeListTimeout: const Duration(seconds: 2),
+        probeListTimeout: const Duration(seconds: 3),
       );
       if (scan.probes.isEmpty) return false;
       final sel = params.probeSerial.trim().toLowerCase();
@@ -376,11 +386,10 @@ const int _kCrSuccess = 0;
 const int _kCmGetIdListFilterEnumerator = 0x00000001;
 const int _kCmGetIdListFilterPresent = 0x00000100;
 
-/// 纯只读查询 Windows PnP 在线 USB 设备实例 ID 列表中是否存在 SEGGER J-Link（`VID_1366`）。
+/// 通用纯只读 Windows PnP 在线 USB 设备实例 ID 枚举器（基于 `cfgmgr32.dll`）。
 ///
-/// 不加载 `JLink_x64.dll`，不打开任何 USB 句柄，不向 `jlink.sys` 内核驱动发送 IOCTL，
-/// 彻底规避 USB 插拔 PnP 期间触发内核驱动 `IRQL_NOT_LESS_OR_EQUAL (0xA)` 风险。
-bool _checkJlinkUsbPresentViaPnpSync(String targetSerial) {
+/// 不加载任何探针驱动、不打开 USB/HID 句柄，彻底规避 PnP 驱动竞态与外部烧录器句柄冲突。
+bool _anyPresentUsbDeviceId(bool Function(String upperId) predicate) {
   try {
     final cfgmgr = DynamicLibrary.open('cfgmgr32.dll');
     final getSize = cfgmgr
@@ -405,26 +414,13 @@ bool _checkJlinkUsbPresentViaPnpSync(String targetSerial) {
       try {
         if (getList(filter, buf, charLen, flags) != _kCrSuccess) return false;
         final units = buf.asTypedList(charLen);
-        final normalizedSn = targetSerial
-            .trim()
-            .replaceFirst(RegExp(r'^0+'), '')
-            .toUpperCase();
-
         var start = 0;
         for (var i = 0; i < charLen; i++) {
           if (units[i] != 0) continue;
           if (i == start) break; // 双 NUL 终止
           final id = String.fromCharCodes(units, start, i).toUpperCase();
           start = i + 1;
-          if (!id.contains('VID_1366')) continue;
-          if (normalizedSn.isEmpty) return true;
-          final parts = id.split(r'\');
-          final instance = parts.isNotEmpty ? parts.last : id;
-          final instanceTrimmed = instance.replaceFirst(RegExp(r'^0+'), '');
-          if (instanceTrimmed == normalizedSn ||
-              instance.contains(normalizedSn)) {
-            return true;
-          }
+          if (predicate(id)) return true;
         }
         return false;
       } finally {
@@ -437,4 +433,62 @@ bool _checkJlinkUsbPresentViaPnpSync(String targetSerial) {
   } catch (_) {
     return false;
   }
+}
+
+/// 纯只读查询 Windows PnP 在线 USB 设备实例 ID 列表中是否存在 SEGGER J-Link（`VID_1366`）。
+bool _checkJlinkUsbPresentViaPnpSync(String targetSerial) {
+  final normalizedSn = targetSerial
+      .trim()
+      .replaceFirst(RegExp(r'^0+'), '')
+      .toUpperCase();
+  return _anyPresentUsbDeviceId((id) {
+    if (!id.contains('VID_1366')) return false;
+    if (normalizedSn.isEmpty) return true;
+    final parts = id.split(r'\');
+    final instance = parts.isNotEmpty ? parts.last : id;
+    final instanceTrimmed = instance.replaceFirst(RegExp(r'^0+'), '');
+    return instanceTrimmed == normalizedSn || instance.contains(normalizedSn);
+  });
+}
+
+/// 常见开源/商业调试探针 USB VID 列表（供无侵入 Windows PnP 在线探测使用）。
+const List<String> _kKnownDebugProbeVids = [
+  'VID_0D28', // ARM DAPLink / CMSIS-DAP
+  'VID_C251', // Keil ULINK / CMSIS-DAP
+  'VID_0483', // STMicroelectronics ST-Link
+  'VID_1366', // SEGGER J-Link
+  'VID_1A86', // WCH-Link / QinHeng
+  'VID_2E8A', // Raspberry Pi Debug Probe / Picoprobe
+  'VID_303A', // Espressif USB-JTAG
+  'VID_03EB', // Atmel / Microchip CMSIS-DAP
+  'VID_1FC9', // NXP MCU-Link
+  'VID_0451', // TI XDS / LaunchPad
+  'VID_1915', // Nordic
+  'VID_0403', // FTDI JTAG
+];
+
+/// 纯只读查询 Windows PnP 在线 USB 设备列表中是否存在匹配的 probe-rs 调试探针。
+bool _checkProbeRsUsbPresentViaPnpSync(String selector) {
+  final rawSel = selector.trim().toUpperCase();
+  String? targetVidPid;
+  String? targetSn;
+  final vpMatch = RegExp(
+    r'^([0-9A-F]{4}):([0-9A-F]{4})(?::(.+))?$',
+  ).firstMatch(rawSel);
+  if (vpMatch != null) {
+    targetVidPid = 'VID_${vpMatch.group(1)}&PID_${vpMatch.group(2)}';
+    targetSn = vpMatch.group(3)?.trim();
+  } else if (rawSel.isNotEmpty) {
+    targetSn = rawSel;
+  }
+  return _anyPresentUsbDeviceId((id) {
+    if (targetVidPid != null) {
+      if (!id.contains(targetVidPid)) return false;
+      return targetSn == null || targetSn.isEmpty || id.contains(targetSn);
+    }
+    if (targetSn != null && targetSn.isNotEmpty) {
+      return id.contains(targetSn);
+    }
+    return _kKnownDebugProbeVids.any(id.contains);
+  });
 }

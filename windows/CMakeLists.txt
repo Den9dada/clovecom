@@ -113,6 +113,16 @@ install(TARGETS clovecom_lua_runner RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}
 install(FILES "../native/lua_runner/host_sdk.lua" "../third_party/lua/README" "../third_party/lua/LICENSE"
   DESTINATION "${CMAKE_INSTALL_PREFIX}/lua" COMPONENT Runtime)
 
+# Rust RTT 多探针 Sidecar（clovecom_rtt_probe.exe）若已构建，随应用输出目录一并安装。
+set(CLOVECOM_RTT_PROBE_EXE "${CMAKE_CURRENT_SOURCE_DIR}/../packages/clovecom_core/native/rtt_probe/target/release/clovecom_rtt_probe.exe")
+install(CODE "
+  if(EXISTS \"${CLOVECOM_RTT_PROBE_EXE}\")
+    file(INSTALL DESTINATION \"${CMAKE_INSTALL_PREFIX}\"
+      TYPE EXECUTABLE
+      FILES \"${CLOVECOM_RTT_PROBE_EXE}\")
+  endif()
+" COMPONENT Runtime)
+
 # 无头 CLI（bin/clovecom.exe + lib/ 共享原生资产）随 Release 构建自动生成并安装到输出目录。
 get_filename_component(CLOVECOM_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 find_program(CLOVECOM_FLUTTER_BAT NAMES flutter.bat REQUIRED)

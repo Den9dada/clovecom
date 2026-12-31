@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../../../shared/l10n/l10n.dart';
 import 'communication_sessions.dart';
 import 'session_history.dart';
 import '../../protocol_editor/protocol_editor.dart';
@@ -93,7 +94,7 @@ class SessionDisplayRows {
     final record = row.record;
     final packet = record.packet;
     if (packet == null ||
-        packet.peer != null ||
+        packet.peer != null || packet.sourceUnconfirmed ||
         record.notice != null ||
         record.textPrefix.isNotEmpty) {
       return row.text(hex: hex, encoding: encoding);
@@ -664,7 +665,7 @@ class SessionDisplayRow {
       asciiPart: asciiSb.toString(),
       byteCount: byteCount,
       stride: stride,
-      peer: start == 0 ? packet.peer : null,
+      peer: start == 0 ? (packet.sourceUnconfirmed ? AppL10n.current.rttSourceUnconfirmed : packet.peer) : null,
     );
   }
 
@@ -692,7 +693,7 @@ class SessionDisplayRow {
           ? const <int>[]
           : bytes.sublist(prefixStart, start);
       final continues =
-          end < bytes.length || (!packet.datagram && !record.sent);
+          end < bytes.length || (!packet.datagram && !packet.sourceUnconfirmed && !record.sent);
       const decoder = Utf8Decoder(allowMalformed: true);
       if (prefix.isEmpty) {
         final textEnd = continues
@@ -714,7 +715,7 @@ class SessionDisplayRow {
         end: end,
       );
     }
-    final peer = start == 0 ? packet.peer : null;
+    final peer = start == 0 ? (packet.sourceUnconfirmed ? AppL10n.current.rttSourceUnconfirmed : packet.peer) : null;
     return peer == null ? content : '$peer $content';
   }
 

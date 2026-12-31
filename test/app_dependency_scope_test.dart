@@ -37,6 +37,8 @@ class _FakeCh341 extends Ch341ServiceWin32 {
 
 void main() {
   testWidgets('应用实例隔离状态栏和 CH341 驱动，并由页面释放驱动', (tester) async {
+    tester.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
     final firstStatus = StatusBarService();
     final secondStatus = StatusBarService();
     addTearDown(firstStatus.dispose);
@@ -57,7 +59,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(device.loads, 0);
-      await tester.tap(find.text('CH34x调试'));
+      await tester.tap(find.text('CH34x 调试'));
       await tester.pumpAndSettle();
       expect(device.loads, 1);
       expect(device.scans, 1);

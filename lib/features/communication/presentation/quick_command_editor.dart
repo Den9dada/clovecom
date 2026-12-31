@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
 import '../../../shared/platform/file_dialogs.dart';
 import '../../protocol_editor/protocol_editor.dart';
 import '../application/communication_sessions.dart';
@@ -135,15 +136,16 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
   }
 
   void _submit() {
+    final l10n = context.l10n;
     final name = _nameCtrl.text.trim();
     final delayMs = int.tryParse(_delayCtrl.text.trim());
     if (delayMs == null || delayMs < 0 || delayMs > 3600000) {
-      showFluentToast('延时需为 0 ~ 3600000 之间的整数', kind: FluentToastKind.warning);
+      showFluentToast(l10n.qcDelayRangeError, kind: FluentToastKind.warning);
       return;
     }
     final repeatCount = int.tryParse(_repeatCtrl.text.trim());
     if (repeatCount == null || repeatCount < 1 || repeatCount > 999999) {
-      showFluentToast('重复次数需为不小于 1 的整数', kind: FluentToastKind.warning);
+      showFluentToast(l10n.qcRepeatRangeError, kind: FluentToastKind.warning);
       return;
     }
     final preservedEnabled = widget.initial?.enabled ?? false;
@@ -151,11 +153,14 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
     if (_kind == QuickCommandKind.file) {
       final filePath = _filePathCtrl.text.trim();
       if (filePath.isEmpty) {
-        showFluentToast('请选择或输入本地文件路径', kind: FluentToastKind.warning);
+        showFluentToast(l10n.qcFilePathRequired, kind: FluentToastKind.warning);
         return;
       }
       if (_protocolId == null || _protocolId!.isEmpty) {
-        showFluentToast('请从协议库中选择文件发送协议', kind: FluentToastKind.warning);
+        showFluentToast(
+          l10n.qcFileProtocolRequired,
+          kind: FluentToastKind.warning,
+        );
         return;
       }
       widget.onSave(
@@ -178,14 +183,17 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
       payload = normalizeHexInput(payload);
       if (tryParseHexBytes(payload) == null) {
         showFluentToast(
-          'HEX 格式不合法，请输入有效的十六进制字符（0-9、A-F）',
+          l10n.qcHexFormatInvalid,
           kind: FluentToastKind.warning,
         );
         return;
       }
     }
     if (payload.isEmpty && !_appendCR && !_appendLF) {
-      showFluentToast('请输入发送数据或勾选行尾', kind: FluentToastKind.warning);
+      showFluentToast(
+        l10n.qcPayloadOrEolRequired,
+        kind: FluentToastKind.warning,
+      );
       return;
     }
     widget.onSave(
@@ -203,11 +211,12 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
     );
   }
 
-  static String _kindLabel(QuickCommandKind kind) => switch (kind) {
-    QuickCommandKind.text => '文本(T)',
-    QuickCommandKind.hex => 'HEX(H)',
-    QuickCommandKind.file => '文件(F)',
-  };
+  static String _kindLabel(QuickCommandKind kind, AppLocalizations l10n) =>
+      switch (kind) {
+        QuickCommandKind.text => l10n.qcKindText,
+        QuickCommandKind.hex => 'HEX',
+        QuickCommandKind.file => l10n.qcKindFile,
+      };
 
   void _selectKind(QuickCommandKind kind) {
     if (_kind == kind) return;
@@ -224,6 +233,7 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
     final labelStyle = fluentText(size: _fontSize, color: tokens.textPrimary);
     final isEdit = widget.initial != null;
@@ -253,7 +263,9 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
             child: Row(
               children: [
                 Text(
-                  isEdit ? '编辑 · ${widget.sequenceHint}' : '添加数据项',
+                  isEdit
+                      ? l10n.qcEditorEditTitle(widget.sequenceHint)
+                      : l10n.qcEditorAddTitle,
                   style: labelStyle.copyWith(fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(width: 4),
@@ -268,7 +280,7 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
                         for (final kind in QuickCommandKind.values)
                           FluentComboItem<QuickCommandKind>(
                             value: kind,
-                            label: _kindLabel(kind),
+                            label: _kindLabel(kind, l10n),
                           ),
                       ],
                       onChanged: _selectKind,
@@ -304,7 +316,7 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
             expand: true,
             height: _fieldHeight,
             fontSize: _fontSize,
-            placeholder: '名称（选填，留空显示发送图标）',
+            placeholder: l10n.qcEditorNamePlaceholder,
             padding: const EdgeInsets.symmetric(horizontal: 6),
           ),
           const SizedBox(height: 6),
@@ -327,7 +339,7 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
                               height: _fieldHeight,
                               mono: true,
                               fontSize: _fontSize,
-                              placeholder: '本地文件路径',
+                              placeholder: l10n.qcEditorFilePathPlaceholder,
                               padding: const EdgeInsets.symmetric(horizontal: 6),
                             ),
                           ),
@@ -336,7 +348,7 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
                             height: _fieldHeight,
                             child: FluentButton(
                               key: const ValueKey('quick-command-pick-file'),
-                              label: '浏览',
+                              label: l10n.commonBrowse,
                               size: FluentButtonSize.sm,
                               onPressed: () => unawaited(_pickFile()),
                             ),
@@ -384,8 +396,8 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
                                     child: Text(
                                       selectedProto?.name ??
                                           (protocols.isEmpty
-                                              ? '协议库中暂无可用文件发送协议'
-                                              : '原协议已删除，请重新选择'),
+                                              ? l10n.qcEditorNoFileProtocols
+                                              : l10n.qcEditorProtocolDeleted),
                                       overflow: TextOverflow.ellipsis,
                                       style: selectedProto != null
                                           ? labelStyle
@@ -423,8 +435,8 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
                             mono: true,
                             fontSize: _fontSize,
                             placeholder: _kind == QuickCommandKind.hex
-                                ? 'HEX 字节（如 42 4C 20 24）'
-                                : '发送文本数据',
+                                ? l10n.qcEditorHexPlaceholder
+                                : l10n.qcEditorTextPlaceholder,
                             padding: const EdgeInsets.all(6),
                           ),
                         ),
@@ -462,7 +474,9 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
                                   for (final c in SessionSendChecksum.values)
                                     FluentComboItem<SessionSendChecksum>(
                                       value: c,
-                                      label: c.label,
+                                      label: c == SessionSendChecksum.none
+                                          ? l10n.commChecksumNone
+                                          : c.label,
                                     ),
                                 ],
                                 onChanged: (v) => setState(() => _checksum = v),
@@ -490,8 +504,8 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
                       child: Row(
                         children: [
                           FluentTooltip(
-                            message: '单位：ms',
-                            child: Text('延时', style: labelStyle),
+                            message: l10n.qcEditorDelayUnitTooltip,
+                            child: Text(l10n.qcColDelay, style: labelStyle),
                           ),
                           const SizedBox(width: 6),
                           Expanded(
@@ -518,7 +532,7 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
                       height: _compactFieldHeight,
                       child: Row(
                         children: [
-                          Text('重复', style: labelStyle),
+                          Text(l10n.qcColRepeat, style: labelStyle),
                           const SizedBox(width: 6),
                           Expanded(
                             child: FluentTextBox(
@@ -548,7 +562,7 @@ class _QuickCommandEditorState extends State<QuickCommandEditor> {
                 height: _actionButtonHeight,
                 child: FluentButton(
                   key: const ValueKey('quick-command-save'),
-                  label: '保存',
+                  label: l10n.commonSave,
                   variant: FluentButtonVariant.accent,
                   size: FluentButtonSize.sm,
                   expand: true,

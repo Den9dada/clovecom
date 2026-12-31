@@ -81,6 +81,29 @@ void main() {
     expect(selection.menuHex, isNull);
   });
 
+  test('反向字节选区只复制选中范围，普通列表的非字节值不截断', () {
+    final selection = DebugSessionSelection();
+    addTearDown(selection.dispose);
+    for (final data in [
+      Uint8List.fromList([1, 15, 170, 2]),
+      [1, 15, 426, 2],
+    ]) {
+      selection.hex.value = (
+        record: SessionRecord(
+          RawPacket(
+            connectionId: 'a',
+            receivedAt: DateTime.utc(2026),
+            bytes: data,
+          ),
+        ),
+        anchorByte: 2,
+        focusByte: 1,
+        fromAscii: false,
+      );
+      expect(selection.copyHex()?.text, data is Uint8List ? '0F AA' : '0F 1AA');
+    }
+  });
+
   test('选区对应的记录无字节时不产生复制内容', () {
     final selection = DebugSessionSelection();
     addTearDown(selection.dispose);

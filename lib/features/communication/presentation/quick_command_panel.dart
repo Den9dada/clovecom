@@ -9,6 +9,8 @@ import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
+import '../../../shared/workbench/workspace_surface.dart';
 import '../../protocol_editor/protocol_editor.dart';
 import '../application/communication_sessions.dart';
 import '../application/quick_command_catalog.dart';
@@ -198,13 +200,16 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
   }
 
   void _duplicateCommands(List<int> indices) {
+    final l10n = context.l10n;
     final all = _catalog.commands;
     final copies = <SessionQuickCommand>[];
     for (final i in indices) {
       if (i < 0 || i >= all.length) continue;
       final cmd = all[i];
       copies.add(
-        cmd.copyWith(name: cmd.name.trim().isEmpty ? '' : '${cmd.name} 副本'),
+        cmd.copyWith(
+          name: cmd.name.trim().isEmpty ? '' : l10n.qcCopySuffix(cmd.name),
+        ),
       );
     }
     if (copies.isEmpty) return;
@@ -402,20 +407,21 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
 
   Future<void> _confirmClear() async {
     if (_catalog.commands.isEmpty) return;
+    final l10n = context.l10n;
     final confirmed = await showFluentDialog<bool>(
       context: context,
       builder: (context) => FluentDialog(
-        title: const Text('清空快捷指令'),
-        content: Text('确定清空全部 ${_catalog.commands.length} 条快捷指令吗？'),
+        title: Text(l10n.qcClearTitle),
+        content: Text(l10n.qcClearContent(_catalog.commands.length)),
         actions: [
           FluentButton(
-            label: '取消',
+            label: l10n.commonCancel,
             variant: FluentButtonVariant.subtle,
             onPressed: () => Navigator.of(context).pop(false),
           ),
           FluentButton(
             key: const ValueKey('quick-command-clear-confirm'),
-            label: '清空',
+            label: l10n.commonClear,
             variant: FluentButtonVariant.accent,
             onPressed: () => Navigator.of(context).pop(true),
           ),
@@ -431,14 +437,18 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
   }
 
   Future<void> _saveNow() async {
+    final l10n = context.l10n;
     try {
       await _catalog.saveNow();
       if (mounted) {
-        showFluentToast('快捷指令配置已保存', kind: FluentToastKind.success);
+        showFluentToast(l10n.qcSavedToast, kind: FluentToastKind.success);
       }
     } catch (error) {
       if (mounted) {
-        showFluentToast('保存快捷指令失败：$error', kind: FluentToastKind.error);
+        showFluentToast(
+          l10n.qcSaveFailedToast('$error'),
+          kind: FluentToastKind.error,
+        );
       }
     }
   }
@@ -462,6 +472,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
     return exportQuickCommands(
       catalog: owner,
       isCurrent: () => mounted && identical(_catalog, owner),
+      l10n: context.l10n,
     );
   }
 
@@ -486,6 +497,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
     int? targetIdx,
     SessionQuickCommand? targetCmd,
   }) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
     final hasItems = _catalog.commands.isNotEmpty;
     final selected = _validSelectedIndices();
@@ -500,23 +512,27 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
         if (!isMulti) ...[
           FluentMenuItem<void>(
             key: const ValueKey('quick-cmd-menu-send'),
-            label: '发送',
+            label: l10n.qcActionSend,
             onTap: () => unawaited(_sendCommand(targetCmd)),
           ),
           FluentMenuItem<void>(
             key: const ValueKey('quick-cmd-menu-edit'),
-            label: '编辑',
+            label: l10n.commonEdit,
             onTap: () => openEditor(index: targetIdx, initial: targetCmd),
           ),
         ],
         FluentMenuItem<void>(
           key: const ValueKey('quick-cmd-menu-duplicate'),
-          label: isMulti ? '复制 (${batchTargets.length}项)' : '复制',
+          label: isMulti
+              ? l10n.qcActionCopyCount(batchTargets.length)
+              : l10n.commonCopy,
           onTap: () => _duplicateCommands(batchTargets),
         ),
         FluentMenuItem<void>(
           key: const ValueKey('quick-cmd-menu-delete'),
-          label: isMulti ? '删除 (${batchTargets.length}项)' : '删除',
+          label: isMulti
+              ? l10n.qcActionDeleteCount(batchTargets.length)
+              : l10n.commonDelete,
           danger: true,
           onTap: () => _deleteCommands(batchTargets),
         ),
@@ -524,29 +540,29 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
       ],
       FluentMenuSubmenu<void>(
         key: const ValueKey('quick-cmd-menu-new'),
-        label: '新建(N)',
+        label: l10n.commonCreate,
         minWidth: 160,
         children: [
           FluentMenuItem<void>(
             key: const ValueKey('quick-cmd-menu-new-text'),
-            label: '字符串值...',
+            label: l10n.qcNewTextCommand,
             onTap: () => openEditor(initialKind: QuickCommandKind.text),
           ),
           FluentMenuItem<void>(
             key: const ValueKey('quick-cmd-menu-new-hex'),
-            label: '十六进制值...',
+            label: l10n.qcNewHexCommand,
             onTap: () => openEditor(initialKind: QuickCommandKind.hex),
           ),
           FluentMenuItem<void>(
             key: const ValueKey('quick-cmd-menu-new-file'),
-            label: '文件数据源...',
+            label: l10n.qcNewFileCommand,
             onTap: () => openEditor(initialKind: QuickCommandKind.file),
           ),
         ],
       ),
       FluentMenuItem<void>(
         key: const ValueKey('quick-cmd-menu-find'),
-        label: '查找(F)...',
+        label: l10n.qcFindEllipsis,
         trailing: Text(
           'Ctrl+F',
           style: fluentText(
@@ -558,19 +574,19 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
       ),
       FluentMenuItem<void>(
         key: const ValueKey('quick-cmd-menu-clear'),
-        label: '清空(E)',
+        label: l10n.commonClear,
         enabled: hasItems,
         onTap: hasItems ? () => unawaited(_confirmClear()) : null,
       ),
       const FluentMenuDivider<void>(),
       FluentMenuSubmenu<void>(
         key: const ValueKey('quick-cmd-menu-sort'),
-        label: '排序(T)',
+        label: l10n.qcSort,
         minWidth: 148,
         children: [
           FluentMenuItem<void>(
             key: const ValueKey('quick-cmd-menu-sort-asc'),
-            label: '按名称升序',
+            label: l10n.qcSortNameAsc,
             enabled: hasItems,
             onTap: hasItems
                 ? () => _sortCommands(QuickCommandSortMode.nameAsc)
@@ -578,7 +594,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
           ),
           FluentMenuItem<void>(
             key: const ValueKey('quick-cmd-menu-sort-desc'),
-            label: '按名称降序',
+            label: l10n.qcSortNameDesc,
             enabled: hasItems,
             onTap: hasItems
                 ? () => _sortCommands(QuickCommandSortMode.nameDesc)
@@ -586,7 +602,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
           ),
           FluentMenuItem<void>(
             key: const ValueKey('quick-cmd-menu-sort-kind'),
-            label: '按类型排序',
+            label: l10n.qcSortByKind,
             enabled: hasItems,
             onTap: hasItems
                 ? () => _sortCommands(QuickCommandSortMode.kind)
@@ -597,29 +613,30 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
       const FluentMenuDivider<void>(),
       FluentMenuItem<void>(
         key: const ValueKey('quick-cmd-menu-save'),
-        label: '保存(S)',
+        label: l10n.commonSave,
         onTap: () => unawaited(_saveNow()),
       ),
       FluentMenuItem<void>(
         key: const ValueKey('quick-cmd-menu-import'),
-        label: '导入(I)...',
+        label: l10n.qcImportEllipsis,
         onTap: () => unawaited(_importCommands()),
       ),
       FluentMenuItem<void>(
         key: const ValueKey('quick-cmd-menu-export'),
-        label: '导出(E)...',
+        label: l10n.qcExportEllipsis,
         onTap: () => unawaited(_exportCommands()),
       ),
     ];
   }
 
   List<FluentMenuEntry<void>> _buildTargetEntries() {
+    final l10n = context.l10n;
     final availableTargets = _runner.availableTargets;
     final selectedTargets = _runner.selectedTargets;
     if (availableTargets.isEmpty) {
-      return const [
+      return [
         FluentMenuItem<void>(
-          label: '暂无可用接口（请先连接会话）',
+          label: l10n.qcNoAvailableInterfaces,
           enabled: false,
         ),
       ];
@@ -627,7 +644,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
     return [
       if (availableTargets.length > 1) ...[
         FluentMenuItem<void>(
-          label: '全部可用接口 (${availableTargets.length})',
+          label: l10n.qcAllAvailableInterfaces(availableTargets.length),
           closeOnActivate: false,
           leading: QuickCommandCheckbox(
             checked: selectedTargets.length == availableTargets.length,
@@ -654,25 +671,34 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
     ];
   }
 
-  String _displayData(SessionQuickCommand cmd) {
+  String _displayData(SessionQuickCommand cmd, AppLocalizations l10n) {
     if (cmd.isFile) {
       final path = (cmd.filePath ?? cmd.payload).trim();
-      return path.isEmpty ? '(未选择文件)' : p.basename(path);
+      return path.isEmpty ? l10n.qcNoFileSelected : p.basename(path);
     }
     return cmd.payload;
   }
 
-  String _formatTooltip(int index, SessionQuickCommand cmd) {
+  String _formatTooltip(
+    int index,
+    SessionQuickCommand cmd,
+    AppLocalizations l10n,
+  ) {
     final title = cmd.displayName(index);
-    final batchInfo = '延迟 ${cmd.delayMs}ms · 重复 ${cmd.repeatCount} 次';
+    final batchInfo = l10n.qcBatchInfo(cmd.delayMs, cmd.repeatCount);
     if (cmd.isFile) {
       final path = (cmd.filePath ?? cmd.payload).trim();
       final proto = _resolveProtocol(cmd);
-      final protoLabel = proto?.name ?? '未选择协议（原协议已删除）';
+      final protoLabel = proto?.name ?? l10n.qcProtocolDeleted;
       return '$title [${cmd.kind.code} · $protoLabel] ($batchInfo)\n$path';
     }
+    final kindLabel = switch (cmd.kind) {
+      QuickCommandKind.text => l10n.qcKindText,
+      QuickCommandKind.hex => 'HEX',
+      QuickCommandKind.file => l10n.qcKindFile,
+    };
     final tags = <String>[
-      '${cmd.kind.code} · ${cmd.kind.label}',
+      '${cmd.kind.code} · $kindLabel',
       if (cmd.appendCR) r'+\r',
       if (cmd.appendLF) r'+\n',
       if (cmd.checksum != SessionSendChecksum.none) '+${cmd.checksum.label}',
@@ -693,6 +719,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
     final borderColor = tokens.borderSubtle.withValues(alpha: 0.7);
     final all = _catalog.commands;
@@ -724,7 +751,8 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
         canRequestFocus: false,
         child: ColoredBox(
           key: const ValueKey('quick-command-panel'),
-          color: tokens.bgSidebar,
+          color: WorkspaceSurface.fill(context, tokens.bgSidebar),
+          isAntiAlias: false,
           child: LayoutBuilder(
             builder: (context, constraints) {
               final totalW = constraints.maxWidth;
@@ -733,11 +761,26 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                 color: tokens.textSecondary,
               );
               // 以表头（第一行）各列可完整容纳内容的最小宽度作为最小列宽
-              final minTypeW = _measureHeaderMinWidth('类型', headerStyle);
-              final minDelayW = _measureHeaderMinWidth('延迟', headerStyle);
-              final minRepeatW = _measureHeaderMinWidth('重复', headerStyle);
-              final minDataW = _measureHeaderMinWidth('数据', headerStyle);
-              final minSendW = _measureHeaderMinWidth('发送', headerStyle);
+              final minTypeW = _measureHeaderMinWidth(
+                l10n.qcColKind,
+                headerStyle,
+              );
+              final minDelayW = _measureHeaderMinWidth(
+                l10n.qcColDelay,
+                headerStyle,
+              );
+              final minRepeatW = _measureHeaderMinWidth(
+                l10n.qcColRepeat,
+                headerStyle,
+              );
+              final minDataW = _measureHeaderMinWidth(
+                l10n.qcColData,
+                headerStyle,
+              );
+              final minSendW = _measureHeaderMinWidth(
+                l10n.qcActionSend,
+                headerStyle,
+              );
 
               final minAllColsWidth =
                   _checkColWidth +
@@ -923,7 +966,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                       expand: true,
                       height: 24,
                       fontSize: FluentFontSizes.bodySm,
-                      placeholder: '筛选',
+                      placeholder: l10n.qcFilterPlaceholder,
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       suffix: _filter.isNotEmpty
                           ? SizedBox(
@@ -931,7 +974,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                               height: 18,
                               child: FluentInteraction(
                                 semanticsButton: true,
-                                semanticsLabel: '清除筛选',
+                                semanticsLabel: l10n.qcClearFilterSemantics,
                                 borderRadius: FluentRadius.smBorder,
                                 onTap: () {
                                   _filterController.clear();
@@ -967,7 +1010,9 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                               width: _checkColWidth,
                               child: Center(
                                 child: FluentTooltip(
-                                  message: allEnabled ? '全部取消启用' : '全部启用',
+                                  message: allEnabled
+                                      ? l10n.qcDisableAllTooltip
+                                      : l10n.qcEnableAllTooltip,
                                   child: QuickCommandCheckbox(
                                     key: const ValueKey(
                                       'quick-command-enable-all',
@@ -986,7 +1031,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                               width: typeW,
                               child: Center(
                                 child: Text(
-                                  '类型',
+                                  l10n.qcColKind,
                                   overflow: TextOverflow.ellipsis,
                                   style: headerStyle,
                                 ),
@@ -998,7 +1043,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                 width: delayW,
                                 child: Center(
                                   child: Text(
-                                    '延迟',
+                                    l10n.qcColDelay,
                                     overflow: TextOverflow.ellipsis,
                                     style: headerStyle,
                                   ),
@@ -1009,7 +1054,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                 width: repeatW,
                                 child: Center(
                                   child: Text(
-                                    '重复',
+                                    l10n.qcColRepeat,
                                     overflow: TextOverflow.ellipsis,
                                     style: headerStyle,
                                   ),
@@ -1023,7 +1068,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                   horizontal: 6,
                                 ),
                                 child: Text(
-                                  '数据',
+                                  l10n.qcColData,
                                   overflow: TextOverflow.ellipsis,
                                   style: headerStyle,
                                 ),
@@ -1034,7 +1079,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                               width: sendW,
                               child: Center(
                                 child: Text(
-                                  '发送',
+                                  l10n.qcActionSend,
                                   overflow: TextOverflow.ellipsis,
                                   style: headerStyle,
                                 ),
@@ -1101,7 +1146,9 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Text(
-                                        all.isEmpty ? '暂无快捷指令' : '无匹配指令',
+                                        all.isEmpty
+                                            ? l10n.qcEmptyList
+                                            : l10n.qcNoMatching,
                                         style: fluentText(
                                           size: FluentFontSizes.bodySm,
                                           color: tokens.textSecondary,
@@ -1114,7 +1161,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                             'quick-command-empty-add',
                                           ),
                                           icon: FluentAppIcons.add,
-                                          label: '新建快捷指令',
+                                          label: l10n.qcCreateCommand,
                                           size: FluentButtonSize.sm,
                                           onPressed: openEditor,
                                         ),
@@ -1205,7 +1252,7 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                                       child: Center(
                                                         child: FluentTooltip(
                                                           message:
-                                                              '${cmd.kind.code} · ${cmd.kind.label}',
+                                                              '${cmd.kind.code} · ${switch (cmd.kind) { QuickCommandKind.text => l10n.qcKindText, QuickCommandKind.hex => 'HEX', QuickCommandKind.file => l10n.qcKindFile }}',
                                                           child:
                                                               _ModeMicroBadge(
                                                                 kind: cmd.kind,
@@ -1219,7 +1266,9 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                                         width: delayW,
                                                         child: FluentTooltip(
                                                           message:
-                                                              '发送后延迟 ${cmd.delayMs} ms（双击编辑）',
+                                                              l10n.qcDelayCellTooltip(
+                                                                cmd.delayMs,
+                                                              ),
                                                           child: Center(
                                                             child: Text(
                                                               '${cmd.delayMs}',
@@ -1241,7 +1290,9 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                                         width: repeatW,
                                                         child: FluentTooltip(
                                                           message:
-                                                              '重复 ${cmd.repeatCount} 次（双击编辑）',
+                                                              l10n.qcRepeatCellTooltip(
+                                                                cmd.repeatCount,
+                                                              ),
                                                           child: Center(
                                                             child: Text(
                                                               '${cmd.repeatCount}',
@@ -1272,9 +1323,13 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                                               _formatTooltip(
                                                                 index,
                                                                 cmd,
+                                                                l10n,
                                                               ),
                                                           child: Text(
-                                                            _displayData(cmd),
+                                                            _displayData(
+                                                              cmd,
+                                                              l10n,
+                                                            ),
                                                             maxLines: 1,
                                                             overflow:
                                                                 TextOverflow
@@ -1305,12 +1360,14 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                                   ),
                                               child: FluentTooltip(
                                                 message: !hasSelectedTarget
-                                                    ? '请先在底部选择至少一个可用接口'
+                                                    ? l10n.qcSelectInterfaceFirstTooltip
                                                     : (trimmedName.isNotEmpty
-                                                          ? '发送「$trimmedName」'
+                                                          ? l10n.qcSendNamedTooltip(
+                                                              trimmedName,
+                                                            )
                                                           : (cmd.isFile
-                                                                ? '使用协议发送文件'
-                                                                : '发送到已选接口')),
+                                                                ? l10n.qcSendFileWithProtocolTooltip
+                                                                : l10n.qcSendToSelectedTooltip)),
                                                 child: SizedBox(
                                                   height: 20,
                                                   child: FluentInteraction(
@@ -1456,7 +1513,12 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                   in QuickCommandBatchLoopMode.values)
                                 FluentMenuItem<QuickCommandBatchLoopMode>(
                                   value: mode,
-                                  label: mode.label,
+                                  label: switch (mode) {
+                                    QuickCommandBatchLoopMode.once =>
+                                      l10n.qcBatchLoopOnce,
+                                    QuickCommandBatchLoopMode.infinite =>
+                                      l10n.qcBatchLoopInfinite,
+                                  },
                                   selected: mode == _runner.loopMode,
                                 ),
                             ],
@@ -1474,8 +1536,8 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                   Text(
                                     _runner.loopMode ==
                                             QuickCommandBatchLoopMode.once
-                                        ? '单次'
-                                        : '循环',
+                                        ? l10n.qcModeSingle
+                                        : l10n.qcModeLoop,
                                     style: fluentText(
                                       size: FluentFontSizes.bodySm,
                                       color: _batchRunning
@@ -1502,8 +1564,12 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                             key: const ValueKey('quick-command-target-picker'),
                             enabled: !_batchRunning,
                             tooltip: hasSelectedTarget
-                                ? '已选接口：${selectedTargets.map((e) => e.name).join('、')}'
-                                : '点击选择发送接口（未选择时不可发送）',
+                                ? l10n.qcSelectedInterfacesTooltip(
+                                    selectedTargets
+                                        .map((e) => e.name)
+                                        .join(', '),
+                                  )
+                                : l10n.qcSelectTargetInterfacesTooltip,
                             minWidth: 180,
                             maxWidth: 260,
                             entriesBuilder: _buildTargetEntries,
@@ -1535,7 +1601,9 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                   ),
                                   const SizedBox(width: 3),
                                   Text(
-                                    '接口 ${selectedTargets.length}',
+                                    l10n.qcInterfaceCount(
+                                      selectedTargets.length,
+                                    ),
                                     style: fluentText(
                                       size: FluentFontSizes.bodySm,
                                       weight: hasSelectedTarget
@@ -1556,8 +1624,10 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                           Expanded(
                             child: FluentTooltip(
                               message: (!hasSelectedTarget && !_batchRunning)
-                                  ? '请先选择至少一个可用接口'
-                                  : (_batchRunning ? '停止批量发送' : '启动批量发送'),
+                                  ? l10n.qcSelectOneInterfaceTooltip
+                                  : (_batchRunning
+                                        ? l10n.qcStopBatchTooltip
+                                        : l10n.qcStartBatchTooltip),
                               child: SizedBox(
                                 height: 24,
                                 child: FluentInteraction(
@@ -1577,7 +1647,9 @@ class QuickCommandPanelState extends State<QuickCommandPanel> {
                                       : null,
                                   child: Center(
                                     child: Text(
-                                      _batchRunning ? '停止' : '发送',
+                                      _batchRunning
+                                          ? l10n.qcStop
+                                          : l10n.qcActionSend,
                                       overflow: TextOverflow.ellipsis,
                                       style: fluentText(
                                         size: FluentFontSizes.bodySm,

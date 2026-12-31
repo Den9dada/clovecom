@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 import '../../application/session_layout.dart';
 
 const Color _kTransparent = Color(0x00000000);
@@ -17,7 +18,12 @@ class SessionTabBarBottomLinePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = backgroundColor);
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()
+        ..color = backgroundColor
+        ..isAntiAlias = false,
+    );
     final linePaint = Paint()
       ..color = borderColor
       ..strokeWidth = 1;
@@ -244,13 +250,17 @@ class SessionDropPreviewOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
     final (icon, label) = switch (drop) {
-      SessionDrop.left => (FluentAppIcons.arrowLeft, '拆分到左侧'),
-      SessionDrop.right => (FluentAppIcons.arrowRight, '拆分到右侧'),
-      SessionDrop.top => (FluentAppIcons.arrowUp, '拆分到上方'),
-      SessionDrop.bottom => (FluentAppIcons.arrowDown, '拆分到下方'),
-      SessionDrop.tabs => (FluentAppIcons.layers, '合并到标签页'),
+      SessionDrop.left => (FluentAppIcons.arrowLeft, l10n.commDropSplitLeft),
+      SessionDrop.right => (FluentAppIcons.arrowRight, l10n.commDropSplitRight),
+      SessionDrop.top => (FluentAppIcons.arrowUp, l10n.commDropSplitTop),
+      SessionDrop.bottom => (
+        FluentAppIcons.arrowDown,
+        l10n.commDropSplitBottom,
+      ),
+      SessionDrop.tabs => (FluentAppIcons.layers, l10n.commDropMergeTabs),
     };
     final showBadge = previewRect.width >= 104 && previewRect.height >= 44;
 
@@ -282,13 +292,13 @@ class SessionDropPreviewOverlay extends StatelessWidget {
                           color: tokens.bgElevated.withValues(alpha: 0.94),
                           borderRadius: FluentRadius.controlBorder,
                           border: Border.all(color: tokens.accentBorder),
-                          boxShadow: [
+                          boxShadow: tokens.shadowsOrNull([
                             BoxShadow(
                               color: tokens.shadowColor,
                               blurRadius: 8,
                               offset: const Offset(0, 2),
                             ),
-                          ],
+                          ]),
                         ),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(

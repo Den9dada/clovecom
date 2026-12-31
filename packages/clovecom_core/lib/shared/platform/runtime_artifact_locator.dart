@@ -80,27 +80,32 @@ abstract final class RuntimeArtifactLocator {
       p.join(parentDir, 'data', exeName),
     ];
 
-    // 开发期从当前工作目录逐级向上查找 Cargo release 产物
-    var dir = currentDirectory ?? Directory.current.path;
-    for (var depth = 0; depth < 6; depth++) {
-      candidates.add(
-        p.join(
-          dir,
-          'packages',
-          'clovecom_core',
-          'native',
-          'rtt_probe',
-          'target',
-          'release',
-          exeName,
-        ),
-      );
-      candidates.add(
-        p.join(dir, 'native', 'rtt_probe', 'target', 'release', exeName),
-      );
-      final parent = p.dirname(dir);
-      if (parent == dir) break;
-      dir = parent;
+    // 开发期分别从当前工作目录与可执行文件所在目录逐级向上查找 Cargo release 产物
+    for (final root in <String>[
+      currentDirectory ?? Directory.current.path,
+      exeDir,
+    ]) {
+      var dir = root;
+      for (var depth = 0; depth < 6; depth++) {
+        candidates.add(
+          p.join(
+            dir,
+            'packages',
+            'clovecom_core',
+            'native',
+            'rtt_probe',
+            'target',
+            'release',
+            exeName,
+          ),
+        );
+        candidates.add(
+          p.join(dir, 'native', 'rtt_probe', 'target', 'release', exeName),
+        );
+        final parent = p.dirname(dir);
+        if (parent == dir) break;
+        dir = parent;
+      }
     }
 
     for (final c in candidates) {

@@ -190,7 +190,9 @@ class _FluentScrollbarState extends RawScrollbarState<FluentScrollbar> {
     );
     if (hit != _hovered) {
       _hovered = hit;
-      if (_hovered) {
+      if (context.softwareRendering) {
+        _hoverController.value = _hovered ? 1.0 : 0.0;
+      } else if (_hovered) {
         _hoverController.forward();
       } else {
         _hoverController.reverse();
@@ -203,7 +205,11 @@ class _FluentScrollbarState extends RawScrollbarState<FluentScrollbar> {
     super.handleHoverExit(event);
     if (_hovered) {
       _hovered = false;
-      _hoverController.reverse();
+      if (context.softwareRendering) {
+        _hoverController.value = 0.0;
+      } else {
+        _hoverController.reverse();
+      }
     }
   }
 }

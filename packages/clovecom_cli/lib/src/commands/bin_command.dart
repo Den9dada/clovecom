@@ -166,13 +166,7 @@ class _BinLinkCommand extends Command<int> {
     if (!checkOnly) {
       final outFile = File(outputPath!);
       await outFile.parent.create(recursive: true);
-      final sink = outFile.openWrite();
-      try {
-        await plan.image.writeToSink(sink);
-        await sink.flush();
-      } finally {
-        await sink.close();
-      }
+      await writeByteSourceFile(outFile, plan.image);
     }
 
     final crcHex = plan.outputCrc32 == null
@@ -240,7 +234,7 @@ class _BinHex2BinCommand extends Command<int> {
     final parsed = IntelHexParser.parse(await inFile.readAsString());
     final outFile = File(outPath);
     await outFile.parent.create(recursive: true);
-    await outFile.writeAsBytes(parsed.bytes, flush: true);
+    await writeBinaryFile(outFile, parsed.bytes, flush: true);
 
     if (ctx.output.jsonMode) {
       ctx.output.writeJson({
@@ -299,11 +293,9 @@ class _BinBin2HexCommand extends Command<int> {
       name: '--base-addr',
     );
     final outPath = argResults!.option('output')!;
-    final bytes = await inFile.readAsBytes();
-    final hexText = HexWriter.bytesToHex(bytes, baseAddress: baseAddr);
     final outFile = File(outPath);
     await outFile.parent.create(recursive: true);
-    await outFile.writeAsString(hexText, flush: true);
+    final size = await HexWriter.convertFile(inFile, outFile, baseAddress: baseAddr);
 
     if (ctx.output.jsonMode) {
       ctx.output.writeJson({
@@ -311,11 +303,11 @@ class _BinBin2HexCommand extends Command<int> {
         'input': p.normalize(inFile.path),
         'output': p.normalize(outFile.path),
         'baseAddress': '0x${baseAddr.toRadixString(16).toUpperCase()}',
-        'size': bytes.length,
+        'size': size,
       });
     } else {
       ctx.output.writeln(
-        '转换完成：$outPath（基址 0x${baseAddr.toRadixString(16).toUpperCase()}，${bytes.length} B）',
+        '转换完成：$outPath（基址 0x${baseAddr.toRadixString(16).toUpperCase()}，$size B）',
       );
     }
     return CliExitCodes.success;
@@ -379,7 +371,8 @@ class _BinCrcCommand extends Command<int> {
       );
     }
 
-    List<int> data;
+    final crc = CrcCalculator.start(preset.params);
+    var inputBytes = 0;
     if (filePath != null) {
       final file = File(filePath);
       if (!await file.exists()) {
@@ -389,14 +382,17 @@ class _BinCrcCommand extends Command<int> {
           code: 'file_not_found',
         );
       }
-      data = await file.readAsBytes();
-    } else if (hexText != null) {
-      data = parseHexBytes(hexText);
+      await for (final chunk in file.openRead()) {
+        crc.add(chunk);
+        inputBytes += chunk.length;
+      }
     } else {
-      data = utf8.encode(plainText!);
+      final data = hexText != null ? parseHexBytes(hexText) : utf8.encode(plainText!);
+      crc.add(data);
+      inputBytes = data.length;
     }
 
-    final value = CrcCalculator.calculate(data, preset.params);
+    final value = crc.finish();
     final hexDigits = (preset.params.width + 3) ~/ 4;
     final hexValue =
         '0x${value.toRadixString(16).padLeft(hexDigits, '0').toUpperCase()}';
@@ -406,12 +402,12 @@ class _BinCrcCommand extends Command<int> {
         'ok': true,
         'algorithm': preset.name,
         'width': preset.params.width,
-        'inputBytes': data.length,
+        'inputBytes': inputBytes,
         'value': value,
         'hex': hexValue,
       });
     } else {
-      ctx.output.writeln('${preset.name} (${data.length} B): $hexValue');
+      ctx.output.writeln('${preset.name} ($inputBytes B): $hexValue');
     }
     return CliExitCodes.success;
   }

@@ -176,15 +176,15 @@ void main() {
     await _mount(tester, runtime);
     final sidebar = find.byKey(const ValueKey('workspace-right-sidebar'));
     final divider = find.byKey(const ValueKey('session-list-resize'));
-    expect(tester.getSize(sidebar).width, 248);
+    expect(tester.getSize(sidebar).width, 268);
     await tester.drag(divider, const Offset(-60, 0));
     await tester.pump();
-    expect(tester.getSize(sidebar).width, greaterThan(248));
+    expect(tester.getSize(sidebar).width, greaterThan(268));
     await tester.tap(divider);
     await tester.pump(kDoubleTapMinTime);
     await tester.tap(divider);
     await tester.pumpAndSettle();
-    expect(tester.getSize(sidebar).width, 248);
+    expect(tester.getSize(sidebar).width, 268);
 
     tester.view.physicalSize = const Size(1120, 640);
     await tester.pumpAndSettle();
@@ -1717,7 +1717,7 @@ void main() {
     );
 
     await _openDataMenu(tester, find.byType(CommunicationSessionDataView));
-    await tester.tap(find.text('清空会话历史'));
+    await tester.tap(find.text('清空会话'));
     await tester.pumpAndSettle();
 
     await pushLines(['AFTER-CLEAR-1', 'AFTER-CLEAR-2']);
@@ -1944,7 +1944,7 @@ void main() {
 
     // 验证自上而下顺序：传输类型 -> 协议选择 -> 发送路径 -> 传输进度条
     final kindTop = tester.getTopLeft(sendKindFinder).dy;
-    final protocolTop = tester.getTopLeft(find.text('传输协议')).dy;
+    final protocolTop = tester.getTopLeft(find.text('交互协议')).dy;
     final sendPathTop = tester.getTopLeft(sendPathFinder).dy;
     final progressTop = tester.getTopLeft(progressFinder).dy;
     expect(kindTop, lessThan(protocolTop));
@@ -1995,7 +1995,7 @@ void main() {
     // 在协议日志窗口中右键不会弹出底层数据区的右键菜单
     await _openDataMenu(tester, logOverlayFinder);
     expect(find.text('显示格式'), findsNothing);
-    expect(find.text('清空会话历史'), findsNothing);
+    expect(find.text('清空会话'), findsNothing);
 
     await tester.tap(
       find.byKey(const ValueKey('session-protocol-log-close-a')),

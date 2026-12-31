@@ -542,7 +542,7 @@ class _FluentToggleSwitchState extends State<FluentToggleSwitch> {
         : tokens.bgElevated;
 
     final track = AnimatedContainer(
-      duration: const Duration(milliseconds: 140),
+      duration: tokens.motionDuration(const Duration(milliseconds: 140)),
       width: 34,
       height: 18,
       padding: const EdgeInsets.all(2),
@@ -551,28 +551,30 @@ class _FluentToggleSwitchState extends State<FluentToggleSwitch> {
         borderRadius: FluentRadius.fullBorder,
         border: Border.all(color: trackBorder, width: _focused ? 1.5 : 0.5),
         boxShadow: _focused
-            ? [BoxShadow(color: tokens.focusRing, spreadRadius: 2)]
+            ? tokens.shadowsOrNull([
+                BoxShadow(color: tokens.focusRing, spreadRadius: 2),
+              ])
             : null,
       ),
       child: AnimatedAlign(
-        duration: const Duration(milliseconds: 140),
+        duration: tokens.motionDuration(const Duration(milliseconds: 140)),
         curve: Curves.easeOutCubic,
         alignment: on ? Alignment.centerRight : Alignment.centerLeft,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 100),
+          duration: tokens.motionDuration(const Duration(milliseconds: 100)),
           width: _pressed ? thumbSize + 2 : thumbSize,
           height: thumbSize,
           decoration: BoxDecoration(
             color: thumbColor,
             borderRadius: FluentRadius.fullBorder,
             boxShadow: enabled
-                ? [
+                ? tokens.shadowsOrNull([
                     BoxShadow(
                       color: tokens.shadowColor.withValues(alpha: 0.28),
                       blurRadius: 3,
                       offset: const Offset(0, 1),
                     ),
-                  ]
+                  ])
                 : null,
           ),
         ),
@@ -999,17 +1001,19 @@ class _FluentSliderState extends State<FluentSlider> {
                                 : tokens.controlStrokeDefault,
                             width: _focused ? 1.5 : 1,
                           ),
-                          boxShadow: [
+                          boxShadow: tokens.shadowsOrNull([
                             BoxShadow(
                               color: tokens.shadowColor,
                               blurRadius: 4,
                               offset: const Offset(0, 1),
                             ),
-                          ],
+                          ]),
                         ),
                         child: Center(
                           child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 80),
+                            duration: tokens.motionDuration(
+                              const Duration(milliseconds: 80),
+                            ),
                             width: dotSize,
                             height: dotSize,
                             decoration: BoxDecoration(
@@ -1948,13 +1952,13 @@ class _SegmentedItemState<T> extends State<_SegmentedItem<T>> {
                           ? Border.all(color: tokens.borderSubtle, width: 0.5)
                           : null),
                 boxShadow: selected
-                    ? [
+                    ? tokens.shadowsOrNull([
                         BoxShadow(
                           color: tokens.controlShadow,
                           blurRadius: 2,
                           offset: const Offset(0, 1),
                         ),
-                      ]
+                      ])
                     : null,
               ),
               child: Padding(

@@ -1,41 +1,21 @@
-import 'dart:convert';
-
 import 'package:clovecom_core/shared/binary/bin_fill_pattern.dart';
-import 'package:clovecom_core/shared/binary/hex_text_parser.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
+import '../../application/hxe_viewmodel.dart';
 import 'hex_ascii_viewer.dart';
 
 /// 将字节列表格式化为空格分隔的大写十六进制文本（如 `0A FF 10`）。
-String formatBinHexBytes(List<int> bytes) {
-  if (bytes.isEmpty) return '';
-  final buffer = StringBuffer();
-  for (var i = 0; i < bytes.length; i++) {
-    if (i > 0) buffer.write(' ');
-    buffer.write((bytes[i] & 0xFF).toRadixString(16).padLeft(2, '0').toUpperCase());
-  }
-  return buffer.toString();
-}
+String formatBinHexBytes(List<int> bytes, [int start = 0, int? end]) =>
+    HxeViewModel.formatHexBytes(bytes, start, end);
 
 /// 解析剪贴板文本为字节序列：优先按十六进制解析，格式不符时回退为 UTF-8 字节。
-List<int> parseBinClipboardBytes(String text) {
-  if (text.isEmpty) return const [];
-  try {
-    final parsed = HexTextParser.parseBytes(text);
-    if (parsed.isNotEmpty) return parsed;
-  } on FormatException {
-    // 非十六进制文本，回退为 UTF-8 原始字节。
-  }
-  return utf8.encode(text);
-}
+List<int> parseBinClipboardBytes(String text) =>
+    HxeViewModel.parseClipboardBytes(text);
 
 /// 将字节偏移格式化为与地址列一致的大写十六进制字符串（至少 8 位）。
-String formatBinOffset(int offset) {
-  final safe = offset < 0 ? 0 : offset;
-  final raw = safe.toRadixString(16).toUpperCase();
-  return raw.length < 8 ? raw.padLeft(8, '0') : raw;
-}
+String formatBinOffset(int offset) => HxeViewModel.formatOffset(offset);
 
 /// 在指定全局坐标弹出 HxE 数据区右键菜单。
 Future<HexViewerAction?> showBinEditorContextMenu({
@@ -82,7 +62,7 @@ Future<HexViewerAction?> showBinEditorContextMenu({
     entries: <FluentMenuEntry<HexViewerAction>>[
       item(
         value: HexViewerAction.undo,
-        label: '撤销(U)',
+        label: context.l10n.binMenuUndo,
         shortcut: 'Ctrl+Z',
         icon: FluentAppIcons.undo,
         enabled: canUndo,
@@ -90,34 +70,34 @@ Future<HexViewerAction?> showBinEditorContextMenu({
       const FluentMenuDivider(),
       item(
         value: HexViewerAction.cut,
-        label: '剪切(T)',
+        label: context.l10n.binMenuCut,
         shortcut: 'Ctrl+X',
         icon: FluentAppIcons.cut,
         enabled: hasSelection,
       ),
       item(
         value: HexViewerAction.copy,
-        label: '复制(C)',
+        label: context.l10n.binMenuCopy,
         shortcut: 'Ctrl+C',
         icon: FluentAppIcons.copy,
         enabled: hasSelection,
       ),
       item(
         value: HexViewerAction.insertPaste,
-        label: '插入式粘贴(I)',
+        label: context.l10n.binMenuPasteInsert,
         shortcut: 'Ctrl+V',
         icon: FluentAppIcons.paste,
         enabled: hasFile,
       ),
       item(
         value: HexViewerAction.overwritePaste,
-        label: '覆盖式粘贴(W)',
+        label: context.l10n.binMenuPasteOverwrite,
         shortcut: 'Ctrl+B',
         enabled: hasFile,
       ),
       item(
         value: HexViewerAction.delete,
-        label: '删除(D)',
+        label: context.l10n.binMenuDelete,
         shortcut: 'Del',
         icon: FluentAppIcons.close,
         enabled: hasSelection,
@@ -125,50 +105,50 @@ Future<HexViewerAction?> showBinEditorContextMenu({
       const FluentMenuDivider(),
       item(
         value: HexViewerAction.fillSelection,
-        label: '填充选区...',
+        label: context.l10n.binMenuFillSelection,
         enabled: hasSelection,
       ),
       const FluentMenuDivider(),
       item(
         value: HexViewerAction.selectRange,
-        label: '选择范围(B)...',
+        label: context.l10n.binMenuSelectRange,
         shortcut: 'Ctrl+E',
         enabled: hasBytes,
       ),
       item(
         value: HexViewerAction.selectAll,
-        label: '全选(A)',
+        label: context.l10n.binMenuSelectAll,
         shortcut: 'Ctrl+A',
         enabled: hasBytes,
       ),
       item(
         value: HexViewerAction.copyOffset,
-        label: '复制当前位置(O)',
+        label: context.l10n.binMenuCopyOffset,
         shortcut: 'Alt+Ins',
         enabled: hasBytes,
       ),
       const FluentMenuDivider(),
       item(
         value: HexViewerAction.exportBin,
-        label: '导出BIN',
+        label: context.l10n.binMenuExportBin,
         icon: FluentAppIcons.documentDownload,
         enabled: hasFile,
       ),
       item(
         value: HexViewerAction.exportHex,
-        label: '导出HEX...',
+        label: context.l10n.binMenuExportHex,
         icon: FluentAppIcons.code,
         enabled: hasFile,
       ),
       item(
         value: HexViewerAction.exportBatchBin,
-        label: '批量导出BIN',
+        label: context.l10n.binMenuBatchExportBin,
         icon: FluentAppIcons.folderUpload,
         enabled: hasBatch,
       ),
       item(
         value: HexViewerAction.exportBatchHex,
-        label: '批量导出HEX...',
+        label: context.l10n.binMenuBatchExportHex,
         icon: FluentAppIcons.folderUpload,
         enabled: hasBatch,
       ),
@@ -285,7 +265,9 @@ class _FillSelectionDialogState extends State<_FillSelectionDialog> {
       final maxVal = int.tryParse(_maxController.text.trim());
       if (minVal == null || maxVal == null) {
         setState(() {
-          _errorMessage = '第 ${_selectedIndex + 1} 次随机字节范围必须为整数（0 - 255）';
+          _errorMessage = context.l10n.binFillErrRandomRange(
+            _selectedIndex + 1,
+          );
         });
         return;
       }
@@ -307,6 +289,7 @@ class _FillSelectionDialogState extends State<_FillSelectionDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
     final current = _currentPass;
 
@@ -316,11 +299,11 @@ class _FillSelectionDialogState extends State<_FillSelectionDialog> {
       error: _errorMessage,
       title: Row(
         children: [
-          Expanded(child: Text('填充选区（${widget.selectionLength} B）')),
+          Expanded(child: Text(l10n.binFillDialogTitle(widget.selectionLength))),
           FluentButton.icon(
             icon: FluentAppIcons.close,
             size: FluentButtonSize.sm,
-            tooltip: '关闭',
+            tooltip: l10n.commonClose,
             onPressed: () => Navigator.of(context).pop(),
           ),
         ],
@@ -336,7 +319,7 @@ class _FillSelectionDialogState extends State<_FillSelectionDialog> {
               SizedBox(
                 width: 170,
                 child: _DialogGroupBox(
-                  title: '次数',
+                  title: l10n.binFillPassesTitle,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -360,7 +343,7 @@ class _FillSelectionDialogState extends State<_FillSelectionDialog> {
                               margin: EdgeInsets.zero,
                               onTap: () => _selectPass(index),
                               child: Text(
-                                '第 ${index + 1} 次',
+                                l10n.binFillPassLabel(index + 1),
                                 style: fluentText(
                                   size: FluentFontSizes.bodySm,
                                   color: selected
@@ -380,7 +363,7 @@ class _FillSelectionDialogState extends State<_FillSelectionDialog> {
                         children: [
                           Expanded(
                             child: FluentButton(
-                              label: '添加(A)',
+                              label: l10n.binFillAdd,
                               size: FluentButtonSize.sm,
                               expand: true,
                               onPressed: _addPass,
@@ -389,7 +372,7 @@ class _FillSelectionDialogState extends State<_FillSelectionDialog> {
                           const SizedBox(width: 6),
                           Expanded(
                             child: FluentButton(
-                              label: '删除(D)',
+                              label: l10n.commonDelete,
                               size: FluentButtonSize.sm,
                               expand: true,
                               onPressed: _passes.length > 1
@@ -407,13 +390,13 @@ class _FillSelectionDialogState extends State<_FillSelectionDialog> {
               // 右侧：覆写内容
               Expanded(
                 child: _DialogGroupBox(
-                  title: '覆写内容',
+                  title: l10n.binFillOverwriteContent,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       FluentRadioChoice(
                         selected: current.kind == BinFillPassKind.hexPattern,
-                        label: '十六进制值(X):',
+                        label: l10n.binFillHexLabel,
                         onTap: () => setState(() {
                           _updateCurrentPass(
                             current.copyWith(
@@ -436,7 +419,7 @@ class _FillSelectionDialogState extends State<_FillSelectionDialog> {
                           mono: true,
                           height: 30,
                           fontSize: FluentFontSizes.bodyCompact,
-                          placeholder: '如 00 或 DE AD',
+                          placeholder: l10n.binFillHexPlaceholder,
                           onChanged: (value) {
                             _updateCurrentPass(
                               current.copyWith(hexPattern: value),
@@ -447,7 +430,7 @@ class _FillSelectionDialogState extends State<_FillSelectionDialog> {
                       const SizedBox(height: 10),
                       FluentRadioChoice(
                         selected: current.kind == BinFillPassKind.randomBytes,
-                        label: '随机字节(R):',
+                        label: l10n.binFillRandomLabel,
                         onTap: () => setState(() {
                           _updateCurrentPass(
                             current.copyWith(
@@ -465,7 +448,7 @@ class _FillSelectionDialogState extends State<_FillSelectionDialog> {
                           runSpacing: 6,
                           children: [
                             Text(
-                              '范围（十进制）：',
+                              l10n.binFillRangeDecimal,
                               style: fluentText(
                                 size: FluentFontSizes.bodySm,
                                 color: tokens.textSecondary,
@@ -534,17 +517,17 @@ class _FillSelectionDialogState extends State<_FillSelectionDialog> {
           ),
           const SizedBox(height: 12),
           _DialogGroupBox(
-            title: '预置覆写方法',
+            title: l10n.binFillPresetsTitle,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 FluentButton(
-                  label: '写入零字节(Z)',
+                  label: l10n.binFillPresetZero,
                   onPressed: () => _applyPreset(BinFillPattern.zeroPreset()),
                 ),
                 const SizedBox(width: 12),
                 FluentButton(
-                  label: '国防部标准(D)',
+                  label: l10n.binFillPresetDod,
                   onPressed: () => _applyPreset(BinFillPattern.dodPreset()),
                 ),
               ],
@@ -554,11 +537,11 @@ class _FillSelectionDialogState extends State<_FillSelectionDialog> {
       ),
       actions: [
         FluentButton(
-          label: '取消',
+          label: l10n.commonCancel,
           onPressed: () => Navigator.of(context).pop(),
         ),
         FluentButton(
-          label: '确定',
+          label: l10n.commonOk,
           variant: FluentButtonVariant.accent,
           onPressed: _onConfirm,
         ),
@@ -710,13 +693,14 @@ class _SelectRangeDialogState extends State<_SelectRangeDialog> {
   }
 
   void _onConfirm() {
+    final l10n = context.l10n;
     if (widget.totalBytes <= 0) {
-      setState(() => _errorMessage = '当前数据为空，无法选择范围');
+      setState(() => _errorMessage = l10n.binRangeErrEmpty);
       return;
     }
     final start = _parse(_startController.text, _radix);
     if (start == null || start < 0) {
-      setState(() => _errorMessage = '起始位置格式无效');
+      setState(() => _errorMessage = l10n.binRangeErrStartInvalid);
       return;
     }
 
@@ -724,14 +708,14 @@ class _SelectRangeDialogState extends State<_SelectRangeDialog> {
     if (_mode == _RangeBoundMode.endOffset) {
       final parsedEnd = _parse(_endController.text, _radix);
       if (parsedEnd == null || parsedEnd < start) {
-        setState(() => _errorMessage = '终止位置必须大于等于起始位置');
+        setState(() => _errorMessage = l10n.binRangeErrEndBeforeStart);
         return;
       }
       end = parsedEnd;
     } else {
       final length = _parse(_lengthController.text, _radix);
       if (length == null || length <= 0) {
-        setState(() => _errorMessage = '长度必须大于 0');
+        setState(() => _errorMessage = l10n.binRangeErrLengthPositive);
         return;
       }
       end = start + length - 1;
@@ -740,8 +724,7 @@ class _SelectRangeDialogState extends State<_SelectRangeDialog> {
     final maxOffset = widget.totalBytes - 1;
     if (start > maxOffset || end > maxOffset) {
       setState(() {
-        _errorMessage =
-            '范围超出数据边界（有效偏移 0 - ${_format(maxOffset, _radix)}）';
+        _errorMessage = l10n.binRangeErrOutOfBounds(_format(maxOffset, _radix));
       });
       return;
     }
@@ -751,6 +734,7 @@ class _SelectRangeDialogState extends State<_SelectRangeDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final tokens = context.fluentTokens;
 
     return FluentDialog(
@@ -759,11 +743,11 @@ class _SelectRangeDialogState extends State<_SelectRangeDialog> {
       error: _errorMessage,
       title: Row(
         children: [
-          const Expanded(child: Text('选择范围')),
+          Expanded(child: Text(l10n.binRangeDialogTitle)),
           FluentButton.icon(
             icon: FluentAppIcons.close,
             size: FluentButtonSize.sm,
-            tooltip: '关闭',
+            tooltip: l10n.commonClose,
             onPressed: () => Navigator.of(context).pop(),
           ),
         ],
@@ -775,7 +759,7 @@ class _SelectRangeDialogState extends State<_SelectRangeDialog> {
           FluentTextBox(
             key: const ValueKey('select_range_start'),
             controller: _startController,
-            label: '起始位置(S):',
+            label: l10n.binRangeStartLabel,
             mono: true,
             textAlign: TextAlign.right,
             fontSize: FluentFontSizes.bodyCompact,
@@ -784,7 +768,7 @@ class _SelectRangeDialogState extends State<_SelectRangeDialog> {
           const SizedBox(height: 10),
           FluentRadioChoice(
             selected: _mode == _RangeBoundMode.endOffset,
-            label: '终止位置(E):',
+            label: l10n.binRangeEndLabel,
             onTap: () => setState(() => _mode = _RangeBoundMode.endOffset),
           ),
           const SizedBox(height: 4),
@@ -800,7 +784,7 @@ class _SelectRangeDialogState extends State<_SelectRangeDialog> {
           const SizedBox(height: 10),
           FluentRadioChoice(
             selected: _mode == _RangeBoundMode.length,
-            label: '长度(L):',
+            label: l10n.binRangeLengthLabel,
             onTap: () => setState(() => _mode = _RangeBoundMode.length),
           ),
           const SizedBox(height: 4),
@@ -825,17 +809,17 @@ class _SelectRangeDialogState extends State<_SelectRangeDialog> {
               children: [
                 FluentRadioChoice(
                   selected: _radix == _RangeRadix.hex,
-                  label: '十六进制',
+                  label: l10n.binRangeRadixHex,
                   onTap: () => _switchRadix(_RangeRadix.hex),
                 ),
                 FluentRadioChoice(
                   selected: _radix == _RangeRadix.dec,
-                  label: '十进制',
+                  label: l10n.binRangeRadixDec,
                   onTap: () => _switchRadix(_RangeRadix.dec),
                 ),
                 FluentRadioChoice(
                   selected: _radix == _RangeRadix.oct,
-                  label: '八进制',
+                  label: l10n.binRangeRadixOct,
                   onTap: () => _switchRadix(_RangeRadix.oct),
                 ),
               ],
@@ -845,11 +829,11 @@ class _SelectRangeDialogState extends State<_SelectRangeDialog> {
       ),
       actions: [
         FluentButton(
-          label: '取消',
+          label: l10n.commonCancel,
           onPressed: () => Navigator.of(context).pop(),
         ),
         FluentButton(
-          label: '确定',
+          label: l10n.commonOk,
           variant: FluentButtonVariant.accent,
           onPressed: _onConfirm,
         ),

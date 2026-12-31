@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show SemanticsAction;
 
 import 'package:clovecom_core/features/communication/application/communication_runtime.dart';
 import 'package:clovecom/features/communication/application/communication_sessions.dart';
@@ -9,6 +10,7 @@ import 'package:clovecom_core/features/communication/domain/serial_port_model.da
 import 'package:clovecom/features/communication/presentation/communication_session_data_view.dart';
 import 'package:clovecom/features/communication/presentation/session/session_hex_ascii_row.dart';
 import 'package:clovecom/shared/fluent/fluent.dart';
+import 'package:clovecom/shared/workbench/workspace_surface.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -29,6 +31,17 @@ Future<void> _sendWheel(
     ),
   );
   await tester.pump();
+}
+
+/// 等待磁盘读写的真实完成信号，不额外推进布局帧。
+Future<void> _waitForData(WidgetTester tester, bool Function() ready) async {
+  for (var i = 0; i < 200 && !ready(); i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
+    );
+    await tester.idle();
+  }
+  expect(ready(), isTrue);
 }
 
 int _countVisibleDataRowsInViewport(WidgetTester tester, Rect viewport) {
@@ -100,6 +113,219 @@ Future<({
 }
 
 void main() {
+  for(final count in [140,900]) {
+    for(final follow in [true,false]) {
+      testWidgets('无障碍操作到达滚动条末端后按开关恢复跟底（$count 条，自动跟随 $follow）',(tester) async {
+        final transport=RecordingTransport()..finish();
+        final fixture = await _createSession(tester,id:'accessible',transport:transport);
+        final session=fixture.openSession;
+        void receive(int n)=>transport.input.add(TransportInput(utf8.encode('LINE_$n\n')));
+        for(var i=1;i<=count;i++){receive(i);}
+        await tester.pump(const Duration(milliseconds:100));
+        await _waitForData(tester,()=>session.history.publishedSequence==count);
+        await tester.pumpWidget(FluentApp(home:CommunicationSessionDataView(
+          session:session,layoutMenu:const [],saveDisplay:(){},
+        )));
+        await tester.pumpAndSettle();
+        final list=find.byKey(const PageStorageKey('data-accessible'));
+        await _sendWheel(tester,tester.getCenter(list),const Offset(0,-94));
+        await tester.pumpAndSettle();
+        final ctrl=session.debugController!;
+        expect(ctrl.following,isFalse);
+        session.display.follow=follow;
+        final node=tester.getSemantics(find.bySemanticsLabel('会话历史滚动条'));
+        expect(node.getSemanticsData().increasedValue, '100%');
+        node.owner!.performAction(node.id, SemanticsAction.increase);
+        await tester.pumpAndSettle();
+        expect(ctrl.following,follow);
+        receive(count+1);
+        await tester.pump(const Duration(milliseconds:100));
+        await tester.pumpAndSettle();
+        final latest=find.byKey(ValueKey((count+1,0)));
+        if(!follow){
+          expect(ctrl.following,isFalse);
+          await tester.tap(find.text('回到最新'));
+          await tester.pumpAndSettle();
+        }
+        expect(ctrl.following,isTrue);
+        expect(tester.getBottomLeft(latest).dy, closeTo(tester.getRect(list).bottom,1));
+      },variant:TargetPlatformVariant.only(TargetPlatform.windows));
+    }
+  }
+
+  testWidgets('拖至末端取消手势时恢复原阅读位置，后续新数据不触发跟底',(tester) async {
+    final transport=RecordingTransport()..finish();
+    final fixture=await _createSession(tester,id:'cancel-drag',transport:transport);
+    for(var n=1;n<=180;n++){
+      transport.input.add(TransportInput(utf8.encode('DATA $n\n')));
+    }
+    await tester.pump(const Duration(milliseconds:100));
+    await _waitForData(tester,()=>fixture.openSession.history.publishedSequence==180);
+    final session=fixture.openSession;
+    await tester.pumpWidget(FluentApp(home:CommunicationSessionDataView(
+      session:session,layoutMenu:const [],saveDisplay:(){},
+    )));
+    await tester.pumpAndSettle();
+    final list=find.byKey(const PageStorageKey('data-cancel-drag'));
+    await _sendWheel(tester,tester.getCenter(list),const Offset(0,-700));
+    await tester.pumpAndSettle();
+    final anchor=session.historyAnchor!;
+    final row=find.byKey(ValueKey((anchor.sequence,anchor.byteOffset)));
+    final y=tester.getTopLeft(row).dy;
+    final thumb=find.byKey(const ValueKey('session-history-thumb-cancel-drag'));
+    final track=find.byKey(const ValueKey('session-history-scrollbar-cancel-drag'));
+    final gesture=await tester.startGesture(tester.getCenter(thumb),kind:PointerDeviceKind.mouse);
+    await gesture.moveTo(tester.getBottomRight(track)+const Offset(-4,45));
+    await tester.pumpAndSettle();
+    expect(session.debugController!.draggingHistory,isTrue);
+    await gesture.cancel();
+    await tester.pumpAndSettle();
+    transport.input.add(TransportInput(utf8.encode('DATA 181\n')));
+    await tester.pumpAndSettle();
+    expect(session.debugController!.draggingHistory,isFalse);
+    expect(session.debugController!.following,isFalse);
+    expect(tester.getTopLeft(row).dy, closeTo(y,1));
+  }, variant:TargetPlatformVariant.only(TargetPlatform.windows));
+  for (final count in [160, 1000]) {
+    testWidgets('单次滚轮在首帧同步更新正文和滑块，避免空转一帧（$count 条）', (tester) async {
+      final transport = RecordingTransport()..finish();
+      final fixture = await _createSession(
+        tester,
+        id: 'tick',
+        transport: transport,
+      );
+      final session = fixture.openSession;
+      for (var i = 0; i < count; i++) {
+        transport.input.add(TransportInput(utf8.encode('sample-$i')));
+      }
+      await tester.pump(const Duration(milliseconds: 100));
+      await _waitForData(
+        tester,
+        () => session.history.publishedSequence == count,
+      );
+      final metrics = <ScrollMetrics>[];
+      await tester.pumpWidget(
+        FluentApp(
+          home: NotificationListener<ScrollMetricsNotification>(
+            onNotification: (event) {
+              if (event.depth == 0) metrics.add(event.metrics);
+              return false;
+            },
+            child: CommunicationSessionDataView(
+              session: session,
+              saveDisplay: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final list = find.byKey(const PageStorageKey('data-tick'));
+      final center = tester.getCenter(list);
+      final position = tester
+          .state<ScrollableState>(
+            find.descendant(of: list, matching: find.byType(Scrollable)).first,
+          )
+          .position;
+      void checkMetrics() {
+        expect(metrics.last.pixels, position.pixels);
+        final nodes = find.semantics.byPredicate(
+          (n) => n.scrollPosition != null,
+        );
+        expect(
+          nodes.evaluate().map(
+            (n) => (n.scrollPosition, n.scrollExtentMin, n.scrollExtentMax),
+          ),
+          contains((
+            position.pixels,
+            position.minScrollExtent,
+            position.maxScrollExtent,
+          )),
+        );
+      }
+
+      final thumb = find.byKey(const ValueKey('session-history-thumb-tick'));
+      final track = find.byKey(
+        const ValueKey('session-history-scrollbar-tick'),
+      );
+      // 滑块长度会随可见行高平滑调整，比较滑块在可移动范围内的位置。
+      double progress() {
+        final bounds = tester.getRect(track);
+        final handle = tester.getRect(thumb);
+        return (handle.top - bounds.top) / (bounds.height - handle.height);
+      }
+
+      await _sendWheel(tester, center, const Offset(0, -224));
+      await tester.pumpAndSettle();
+      final initial = progress();
+      final first = session.historyAnchor!.sequence;
+      await _sendWheel(tester, center, const Offset(0, -56));
+      expect(session.historyAnchor!.sequence, lessThan(first));
+      final moved = progress();
+      expect(moved, lessThan(initial));
+      checkMetrics();
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      await tester.pumpAndSettle();
+      expect(progress(), closeTo(moved, 1e-6));
+      await _sendWheel(tester, center, const Offset(0, 56));
+      expect(session.historyAnchor!.sequence, first);
+      expect(progress(), closeTo(initial, 1e-6));
+      checkMetrics();
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      await tester.binding.setSurfaceSize(const Size(950, 460));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpAndSettle();
+      expect(metrics.last.viewportDimension, position.viewportDimension);
+      checkMetrics();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+  }
+
+  testWidgets('切换工作区底色时保留会话历史视口和滚动位置', (tester) async {
+    final transport = RecordingTransport()..finish();
+    final fixture = await _createSession(
+      tester,
+      id: 'surface',
+      transport: transport,
+    );
+    final session = fixture.openSession;
+    for (var i = 0; i < 120; i++) {
+      transport.input.add(TransportInput(utf8.encode('record $i\r\n')));
+    }
+    final theme = FluentThemeData.fallbackLight;
+    final color = ValueNotifier(theme.tokens.bgPanel);
+    addTearDown(color.dispose);
+    await tester.pumpWidget(
+      FluentApp(
+        theme: theme,
+        home: ValueListenableBuilder(
+          valueListenable: color,
+          child: CommunicationSessionDataView(
+            session: session,
+            saveDisplay: () {},
+          ),
+          builder: (_, value, child) =>
+              WorkspaceSurface(color: value, child: child!),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final list = find.byKey(const PageStorageKey('data-surface'));
+    final fill = find.byKey(const ValueKey('session-terminal-bg-surface'));
+    expect(tester.widget<ColoredBox>(fill).color.a, 0);
+    await _sendWheel(tester, tester.getCenter(list), const Offset(0, -240));
+    await tester.pumpAndSettle();
+    final anchor = session.historyAnchor;
+    expect(anchor, isNotNull);
+    final element = tester.element(list);
+    color.value = FluentThemeData.fallbackDark.tokens.bgPanel;
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<ColoredBox>(fill).color,
+      theme.terminalScheme.background,
+    );
+    expect(tester.element(list), same(element));
+    expect(session.historyAnchor, anchor);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
   testWidgets('RTT 触底后继续接收，末行贴底且恢复跟随', (tester) async {
     final transport = RecordingTransport()..finish();
     final fixture = await _createSession(
@@ -124,10 +350,9 @@ void main() {
       }
     }
 
-    await tester.runAsync(() async {
-      receive(569);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    });
+    receive(569);
+    await tester.pump(const Duration(milliseconds: 100));
+    await _waitForData(tester, () => session.history.publishedSequence == 569);
     await tester.pumpWidget(
       FluentApp(
         home: CommunicationSessionDataView(
@@ -140,27 +365,18 @@ void main() {
     await tester.pumpAndSettle();
     final list = find.byKey(const PageStorageKey('data-rtt-tail'));
     final bounds = tester.getRect(list);
-    Future<void> settle() async {
-      await tester.pump();
-      for (var n = 0; n < 4; n++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 8)),
-        );
-        await tester.pump(const Duration(milliseconds: 80));
-      }
-      await tester.pumpAndSettle();
-    }
-
-    await settle();
     final last = find.byKey(const ValueKey((570, 0)));
     await _sendWheel(tester, bounds.center, const Offset(0, -76));
-    await settle();
+    await tester.pumpAndSettle();
     receive(1);
-    await settle();
+    await tester.pump(const Duration(milliseconds: 100));
+    await _waitForData(tester, () => session.history.publishedSequence == 570);
+    // 最近的记录已落盘，也仍在内存中。向下补齐不应再等磁盘读页。
     await _sendWheel(tester, bounds.center, const Offset(0, 38));
-    await settle();
+    await tester.pumpAndSettle();
+    expect(session.debugController!.windowRecords.last.sequence, 570);
     await tester.binding.setSurfaceSize(const Size(1300, 800));
-    await settle();
+    await tester.pumpAndSettle();
     void expectAtBottom(Finder row) {
       expect(
         tester.getBottomLeft(row).dy,
@@ -172,10 +388,10 @@ void main() {
     expectAtBottom(last);
     expect(find.text('回到最新'), findsOneWidget);
     await _sendWheel(tester, bounds.center, const Offset(0, 120));
-    await settle();
+    await tester.pumpAndSettle();
     expect(find.text('回到最新'), findsNothing);
     receive(1);
-    await settle();
+    await tester.pumpAndSettle();
     expectAtBottom(find.byKey(const ValueKey((571, 0))));
     expect(find.text('回到最新'), findsNothing);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
@@ -552,6 +768,70 @@ void main() {
       reason: '不换行模式下带微小横向分量的滚轮事件被横向滚动吞掉，垂直方向未滚动',
     );
   });
+
+  testWidgets('跨页裁剪完成于两帧之间时，合并的滚轮位移仍完整保留', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(900, 400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final transport = RecordingTransport()..finish();
+    final fixture = await _createSession(
+      tester,
+      id: 'trim',
+      transport: transport,
+    );
+    final session = fixture.openSession;
+    for (var i = 0; i < 1000; i++) {
+      transport.input.add(TransportInput(utf8.encode('sample-$i')));
+    }
+    await tester.pump(const Duration(milliseconds: 100));
+    await _waitForData(tester, () => session.history.publishedSequence >= 1000);
+    await tester.pumpWidget(
+      FluentApp(
+        home: CommunicationSessionDataView(
+          session: session,
+          saveDisplay: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final list = find.byKey(const PageStorageKey('data-trim'));
+    final center = tester.getCenter(list);
+    final position = tester
+        .state<ScrollableState>(
+          find.descendant(of: list, matching: find.byType(Scrollable)).first,
+        )
+        .position;
+    final debug = session.debugController!;
+    void wheel(double dy) {
+      tester.binding.handlePointerEvent(
+        PointerScrollEvent(position: center, scrollDelta: Offset(0, dy)),
+      );
+    }
+
+    Future<void> waitForPage(int first) =>
+        _waitForData(tester, () => debug.windowRecords.first.sequence < first);
+
+    // 初始窗口 400 条，先向前预读两页。第三次预读将越过 800 条的上限。
+    final threshold = position.viewportDimension * 3;
+    for (var page = 0; page < 2; page++) {
+      final first = debug.windowRecords.first.sequence;
+      wheel(threshold - 80 - position.extentBefore);
+      await tester.pump();
+      await waitForPage(first);
+      await tester.pumpAndSettle();
+    }
+    wheel(threshold + 32 - position.extentBefore);
+    await tester.pumpAndSettle();
+    final first = debug.windowRecords.first.sequence;
+    final anchor = session.historyAnchor!;
+    final row = find.byKey(ValueKey((anchor.sequence, anchor.byteOffset)));
+    final top = tester.getTopLeft(row).dy;
+    wheel(-56);
+    wheel(-40);
+    await waitForPage(first);
+    wheel(-24);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(row).dy, closeTo(top + 120, 0.1));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('场景C：跨页历史向上滚轮翻页并裁剪窗口尾部后不应出现空白且可继续上下滚动', (tester) async {
     tester.view.physicalSize = const Size(900, 400);

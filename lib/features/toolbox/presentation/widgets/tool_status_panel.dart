@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 
 class ToolStatusPanel extends StatelessWidget {
   const ToolStatusPanel({
@@ -67,7 +68,7 @@ class ToolStatusPanel extends StatelessWidget {
             const SizedBox(width: 8),
             FluentButton.icon(
               onPressed: onDismissError,
-              tooltip: '关闭错误提示',
+              tooltip: context.l10n.toolboxErrorCloseTooltip,
               size: FluentButtonSize.sm,
               icon: FluentAppIcons.close,
             ),

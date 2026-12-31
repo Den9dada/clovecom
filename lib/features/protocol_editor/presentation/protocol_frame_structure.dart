@@ -2,6 +2,7 @@ import 'package:clovecom_core/features/protocol_editor/application/drafts.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
 import '../protocol_editor.dart';
 
 /// 帧结构字段列表（纯 `Draggable` + `DragTarget` 拖拽重排，零 `ReorderableListView` 依赖）。
@@ -27,16 +28,18 @@ class _ProtocolFrameStructureState extends State<ProtocolFrameStructure> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final draft = widget.draft;
     final tokens = context.tokens;
     if (draft.fieldCount == 0) {
-      return const FluentEmptyState(
+      return FluentEmptyState(
         icon: FluentAppIcons.inbox,
-        title: '从左侧字段库点击添加字段',
+        title: l10n.protocolStructureEmptyTitle,
       );
     }
     return ColoredBox(
       color: tokens.bgPanel,
+      isAntiAlias: false,
       child: Padding(
         padding: const EdgeInsets.all(FluentSpacing.s12),
         child: Column(
@@ -45,7 +48,7 @@ class _ProtocolFrameStructureState extends State<ProtocolFrameStructure> {
             Row(
               children: [
                 Text(
-                  '字段结构（${draft.fieldCount}）',
+                  l10n.protocolStructureHeader(draft.fieldCount),
                   style: fluentText(
                     size: FluentFontSizes.bodySm,
                     weight: FontWeight.w600,
@@ -53,7 +56,7 @@ class _ProtocolFrameStructureState extends State<ProtocolFrameStructure> {
                 ),
                 const Spacer(),
                 FluentButton(
-                  label: '添加字段',
+                  label: l10n.protocolAddFieldButton,
                   icon: FluentAppIcons.add,
                   size: FluentButtonSize.sm,
                   onPressed: () {
@@ -154,9 +157,9 @@ class _ProtocolFrameStructureState extends State<ProtocolFrameStructure> {
                         ),
                       ),
                     ),
-                    child: const FluentTooltip(
-                      message: '拖拽调整字段顺序',
-                      child: MouseRegion(
+                    child: FluentTooltip(
+                      message: l10n.protocolDragReorderTooltip,
+                      child: const MouseRegion(
                         cursor: SystemMouseCursors.grab,
                         child: SizedBox(
                           width: 30,
@@ -401,19 +404,19 @@ class _FieldRow extends StatelessWidget {
               ),
               FluentButton.icon(
                 icon: FluentAppIcons.arrowUp,
-                tooltip: '上移',
+                tooltip: context.l10n.protocolMoveUpTooltip,
                 size: FluentButtonSize.sm,
                 onPressed: canMoveUp ? onMoveUp : null,
               ),
               FluentButton.icon(
                 icon: FluentAppIcons.arrowDown,
-                tooltip: '下移',
+                tooltip: context.l10n.protocolMoveDownTooltip,
                 size: FluentButtonSize.sm,
                 onPressed: canMoveDown ? onMoveDown : null,
               ),
               FluentButton.icon(
                 icon: FluentAppIcons.delete,
-                tooltip: '删除',
+                tooltip: context.l10n.commonDelete,
                 size: FluentButtonSize.sm,
                 variant: FluentButtonVariant.danger,
                 onPressed: onDelete,

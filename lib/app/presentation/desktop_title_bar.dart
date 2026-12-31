@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../shared/fluent/fluent.dart';
+import '../../shared/l10n/l10n.dart';
 import '../../shared/workbench/window_chrome_insets.dart';
 
 const Color _kTransparent = Color(0x00000000);
@@ -34,7 +35,7 @@ class DesktopSidebarHeader extends StatelessWidget {
           FluentButton.icon(
             key: const ValueKey('sidebar-collapse-button'),
             icon: FluentAppIcons.menu,
-            tooltip: '收起导航',
+            tooltip: context.l10n.windowCollapseNav,
             onPressed: onCollapse,
           ),
           const Expanded(child: WindowDragArea()),
@@ -112,13 +113,15 @@ class _DesktopWindowCaptionButtonsState
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             _WindowCaptionPillButton(
-              tooltip: '最小化',
+              tooltip: context.l10n.windowMinimize,
               icon: FluentAppIcons.windowMinimize,
               onPressed: () => windowManager.minimize(),
             ),
             const SizedBox(width: 2),
             _WindowCaptionPillButton(
-              tooltip: _maximized ? '还原' : '最大化',
+              tooltip: _maximized
+                  ? context.l10n.windowRestore
+                  : context.l10n.windowMaximize,
               icon: _maximized
                   ? FluentAppIcons.windowRestore
                   : FluentAppIcons.windowMaximize,
@@ -126,7 +129,7 @@ class _DesktopWindowCaptionButtonsState
             ),
             const SizedBox(width: 2),
             _WindowCaptionPillButton(
-              tooltip: '关闭',
+              tooltip: context.l10n.windowClose,
               icon: FluentAppIcons.close,
               isClose: true,
               onPressed: () => windowManager.close(),

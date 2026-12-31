@@ -44,6 +44,8 @@ void main() {
       return null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    tester.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
     final store = ControlledStore()..failWrites = true;
     final runtime = CommunicationRuntime(configurationStore: store);
     await runtime.initialize();

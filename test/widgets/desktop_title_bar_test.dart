@@ -298,7 +298,7 @@ void main() {
     expect(find.text('检查更新'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('app-update-interval')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('一天').last);
+    await tester.tap(find.text('每天').last);
     await tester.pumpAndSettle();
     expect(savedInterval, AppUpdateInterval.day);
     expect(updateController.checkInterval, AppUpdateInterval.day);

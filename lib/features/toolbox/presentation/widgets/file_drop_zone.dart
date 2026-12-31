@@ -3,6 +3,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 
 class FileDropZone extends StatefulWidget {
   const FileDropZone({
@@ -81,7 +82,7 @@ class _FileDropZoneState extends State<FileDropZone> {
             ),
             const SizedBox(height: 10),
             FluentButton(
-              label: '选择文件',
+              label: context.l10n.toolboxDropChooseFile,
               icon: FluentAppIcons.folderOpen,
               onPressed: _pickFiles,
             ),
@@ -92,9 +93,13 @@ class _FileDropZoneState extends State<FileDropZone> {
   }
 
   Future<void> _pickFiles() async {
+    final l10n = context.l10n;
     final paths = await FileDialogs.openPaths(
       allowMultiple: widget.allowMultiple,
-      filter: FileDialogFilter('支持的文件', widget.allowedExtensions),
+      filter: FileDialogFilter(
+        l10n.toolboxDropSupportedFiles,
+        widget.allowedExtensions,
+      ),
     );
     if (paths.isEmpty) return;
     await _handlePaths(paths);
@@ -106,7 +111,10 @@ class _FileDropZoneState extends State<FileDropZone> {
     }
     final accepted = paths.where(_isAllowed).toList();
     if (accepted.length != paths.length && mounted) {
-      showFluentToast('包含不支持的文件类型，已忽略', kind: FluentToastKind.warning);
+      showFluentToast(
+        context.l10n.toolboxDropIgnoredUnsupported,
+        kind: FluentToastKind.warning,
+      );
     }
     if (accepted.isEmpty) {
       return;

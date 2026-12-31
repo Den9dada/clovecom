@@ -39,7 +39,9 @@ class HexTextParser {
       throw const FormatException('HEX 数据必须由完整字节组成');
     }
     if (outIndex == 0) return <int>[];
-    return outIndex == out.length ? out : Uint8List.sublistView(out, 0, outIndex);
+    return outIndex == out.length
+        ? out
+        : Uint8List.sublistView(out, 0, outIndex);
   }
 
   /// 宽松解析 HEX 文本为字节列表（对齐通信会话 HEX 发送规则）：
@@ -47,28 +49,66 @@ class HexTextParser {
   /// - 单个十六进制位（如 `12 9`）或连续串末尾奇数位自动前补 `0`（如 `1` -> `01`）；
   /// - 仅当包含非法非十六进制字符时抛出 [FormatException]。
   static List<int> parseBytesFlexible(String input) {
-    final cleaned = input
-        .replaceAll(RegExp(r'0[xX]'), ' ')
-        .replaceAll(RegExp(r'[,;:\-\r\n\t]+'), ' ')
-        .trim();
-    if (cleaned.isEmpty) return <int>[];
-    final tokens = cleaned.split(RegExp(r'\s+'));
-    final bytes = <int>[];
-    for (final token in tokens) {
-      if (token.isEmpty) continue;
-      for (var i = 0; i < token.length; i++) {
-        if (HexLookupTables.hexNibble(token.codeUnitAt(i)) < 0) {
-          throw const FormatException('HEX 数据包含非法字符');
+    final result = _parseSeparated(input, flexible: true);
+    return result.isEmpty ? <int>[] : result;
+  }
+
+  /// 跨分隔符配对，支持下划线，拒绝分号和落单的半字节。
+  static Uint8List parsePairedBytes(String input) =>
+      _parseSeparated(input, flexible: false);
+
+  static final _whitespace = RegExp(r'\s');
+
+  static Uint8List _parseSeparated(String input, {required bool flexible}) {
+    // 原有宽松语法先替换前缀和分隔符再 trim，U+0085 只允许出现在两端。
+    if (flexible && input.contains('\u0085')) {
+      input = input.replaceAll(RegExp(r'0[xX]|[,;:\-]'), ' ').trim();
+    }
+    final bytes = Uint8List((input.length + 1) >> 1);
+    var count = 0;
+    var high = -1;
+    var invalid = false;
+    for (var i = 0; i < input.length; i++) {
+      final code = input.codeUnitAt(i);
+      final prefix =
+          code == 0x30 &&
+          i + 1 < input.length &&
+          (input.codeUnitAt(i + 1) | 0x20) == 0x78;
+      if (prefix ||
+          code == 0x20 ||
+          (code >= 9 && code <= 13) ||
+          code == 0x2C ||
+          code == 0x3A ||
+          code == 0x2D ||
+          code == (flexible ? 0x3B : 0x5F) ||
+          (code >= 128 && _whitespace.hasMatch(String.fromCharCode(code)))) {
+        if (prefix) i++;
+        if (flexible && high >= 0) {
+          bytes[count++] = high;
+          high = -1;
         }
+        continue;
       }
-      for (var i = 0; i < token.length; i += 2) {
-        final pair = i + 2 <= token.length
-            ? token.substring(i, i + 2)
-            : '0${token[i]}';
-        bytes.add(int.parse(pair, radix: 16));
+      var nibble = HexLookupTables.hexNibble(code);
+      if (nibble < 0) {
+        if (flexible) throw const FormatException('HEX 数据包含非法字符');
+        // CLI 优先报告奇数长度，非法字符仍参与计数。
+        invalid = true;
+        nibble = 0;
+      }
+      if (high < 0) {
+        high = nibble;
+      } else {
+        bytes[count++] = (high << 4) | nibble;
+        high = -1;
       }
     }
-    return Uint8List.fromList(bytes);
+    if (high >= 0) {
+      if (!flexible) throw const FormatException('十六进制字节串长度必须为偶数');
+      bytes[count++] = high;
+    }
+    if (invalid) throw const FormatException('十六进制字节串包含非法字符');
+    return count == bytes.length ? bytes : bytes.sublist(0, count);
   }
 
   static int parseNumber(String input) {

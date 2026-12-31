@@ -44,6 +44,11 @@ List<SessionRecord> _projectByProtocol(
 
   for (final rec in records) {
     final pkt = rec.packet;
+    if (pkt?.sourceUnconfirmed == true) {
+      streamDecoders.clear();
+      result.add(rec);
+      continue;
+    }
     if (rec.sent || rec.notice != null || pkt == null) {
       result.add(rec);
       continue;
@@ -157,6 +162,11 @@ class IncrementalProtocolProjector {
 
   void _feed(SessionRecord rec, ProtocolDefinition protocol) {
     final pkt = rec.packet;
+    if (pkt?.sourceUnconfirmed == true) {
+      _streamDecoders.clear();
+      _projected.addLast(rec);
+      return;
+    }
     if (rec.sent || rec.notice != null || pkt == null) {
       _projected.addLast(rec);
       return;
@@ -346,7 +356,7 @@ class IncrementalFramingProjector {
     int maxFrameBytes,
   ) {
     final pkt = rec.packet;
-    if (rec.sent || rec.notice != null || pkt == null || pkt.datagram) {
+    if (rec.sent || rec.notice != null || pkt == null || pkt.datagram || pkt.sourceUnconfirmed) {
       _sealOpen();
       _sealed.addLast(rec);
       return;
@@ -474,7 +484,7 @@ List<SessionRecord> _projectByTimeout(
     if (first.sent ||
         first.notice != null ||
         firstPkt == null ||
-        firstPkt.datagram) {
+        firstPkt.datagram || firstPkt.sourceUnconfirmed) {
       result.add(first);
       i++;
       continue;
@@ -489,7 +499,7 @@ List<SessionRecord> _projectByTimeout(
       if (next.sent ||
           next.notice != null ||
           nextPkt == null ||
-          nextPkt.datagram ||
+          nextPkt.datagram || nextPkt.sourceUnconfirmed ||
           nextPkt.peer != firstPkt.peer ||
           nextPkt.connectionId != firstPkt.connectionId) {
         break;
@@ -576,7 +586,7 @@ List<SessionRecord> _projectByNewline(
 
   for (final rec in records) {
     final pkt = rec.packet;
-    if (rec.sent || rec.notice != null || pkt == null || pkt.datagram) {
+    if (rec.sent || rec.notice != null || pkt == null || pkt.datagram || pkt.sourceUnconfirmed) {
       flush();
       result.add(rec);
       continue;

@@ -52,7 +52,7 @@ void main() {
     pool.registerTool(
       ToolboxToolImportHandler(
         toolId: ToolboxToolRegistry.binLinkId,
-        toolTitle: 'BIN拼接',
+        toolTitle: 'BIN 拼接',
         allowedExtensions: const ['.bin'],
         onImportPaths: (paths) async => binLinkImported.addAll(paths),
       ),
@@ -147,11 +147,11 @@ void main() {
     expect(find.byType(CrcTool, skipOffstage: false), findsNothing);
     // HxE 数据区显示多标签页且不再内嵌「导入BIN」按钮或左侧编辑卡片
     expect(find.byKey(const ValueKey('toolbox-data-tab-0')), findsOneWidget);
-    expect(find.text('导入BIN'), findsNothing);
+    expect(find.text('导入 BIN'), findsNothing);
     expect(find.text('编辑操作'), findsNothing);
 
     // 4. 切换到 BIN拼接 页，打开右侧悬浮文件列表面板：工具区尺寸保持完全不变
-    await tester.tap(find.text('BIN拼接').first);
+    await tester.tap(find.text('BIN 拼接').first);
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('toolbox-file-pool-toggle')));
@@ -160,7 +160,7 @@ void main() {
       find.byKey(const ValueKey('toolbox-file-pool-drawer')),
       findsOneWidget,
     );
-    expect(find.text('双击载入当前页：BIN拼接'), findsOneWidget);
+    expect(find.text('双击载入当前页：BIN 拼接'), findsOneWidget);
     expect(tester.getSize(indexedStackFinder), sizeBefore);
 
     // 5. 在悬浮文件列表中双击 fw.bin，文件才载入 BIN拼接 页

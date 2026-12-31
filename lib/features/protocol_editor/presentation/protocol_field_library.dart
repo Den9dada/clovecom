@@ -2,6 +2,7 @@ import 'package:clovecom_core/features/protocol_editor/application/drafts.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../shared/fluent/fluent.dart';
+import '../../../shared/l10n/l10n.dart';
 import '../../../shared/workbench/window_chrome_insets.dart';
 import '../protocol_editor.dart';
 
@@ -97,7 +98,7 @@ class _ProtocolFieldLibraryState extends State<ProtocolFieldLibrary> {
                           child: Row(
                             children: [
                               Text(
-                                '字段库',
+                                context.l10n.protocolFieldLibraryTitle,
                                 style: fluentText(
                                   size: FluentFontSizes.bodyMd,
                                   weight: FontWeight.w600,
@@ -106,7 +107,7 @@ class _ProtocolFieldLibraryState extends State<ProtocolFieldLibrary> {
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Text(
-                                  '点击字段添加到当前消息',
+                                  context.l10n.protocolFieldLibraryHint,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: fluentText(
@@ -133,7 +134,9 @@ class _ProtocolFieldLibraryState extends State<ProtocolFieldLibrary> {
               child: Opacity(
                 opacity: 0.72,
                 child: FluentTooltip(
-                  message: widget.collapsed ? '展开字段库' : '折叠字段库',
+                  message: widget.collapsed
+                      ? context.l10n.protocolFieldLibraryExpand
+                      : context.l10n.protocolFieldLibraryCollapse,
                   child: SizedBox(
                     width: 56,
                     height: 16,
@@ -186,7 +189,10 @@ class _ProtocolFieldLibraryState extends State<ProtocolFieldLibrary> {
           width: 72,
           child: Column(
             children: [
-              for (final title in ['基础类型', '协议字段'])
+              for (final title in [
+                context.l10n.protocolFieldGroupBasic,
+                context.l10n.protocolFieldGroupProtocol,
+              ])
                 SizedBox(
                   height: 40,
                   child: Align(
@@ -294,7 +300,7 @@ class _ProtocolFieldLibraryState extends State<ProtocolFieldLibrary> {
       width: item.type == 'message-type' ? 160 : 128,
       height: 36,
       child: FluentTooltip(
-        message: item.attributes,
+        message: item.attributes(context.l10n),
         waitDuration: const Duration(milliseconds: 400),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
@@ -327,7 +333,9 @@ class _ProtocolFieldLibraryState extends State<ProtocolFieldLibrary> {
                       );
                     } catch (error) {
                       showFluentToast(
-                        '字段添加失败：$error',
+                        context.l10n.protocolFieldAddFailed(
+                          localizeCoreError(context, error),
+                        ),
                         kind: FluentToastKind.error,
                       );
                     }
@@ -436,39 +444,47 @@ class _LibraryItem {
     _ => null,
   };
 
-  String get attributes {
+  String attributes(AppLocalizations l10n) {
     final field = toField();
     final role = switch (field.role) {
-      FieldRole.header => '帧头',
-      FieldRole.frameId => '帧标识',
-      FieldRole.length => '长度',
-      FieldRole.data => '数据',
-      FieldRole.checksum => '校验',
-      FieldRole.tail => '帧尾',
-      FieldRole.skip => '跳过',
+      FieldRole.header => l10n.protocolRoleHeader,
+      FieldRole.frameId => l10n.protocolRoleFrameId,
+      FieldRole.length => l10n.protocolRoleLength,
+      FieldRole.data => l10n.protocolRoleData,
+      FieldRole.checksum => l10n.protocolRoleChecksum,
+      FieldRole.tail => l10n.protocolRoleTail,
+      FieldRole.skip => l10n.protocolRoleSkip,
     };
     final dataType = switch (field.type) {
-      FieldType.uint => '无符号整数',
-      FieldType.sint => '有符号整数',
-      FieldType.float => '浮点数',
-      FieldType.bytes => '字节数据',
+      FieldType.uint => l10n.protocolTypeUint,
+      FieldType.sint => l10n.protocolTypeSint,
+      FieldType.float => l10n.protocolTypeFloat,
+      FieldType.bytes => l10n.protocolTypeBytes,
     };
     final fixed = field.fixed
         ?.map((b) => b.toRadixString(16).padLeft(2, '0').toUpperCase())
         .join(' ');
     return [
-      '$label 字段属性',
-      '默认名称：${field.name}',
-      '角色：$role',
-      '数据类型：$dataType',
-      '长度：${field.size} 字节',
+      l10n.protocolFieldAttrHeader(label),
+      l10n.protocolFieldDefaultName(field.name),
+      l10n.protocolFieldRoleValue(role),
+      l10n.protocolFieldDataTypeValue(dataType),
+      l10n.protocolFieldSizeValue(field.size),
       if (field.type != FieldType.bytes) ...[
-        '字节序：${field.littleEndian ? '小端' : '大端'}',
-        '缩放：${field.scale}，偏移：${field.bias}',
+        l10n.protocolFieldEndianValue(
+          field.littleEndian
+              ? l10n.protocolEndianLittle
+              : l10n.protocolEndianBig,
+        ),
+        l10n.protocolFieldScaleBiasValue('${field.scale}', '${field.bias}'),
       ],
-      if (fixed != null) '固定字节：$fixed',
-      '定位方式：${field.fromEnd ? '从帧末尾定位' : '按字段顺序定位'}',
-      if (semantic != null) '领域映射：$semantic',
+      if (fixed != null) l10n.protocolFieldFixedBytesValue(fixed),
+      l10n.protocolFieldPositionValue(
+        field.fromEnd
+            ? l10n.protocolPositionFromEnd
+            : l10n.protocolPositionSequential,
+      ),
+      if (semantic != null) l10n.protocolFieldSemanticValue(semantic!),
     ].join('\n');
   }
 

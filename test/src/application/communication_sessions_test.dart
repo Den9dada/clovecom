@@ -9,6 +9,7 @@ import 'package:clovecom_core/features/communication/application/communication_r
 import 'package:clovecom/features/communication/application/communication_sessions.dart';
 import 'package:clovecom_core/features/communication/application/communication_transport.dart';
 import 'package:clovecom/features/communication/application/session_history.dart';
+import 'package:clovecom/features/communication/application/session_export.dart';
 import 'package:clovecom/features/communication/application/session_layout.dart';
 import 'package:clovecom_core/shared/transport/recording.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -105,6 +106,40 @@ void main() {
     await first.write(Uint8List.fromList([1]));
     await second.write(Uint8List.fromList([2]));
     expect(await shared.future.timeout(const Duration(seconds: 2)), isTrue);
+  });
+
+  test('跨页导出只写一次最近记录并保留收发方向及 HEX 格式', () async {
+    final transport = RecordingTransport()..finish();
+    final runtime = CommunicationRuntime(transportFactory: (_) async => transport);
+    final sessions = CommunicationSessions(
+      runtime: runtime,
+      defaults: DisplayConfig.new,
+      historyRoot: () async => root,
+    );
+    addTearDown(() async {
+      await runtime.dispose();
+      sessions.dispose();
+    });
+    await sessions.ready;
+    add(runtime, 'a');
+    await sessions.connect('a', sessions.layout.groups.first);
+    final session = sessions['a']!;
+    final rx = List.generate(520, (i) => i & 255);
+    for (final value in rx) {
+      transport.input.add(TransportInput([value]));
+    }
+    await eventually(() => session.receivedPackets == rx.length);
+    await session.write(Uint8List.fromList([0xAA, 0x0B]));
+    final output = File('${root.path}/session.log');
+    await exportSessionLog(session, output, format: SessionExportFormat.binaryAll);
+    expect(await output.readAsBytes(), [...rx, 0xAA, 0x0B]);
+    await exportSessionLog(session, output, format: SessionExportFormat.binaryRxOnly);
+    expect(await output.readAsBytes(), rx);
+    await exportSessionLog(session, output, format: SessionExportFormat.text, hex: true);
+    final lines = await output.readAsLines();
+    expect(lines, hasLength(rx.length + 1));
+    expect(lines.first, endsWith(' RX (1B) 00'));
+    expect(lines.last, endsWith(' TX (2B) AA 0B'));
   });
 
   test('从打开游标记录，每会话文件独立，短写只记已确认前缀', () async {
@@ -1448,6 +1483,38 @@ void main() {
     final subset = await history.readPage(after: 0, limit: 4);
     expect(subset.records.map((row) => row.packet!.bytes.single), [1, 2, 3, 4]);
     await failure;
+  });
+
+  test('原始记录分段导出期间轮换不漏读，也不混入新增记录', () async {
+    final history = SessionHistory(
+      () async => root,
+      () {},
+      maxBytes: 1300,
+      segmentBytes: 300,
+    );
+    addTearDown(history.close);
+    void append(int value) => history.appendPacket(RawPacket(
+      connectionId: 'a',
+      receivedAt: DateTime(2026),
+      bytes: List.filled(100, value),
+    ));
+    for (var i = 1; i <= 4; i++) {
+      append(i);
+    }
+    await history.flush();
+    final values = <int>[];
+    await history.exportPublishedRecords((records) async {
+      if (values.isEmpty) {
+        expect(records.length, lessThan(4));
+        for (var i = 5; i <= 18; i++) {
+          append(i);
+        }
+        await history.flush();
+        expect(history.oldestPublishedSequence, greaterThan(4));
+      }
+      values.addAll(records.map((r) => r.packet!.bytes.first));
+    });
+    expect(values, [1, 2, 3, 4]);
   });
 
   test('慢速导出时写入和轮换继续，导出保留固定快照', () async {

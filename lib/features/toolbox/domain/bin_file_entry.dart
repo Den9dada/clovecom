@@ -1,6 +1,7 @@
 import 'dart:collection';
 import 'dart:typed_data';
 
+import 'package:clovecom_core/shared/binary/byte_source.dart';
 import 'package:crypto/crypto.dart' as crypto;
 
 import 'bin_edit_operation.dart';
@@ -8,7 +9,8 @@ import 'bin_edit_operation.dart';
 /// 十六进制编辑文档（支持 HEX / BIN），统一维护内容、基址、编辑历史和保存基线。
 ///
 /// 深化策略：
-/// - 仅保留单一紧凑 [Uint8List] 作为当前字节内容（移除未使用的原始副本与全量基线副本）；
+/// - 稀疏 HEX 使用不可变片段共享当前内容、历史及保存基线，按逻辑字节比较；
+/// - 连续文件仅保留单一紧凑 [Uint8List] 作为当前字节内容；
 /// - `保存基线` 采用「长度 + SHA-256 摘要」表征，32 MiB 固件加载内存从 96–128 MiB 降至 32 MiB；
 /// - 等长 `replace` 在无并发导出快照共享时原地更新（CoW 写时复制），消除单字节编辑全量克隆；
 /// - 编辑撤销栈受 `maxHistoryBytes`（默认 16 MiB）字节预算约束，超出时淘汰最旧记录。
@@ -21,8 +23,9 @@ class BinFileEntry {
   final int baseAddress;
   final int maxHistoryBytes;
 
-  Uint8List _currentRaw;
-  late Uint8List _currentView;
+  late Uint8List _currentRaw;
+  late List<int> _currentView;
+  SparseBytes? _savedSparse;
   bool _sharedWithSnapshot = false;
 
   int _savedLength;
@@ -37,10 +40,15 @@ class BinFileEntry {
     _sharedWithSnapshot = true;
     return _currentView;
   }
+
   List<BinEditOperation> get history => List.unmodifiable(_history);
   int get historyBytes => _historyBytes;
   int get revision => _revision;
   bool get hasUnsavedChanges => _dirty;
+  bool get hasAddressHoles {
+    final bytes = _currentView;
+    return bytes is SparseBytes && bytes.hasHoles;
+  }
 
   BinFileEntry({
     required this.name,
@@ -49,22 +57,44 @@ class BinFileEntry {
     this.extension = 'bin',
     this.baseAddress = 0,
     this.maxHistoryBytes = defaultMaxHistoryBytes,
-  }) : _currentRaw = _toCompactBytes(bytes),
-       _savedLength = bytes.length {
+  }) : _savedLength = bytes.length {
+    if (bytes is SparseBytes) {
+      _currentView = bytes;
+      _savedSparse = bytes;
+      return;
+    }
+    _initDense(_toCompactBytes(bytes));
+  }
+
+  /// 仅接收调用方独占的可写缓冲，移交后调用方不得再修改。
+  BinFileEntry.takeOwned({
+    required this.name,
+    required this.path,
+    required Uint8List bytes,
+    this.extension = 'bin',
+    this.baseAddress = 0,
+    this.maxHistoryBytes = defaultMaxHistoryBytes,
+  }) : _savedLength = bytes.length {
+    _initDense(bytes);
+  }
+
+  void _initDense(Uint8List bytes) {
+    _currentRaw = bytes;
     _currentView = _currentRaw.asUnmodifiableView();
     _savedDigest = _digestBytes(_currentRaw);
   }
 
   /// 获取用于异步导出/后台任务的只读快照，同时标记 CoW 保护，
   /// 防止后续原地 `replace` 污染正在写盘的缓冲区。
-  Uint8List takeExportSnapshot() {
-    _sharedWithSnapshot = true;
-    return _currentView;
-  }
+  List<int> takeExportSnapshot() => currentBytes;
 
   void insert(int address, List<int> bytes) {
+    if (bytes.isEmpty) return;
+    if (_currentView case final SparseBytes sparse) {
+      _editSparse(sparse, BinEditOperationType.insert, address, 0, bytes);
+      return;
+    }
     final normalized = _normalizeBytes(bytes);
-    if (normalized.isEmpty) return;
     final updated = _spliceBytes(_currentRaw, address, 0, normalized);
     _commit(
       updated,
@@ -78,6 +108,16 @@ class BinFileEntry {
   }
 
   void replace(int address, List<int> bytes) {
+    if (_currentView case final SparseBytes sparse) {
+      _editSparse(
+        sparse,
+        BinEditOperationType.replace,
+        address,
+        bytes.length,
+        bytes,
+      );
+      return;
+    }
     final normalized = _normalizeBytes(bytes);
     if (address < 0 || address + normalized.length > _currentRaw.length) {
       throw RangeError.range(
@@ -124,6 +164,16 @@ class BinFileEntry {
     if (length <= 0) {
       throw RangeError.value(length, 'length', '删除长度必须大于 0');
     }
+    if (_currentView case final SparseBytes sparse) {
+      _editSparse(
+        sparse,
+        BinEditOperationType.delete,
+        address,
+        length,
+        const [],
+      );
+      return;
+    }
     final updated = _spliceBytes(_currentRaw, address, length, const []);
     final previous = Uint8List.fromList(
       Uint8List.sublistView(_currentRaw, address, address + length),
@@ -141,6 +191,16 @@ class BinFileEntry {
 
   /// 原子替换 `[address, address + deleteLength)` 为 `insertBytes`，记为单条可撤销记录。
   void splice(int address, int deleteLength, List<int> insertBytes) {
+    if (_currentView case final SparseBytes sparse) {
+      _editSparse(
+        sparse,
+        BinEditOperationType.splice,
+        address,
+        deleteLength,
+        insertBytes,
+      );
+      return;
+    }
     final normalized = _normalizeBytes(insertBytes);
     final updated = _spliceBytes(
       _currentRaw,
@@ -162,10 +222,52 @@ class BinFileEntry {
     );
   }
 
+  static SparseBytes _freezeSparse(List<int> bytes) =>
+      bytes is SparseBytes ? bytes : SparseBytes.repeated(bytes.length, bytes);
+
+  void _editSparse(
+    SparseBytes current,
+    BinEditOperationType type,
+    int address,
+    int removed,
+    List<int> bytes,
+  ) {
+    final previous = current.slice(address, address + removed);
+    final inserted = _freezeSparse(bytes);
+    if (previous.sameContent(inserted)) return;
+    final updated = current.splice(address, removed, inserted);
+    _pushHistory(
+      BinEditOperation(
+        type: type,
+        address: address,
+        length: type == BinEditOperationType.delete ? removed : inserted.length,
+        deltaBytes: type == BinEditOperationType.insert ? inserted : previous,
+      ),
+    );
+    _setSparse(updated);
+  }
+
+  void _setSparse(SparseBytes bytes) {
+    _currentView = bytes;
+    _revision++;
+    _dirty = !bytes.sameContent(_savedSparse!);
+  }
+
   void undo() {
     if (_history.isEmpty) return;
     final operation = _history.removeLast();
     _historyBytes -= operation.deltaBytes.length;
+
+    if (_currentView case final SparseBytes sparse) {
+      final removed = operation.type == BinEditOperationType.delete
+          ? 0
+          : operation.length;
+      final inserted = operation.type == BinEditOperationType.insert
+          ? SparseBytes.repeated(0, const [])
+          : operation.deltaBytes as SparseBytes;
+      _setSparse(sparse.splice(operation.address, removed, inserted));
+      return;
+    }
 
     if (operation.type == BinEditOperationType.replace &&
         !_sharedWithSnapshot) {
@@ -214,6 +316,11 @@ class BinFileEntry {
 
   /// 保存导出时的快照；异步写入期间的新编辑仍属于未保存修改。
   void markSaved(List<int> exportedBytes) {
+    if (_currentView case final SparseBytes sparse) {
+      _savedSparse = _freezeSparse(exportedBytes);
+      _dirty = !sparse.sameContent(_savedSparse!);
+      return;
+    }
     if (identical(exportedBytes, _currentView)) {
       _savedLength = _currentRaw.length;
       _savedDigest = _digestBytes(_currentRaw);
@@ -310,12 +417,7 @@ class BinFileEntry {
     }
     final tailStart = address + deleteLength;
     if (tailStart < source.length) {
-      out.setRange(
-        address + insertBytes.length,
-        newLen,
-        source,
-        tailStart,
-      );
+      out.setRange(address + insertBytes.length, newLen, source, tailStart);
     }
     return out;
   }

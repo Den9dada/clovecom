@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 import '../../application/i2c_tool_viewmodel.dart';
 import '../../domain/i2c_register_map.dart';
 import 'i2c_bit_field_row.dart';
@@ -29,7 +30,7 @@ class _I2cRegisterTabState extends State<I2cRegisterTab> {
 
   Future<void> _loadExcel() async {
     final file = await FileDialogs.openFile(
-      filter: const FileDialogFilter('Excel 工作簿', ['xlsx']),
+      filter: FileDialogFilter(context.l10n.ch34xExcelFilter, const ['xlsx']),
     );
     if (file != null && mounted) {
       await context.read<I2cToolViewModel>().loadExcelFile(file.path);
@@ -38,16 +39,17 @@ class _I2cRegisterTabState extends State<I2cRegisterTab> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final vm = context.watch<I2cToolViewModel>();
     final tokens = context.fluentTokens;
 
     if (!vm.hasMapLoaded) {
       return FluentEmptyState(
         icon: FluentAppIcons.table,
-        title: '加载芯片寄存器映射',
-        description: vm.statusMessage ?? '拖入 .xlsx 文件或点击下方按钮加载',
+        title: l10n.ch34xLoadRegMapTitle,
+        description: vm.statusMessage ?? l10n.ch34xLoadRegMapDesc,
         action: FluentButton(
-          label: '加载Excel',
+          label: l10n.ch34xLoadExcel,
           icon: FluentAppIcons.folderOpen,
           variant: FluentButtonVariant.accent,
           onPressed: _loadExcel,
@@ -79,7 +81,7 @@ class _I2cRegisterTabState extends State<I2cRegisterTab> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
               child: FluentButton(
-                label: '加载Excel配置表',
+                label: l10n.ch34xLoadExcelTable,
                 icon: FluentAppIcons.folderOpen,
                 size: FluentButtonSize.sm,
                 expand: true,
@@ -115,7 +117,7 @@ class _I2cRegisterTabState extends State<I2cRegisterTab> {
                       )
                     : Center(
                         child: Text(
-                          '选中寄存器后查看详情',
+                          l10n.ch34xSelectRegDetailHint,
                           style: fluentText(
                             size: FluentFontSizes.bodySm,
                             color: tokens.textSecondary,

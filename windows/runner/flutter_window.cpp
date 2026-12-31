@@ -12,6 +12,7 @@
 
 #include "app_update.h"
 #include "flutter/generated_plugin_registrant.h"
+#include "gpu_selection.h"
 
 namespace {
 
@@ -35,12 +36,6 @@ std::optional<OSVERSIONINFOW> QueryWindowsVersion() {
   info.dwOSVersionInfoSize = sizeof(info);
   if (fn(&info) != 0) return std::nullopt;
   return info;
-}
-
-bool IsWindows10Desktop() {
-  const auto info = QueryWindowsVersion();
-  if (!info.has_value()) return false;
-  return info->dwMajorVersion == 10 && info->dwBuildNumber < 22000;
 }
 
 bool IsWindows11OrLater() {
@@ -166,6 +161,11 @@ bool FlutterWindow::OnCreate() {
   }
 
   RECT frame = GetClientArea();
+  const auto version = QueryWindowsVersion();
+  is_win10_ = version && version->dwMajorVersion == 10 &&
+              version->dwBuildNumber < 22000;
+  GpuSelection gpu;
+  gpu.Configure(project_, is_win10_, version ? version->dwBuildNumber : 0);
 
   // The size here must match the window dimensions to avoid unnecessary surface
   // creation / destruction in the startup path.
@@ -173,14 +173,16 @@ bool FlutterWindow::OnCreate() {
       frame.right - frame.left, frame.bottom - frame.top, project_);
   // Ensure that basic setup of the controller was successful.
   if (!flutter_controller_->engine() || !flutter_controller_->view()) {
+    gpu.CheckActualDevice(nullptr);
     return false;
   }
+  software_rendering_ =
+      gpu.CheckActualDevice(flutter_controller_->engine());
   RegisterPlugins(flutter_controller_->engine());
   serial_ports_ = std::make_unique<SerialPorts>(
       GetHandle(), flutter_controller_->engine()->messenger());
   app_update_channel_ = CreateAppUpdateChannel(
       flutter_controller_->engine()->messenger(), GetHandle());
-  is_win10_ = IsWindows10Desktop();
   is_win11_ = IsWindows11OrLater();
   is_win11_22h2_ = IsWindows11_22H2OrLater();
   child_view_hwnd_ = flutter_controller_->view()->GetNativeWindow();
@@ -192,7 +194,7 @@ bool FlutterWindow::OnCreate() {
     ApplyWin10DwmFrame(GetHandle());
   } else if (is_win11_) {
     ApplyWin11ThemeAttributes(dark_mode_, border_color_bgr_);
-    if (is_win11_22h2_) {
+    if (is_win11_22h2_ && !software_rendering_) {
       ApplyWin11Backdrop();
     }
   }
@@ -203,16 +205,19 @@ bool FlutterWindow::OnCreate() {
           "clovecom/window_backdrop",
           &flutter::StandardMethodCodec::GetInstance());
   window_backdrop_channel_->SetMethodCallHandler(
-      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
-             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
-                 result) {
+      [this](
+          const flutter::MethodCall<flutter::EncodableValue>& call,
+          std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+              result) {
         const std::string& method = call.method_name();
         if (method == "queryCapabilities") {
           flutter::EncodableMap payload;
+          payload[flutter::EncodableValue("softwareRendering")] =
+              flutter::EncodableValue(software_rendering_);
           payload[flutter::EncodableValue("isWindows11")] =
               flutter::EncodableValue(is_win11_);
           payload[flutter::EncodableValue("micaSupported")] =
-              flutter::EncodableValue(is_win11_22h2_);
+              flutter::EncodableValue(is_win11_22h2_ && !software_rendering_);
           result->Success(flutter::EncodableValue(payload));
           return;
         }
@@ -244,7 +249,7 @@ bool FlutterWindow::OnCreate() {
           theme_controlled_by_flutter_ = true;
           if (is_win11_) {
             ApplyWin11ThemeAttributes(dark_mode_, border_color_bgr_);
-            if (is_win11_22h2_) {
+            if (is_win11_22h2_ && !software_rendering_) {
               ApplyWin11Backdrop();
             }
           } else if (HWND hwnd = GetHandle()) {
@@ -276,7 +281,7 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::ApplyWin11Backdrop() {
   HWND hwnd = GetHandle();
-  if (!hwnd || !is_win11_22h2_) return;
+  if (!hwnd || !is_win11_22h2_ || software_rendering_) return;
   const MARGINS margins = {-1, -1, -1, -1};
   DwmExtendFrameIntoClientArea(hwnd, &margins);
   const DWORD backdrop = kDwmsbtMainWindow;
@@ -353,7 +358,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       }
     }
   }
-  if (is_win11_22h2_) {
+  if (is_win11_22h2_ && !software_rendering_) {
     if ((message == WM_SHOWWINDOW && wparam == TRUE) ||
         message == WM_DWMCOMPOSITIONCHANGED) {
       ApplyWin11Backdrop();

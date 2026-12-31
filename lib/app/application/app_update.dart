@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+
+import '../../shared/l10n/l10n.dart';
 import 'package:xml/xml.dart';
 
 const appUpdateFeedUrl =
@@ -203,15 +205,18 @@ enum AppUpdatePhase {
 }
 
 enum AppUpdateInterval {
-  disabled('关闭', null),
-  fiveMinutes('5分钟', Duration(minutes: 5)),
-  sixHours('6小时', Duration(hours: 6)),
-  day('一天', Duration(days: 1)),
-  week('一周', Duration(days: 7));
+  disabled('关闭', 'Off', null),
+  fiveMinutes('5 分钟', '5 min', Duration(minutes: 5)),
+  sixHours('6 小时', '6 hours', Duration(hours: 6)),
+  day('一天', 'Daily', Duration(days: 1)),
+  week('一周', 'Weekly', Duration(days: 7));
 
-  const AppUpdateInterval(this.label, this.duration);
-  final String label;
+  const AppUpdateInterval(this._zhLabel, this._enLabel, this.duration);
+  final String _zhLabel;
+  final String _enLabel;
   final Duration? duration;
+
+  String get label => AppL10n.isZh ? _zhLabel : _enLabel;
 }
 
 /// 应用设置与检查更新弹窗共用一次检查、一次下载和同一份已校验安装包。

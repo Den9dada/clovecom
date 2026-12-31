@@ -1,0 +1,2034 @@
+{
+  "@@locale": "zh",
+  "appTitle": "CloveCOM",
+  "navGroupCommunication": "设备通信",
+  "navGroupTools": "开发工具",
+  "navModuleCommunication": "接口通信",
+  "navModuleCh34x": "CH34x 调试",
+  "navModuleToolbox": "工具箱",
+  "navModuleProtocolEditor": "协议编辑",
+  "navModuleLua": "Lua",
+  "commonOk": "确定",
+  "commonCancel": "取消",
+  "commonClose": "关闭",
+  "commonSave": "保存",
+  "commonDelete": "删除",
+  "commonClear": "清空",
+  "commonReset": "重置",
+  "commonImport": "导入",
+  "commonExport": "导出",
+  "commonRefresh": "刷新",
+  "commonCopy": "复制",
+  "commonCopied": "已复制",
+  "commonSearch": "搜索",
+  "commonRetry": "重试",
+  "commonApply": "应用",
+  "commonCreate": "新建",
+  "commonEdit": "编辑",
+  "commonBrowse": "浏览",
+  "settingsTitle": "设置",
+  "settingsTooltip": "应用设置",
+  "settingsUpdateAvailableSemantics": "有可用更新",
+  "settingsSearchPlaceholder": "搜索设置",
+  "settingsSearchClearTooltip": "清空搜索",
+  "settingsSearchResultsTitle": "搜索结果",
+  "settingsNoMatch": "未找到匹配的设置",
+  "settingsWindowRestoreTooltip": "还原设置窗口",
+  "settingsWindowMaximizeTooltip": "最大化设置窗口",
+  "settingsCloseTooltip": "关闭设置",
+  "settingsNavGeneral": "通用",
+  "settingsNavGeneralKeywords": "通用 语言 界面语言 中文 英文 跟随系统 language locale english chinese general",
+  "settingsNavAppearance": "外观",
+  "settingsNavAppearanceKeywords": "主题 配色 浅色 深色 系统 明暗模式 自定义 导入 导出 JSON theme appearance light dark custom",
+  "settingsNavAbout": "关于",
+  "settingsNavAboutKeywords": "CloveCOM 版本 自动检查更新 间隔 下载 安装 软件更新 链接 更新日志 GitHub 项目主页 about version update changelog",
+  "settingsGeneralGroupLanguage": "语言",
+  "settingsGeneralLanguageTitle": "界面语言",
+  "settingsGeneralLanguageDetail": "切换后即时生效；选择“跟随系统”时，中文系统显示简体中文，其余回退为 English",
+  "settingsLanguageSystem": "跟随系统",
+  "settingsLanguageZh": "简体中文",
+  "settingsLanguageEn": "English",
+  "rttBackendJlinkDll": "J-Link DLL 直连",
+  "rttBackendProbeRs": "probe-rs 多探针",
+  "rttBackendTcpServer": "本地 RTT Server (TCP)",
+  "rttControlBlockModeAuto": "自动扫描 RAM",
+  "rttControlBlockModeRange": "指定扫描区间",
+  "rttControlBlockModeExact": "固定地址",
+  "rttControlBlockModeElf": "从 .elf 符号解析",
+  "luaCategoryInteraction": "交互协议",
+  "luaCategoryGeneral": "通用脚本",
+  "interfaceKindSerial": "串口",
+  "interfaceKindNic": "网卡",
+  "interfaceKindRtt": "RTT 调试",
+  "udpModeUnicast": "单播",
+  "udpModeBroadcast": "广播",
+  "linkStateConnecting": "连接中",
+  "linkStateConnected": "已连接",
+  "linkStateRetrying": "重连中",
+  "linkStateDisconnected": "未连接",
+  "coreErrConnectionIdEmpty": "连接标识不能为空",
+  "coreErrConnectionNameEmpty": "连接名称不能为空",
+  "coreErrFlowControlInvalid": "流控模式无效",
+  "coreErrUdpPeerInvalid": "UDP 固定对端必须包含有效地址和端口",
+  "coreErrSerialConfigInvalid": "串口配置无效",
+  "coreErrNetworkConfigInvalid": "网络地址或端口无效",
+  "coreErrHexParseInvalid": "HEX 格式无效",
+  "coreErrProtocolInUse": "协议正在被运行中的任务使用，无法删除",
+  "windowCollapseNav": "收起导航",
+  "windowExpandNav": "展开导航",
+  "windowResizeNavSemantics": "调整导航栏宽度，双击复位",
+  "windowMinimize": "最小化",
+  "windowMaximize": "最大化",
+  "windowRestore": "还原",
+  "windowClose": "关闭",
+  "dialogBarrierClose": "关闭对话框",
+  "dialogNamePlaceholder": "请输入名称",
+  "themeModeSystem": "跟随系统",
+  "themeModeLight": "浅色",
+  "themeModeDark": "深色",
+  "themeGroupTitle": "主题",
+  "themeModeTitle": "明暗模式",
+  "themeModeDetail": "选择跟随系统时自动同步系统外观",
+  "themeSchemeTitle": "主题方案",
+  "themeSchemeDetail": "设置浅色、深色方案或管理自定义主题",
+  "themeCustomTag": "自定义",
+  "themeLightSection": "浅色主题",
+  "themeDarkSection": "深色主题",
+  "themeImportJson": "导入主题 JSON…",
+  "themeExportTemplate": "导出当前主题模板…",
+  "themeOpenDir": "打开主题目录",
+  "themeReloadCustom": "刷新自定义主题",
+  "themeFileGroupLabel": "Winc 主题配置 (JSON)",
+  "themeImportedWithWarnings": "已导入主题「{name}」（{count} 项字段告警）",
+  "@themeImportedWithWarnings": {
+    "placeholders": {
+      "name": { "type": "String" },
+      "count": { "type": "int" }
+    }
+  },
+  "themeImportedApplied": "已导入并应用主题「{name}」",
+  "@themeImportedApplied": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "themeImportFailed": "导入主题失败：{error}",
+  "@themeImportFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "themeExportedTemplate": "已导出主题模板「{name}」",
+  "@themeExportedTemplate": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "themeExportFailed": "导出主题模板失败：{error}",
+  "@themeExportFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "themeOpenDirFailed": "打开主题目录失败：{error}",
+  "@themeOpenDirFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "themeReloadedWithWarnings": "主题已刷新，存在 {count} 项告警：{first}",
+  "@themeReloadedWithWarnings": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "first": { "type": "String" }
+    }
+  },
+  "themeReloadedSuccess": "自定义主题列表已刷新",
+  "themeTooltipSummary": "外观：{name}（{mode}）",
+  "@themeTooltipSummary": {
+    "placeholders": {
+      "name": { "type": "String" },
+      "mode": { "type": "String" }
+    }
+  },
+  "aboutVersionLabel": "版本 {version}",
+  "@aboutVersionLabel": {
+    "placeholders": {
+      "version": { "type": "String" }
+    }
+  },
+  "aboutGroupUpdates": "更新",
+  "aboutUpdatesUnsupported": "当前环境暂不支持应用更新。",
+  "aboutGroupLinks": "链接",
+  "aboutLinkChangelog": "更新日志",
+  "aboutLinkView": "查看",
+  "aboutOpenLinkFailed": "无法打开链接：{url}",
+  "@aboutOpenLinkFailed": {
+    "placeholders": {
+      "url": { "type": "String" }
+    }
+  },
+  "updateAutoCheckTitle": "自动检查更新",
+  "updateAutoCheckEnabledDetail": "启动时及每隔 {interval} 检查，有新版本时在状态栏提示",
+  "@updateAutoCheckEnabledDetail": {
+    "placeholders": {
+      "interval": { "type": "String" }
+    }
+  },
+  "updateAutoCheckDisabledDetail": "已关闭自动检查，仍可手动检查更新",
+  "updateSoftwareTitle": "软件更新",
+  "updateCheckButton": "检查更新",
+  "updateCheckingButton": "正在检查…",
+  "updateDownloadButton": "下载更新",
+  "updateRestartInstallButton": "重启安装",
+  "updateStatusReady": "版本 {version} 已通过校验，请保存工作后重启安装。",
+  "@updateStatusReady": {
+    "placeholders": {
+      "version": { "type": "String" }
+    }
+  },
+  "updateStatusRestarting": "正在重启并安装版本 {version}…",
+  "@updateStatusRestarting": {
+    "placeholders": {
+      "version": { "type": "String" }
+    }
+  },
+  "updateStatusAvailable": "发现新版本 {version}",
+  "@updateStatusAvailable": {
+    "placeholders": {
+      "version": { "type": "String" }
+    }
+  },
+  "updateStatusDownloading": "正在下载版本 {version}",
+  "@updateStatusDownloading": {
+    "placeholders": {
+      "version": { "type": "String" }
+    }
+  },
+  "updateStatusChecking": "正在检查新版本…",
+  "updateStatusManual": "手动检查 CloveCOM 新版本",
+  "updateStatusNoRelease": "暂无可用的正式发行版。",
+  "updateStatusLatest": "CloveCOM 已是最新版本",
+  "updateIntervalDisabled": "关闭",
+  "updateIntervalFiveMinutes": "5 分钟",
+  "updateIntervalSixHours": "6 小时",
+  "updateIntervalDay": "每天",
+  "updateIntervalWeek": "每周",
+  "updateErrNetwork": "无法连接更新服务，请检查网络后重试。",
+  "updateErrFileSystem": "无法保存更新安装包，请检查磁盘空间和权限后重试。",
+  "updateErrLauncher": "无法启动更新安装程序。",
+  "updateErrUnsupported": "当前环境不支持应用更新。",
+  "updateErrGeneric": "操作失败，请稍后重试。",
+  "updateActionDownloading": "正在下载…",
+  "updateActionDownloadingPercent": "下载 {percent}%",
+  "@updateActionDownloadingPercent": {
+    "placeholders": {
+      "percent": { "type": "int" }
+    }
+  },
+  "updateActionRestart": "重启",
+  "updateActionRestarting": "正在重启…",
+  "updateActionUpdate": "更新",
+  "updateActionRetry": "重试更新",
+  "updateReadyTooltip": "保存工作后点击，退出应用并在后台安装新版，完成后自动重启。",
+  "updateDialogTitle": "检查更新",
+  "updateDialogIntervalTooltip": "定时检查更新间隔",
+  "updateDialogCurrentVersion": "当前版本：{version}",
+  "@updateDialogCurrentVersion": {
+    "placeholders": {
+      "version": { "type": "String" }
+    }
+  },
+  "updateDialogChecking": "正在检查更新…",
+  "updateDialogNoRelease": "当前暂无可用的正式发行版，请稍后再试。",
+  "updateDialogLatest": "当前已是最新版本。",
+  "updateDialogFoundVersion": "发现新版本：{version}",
+  "@updateDialogFoundVersion": {
+    "placeholders": {
+      "version": { "type": "String" }
+    }
+  },
+  "updateDialogDownloadHint": "下载完成后可重启安装更新，请先保存工作。",
+  "updateDialogReadyHint": "安装包已下载并通过校验，等待重启。",
+  "updateDialogRecheck": "重新检查",
+  "commonSelectAll": "全选",
+  "luaDocsTitle": "Lua 文档",
+  "luaDocsTabApi": "API 参考",
+  "luaDocsTabGuide": "编写指南",
+  "luaDocsTabPrompts": "AI 提示词",
+  "luaDocsCloseTooltip": "关闭面板",
+  "luaDocsLoadFailed": "Lua 文档加载失败，请重新打开面板",
+  "luaDocsAllApi": "全部 API 参考",
+  "luaDocsAllGuide": "全部编写指南",
+  "luaDocsAllPrompts": "全部 AI 提示词",
+  "luaDocsIntroApi": "API 约定",
+  "luaDocsIntroGuide": "使用概览",
+  "luaDocsIntroPrompts": "提示词说明",
+  "luaDocsCopyInteractionPromptTooltip": "复制交互协议 AI 提示词",
+  "luaDocsCopyGeneralPromptTooltip": "复制通用脚本 AI 提示词",
+  "luaDocsCopiedPrompt": "已复制{category} AI 提示词",
+  "@luaDocsCopiedPrompt": {
+    "placeholders": {
+      "category": { "type": "String" }
+    }
+  },
+  "luaDocsTransparencyLabel": "透明度",
+  "luaDocsTransparencyTooltip": "拖动或滚轮调节面板透明度，点击“透明度”归零",
+  "editorCollapseReplace": "收起替换",
+  "editorExpandReplace": "展开替换",
+  "editorFindPlaceholder": "查找…",
+  "editorCaseSensitive": "区分大小写",
+  "editorRegex": "正则表达式",
+  "editorPrevMatch": "上一处",
+  "editorNextMatch": "下一处",
+  "editorCloseFind": "关闭查找 (Esc)",
+  "editorReplacePlaceholder": "替换为…",
+  "editorReplace": "替换",
+  "editorReplaceAll": "全部替换",
+  "luaTemplateGeneral": "通用脚本",
+  "luaTemplateInteractionControl": "交互协议 · 普通交互",
+  "luaTemplateInteractionFileSend": "交互协议 · 文件发送",
+  "luaTemplateInteractionFileReceive": "交互协议 · 文件接收",
+  "luaFileFilterLabel": "Lua 脚本",
+  "luaStatusSummary": "Lua 脚本：{interactions} 个交互协议 · {generals} 个通用脚本{suffix}",
+  "@luaStatusSummary": {
+    "placeholders": {
+      "interactions": { "type": "int" },
+      "generals": { "type": "int" },
+      "suffix": { "type": "String" }
+    }
+  },
+  "luaToastInteractionSaved": "交互协议已保存",
+  "luaToastGeneralSaved": "通用脚本已保存",
+  "luaToastValidationStale": "本次校验已失效，请查看当前脚本的校验状态",
+  "luaToastValidationPassed": "校验通过：Lua 语法与脚本头部配置检查通过",
+  "luaToastValidationFailed": "校验未通过：发现 {count} 项问题，详见下方诊断",
+  "@luaToastValidationFailed": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "luaToastValidationError": "无法校验脚本：{error}",
+  "@luaToastValidationError": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "luaToastImportedInteraction": "已识别为交互协议并导入草稿",
+  "luaToastImportedGeneral": "已导入为通用脚本草稿",
+  "luaToastExported": "脚本导出成功",
+  "luaDefaultGeneralName": "新建通用脚本",
+  "luaDefaultControlName": "新建普通交互",
+  "luaDefaultFileSendName": "新建文件发送",
+  "luaDefaultFileReceiveName": "新建文件接收",
+  "luaRenameInteractionTitle": "交互协议名称",
+  "luaRenameGeneralTitle": "通用脚本名称",
+  "luaDeleteInteractionTitle": "删除交互协议",
+  "luaDeleteInteractionConfirm": "交互协议「{name}」正在被引用，删除后引用方将同步清空绑定并提示重新选择，是否继续删除？",
+  "@luaDeleteInteractionConfirm": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "luaDeleteConfirmButton": "删除",
+  "luaNewScript": "新建脚本",
+  "luaImportScript": "导入脚本",
+  "luaImportScriptTooltip": "导入 .lua（自动按头部归类）",
+  "luaExportScript": "导出脚本",
+  "luaExportScriptTooltip": "导出当前脚本",
+  "luaEmptyInteractions": "暂无交互协议",
+  "luaEmptyGenerals": "暂无通用脚本",
+  "luaStateValidating": "校验中",
+  "luaStateRunnable": "可运行",
+  "luaStatePendingValidation": "待校验 / 不可运行",
+  "luaStateReferencedSuffix": " · 已引用",
+  "luaStateRunning": "运行中",
+  "luaStateSyntaxError": "语法错误 ({count})",
+  "@luaStateSyntaxError": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "luaRenameTooltip": "重命名",
+  "luaEmptyWorkspaceTitle": "请选择或新建 Lua 脚本",
+  "luaEmptyWorkspaceDesc": "在左侧选择交互协议或通用脚本开始编辑",
+  "luaRun": "运行",
+  "luaStop": "停止",
+  "luaRunTooltip": "直接运行当前草稿 (F5)",
+  "luaStopTooltip": "停止运行",
+  "luaValidate": "校验",
+  "luaValidating": "校验中…",
+  "luaUndoTooltip": "撤销 (Ctrl+Z)",
+  "luaRedoTooltip": "重做 (Ctrl+Y)",
+  "luaFindReplaceTooltip": "查找与替换 (Ctrl+F)",
+  "luaTabOutput": "输出 ({count})",
+  "@luaTabOutput": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "luaTabDiagnostics": "诊断 ({count})",
+  "@luaTabDiagnostics": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "luaCopyOutputTooltip": "复制输出",
+  "luaCopiedOutputToast": "已复制控制台输出",
+  "luaClearOutputTooltip": "清空输出",
+  "luaExpandPanelTooltip": "展开面板",
+  "luaCollapsePanelTooltip": "收起面板",
+  "luaOutputEmptyHint": "点击上方「运行」(F5) 执行当前通用脚本，输出将显示在此处",
+  "luaDiagnosticsEmptyHint": "未发现语法或配置问题",
+  "protocolStatusSummary": "协议库：{count} 个解析协议",
+  "@protocolStatusSummary": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "protocolDeleteTitle": "删除解析协议",
+  "protocolDeleteReferencedConfirm": "解析协议「{name}」正在被通信会话引用，删除后相关会话将自动恢复默认显示，是否继续删除？",
+  "@protocolDeleteReferencedConfirm": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "protocolJsonFilter": "协议 JSON",
+  "protocolImportSuccess": "协议已导入为新草稿，请保存后生效",
+  "protocolImportFailed": "导入协议失败：{error}",
+  "@protocolImportFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "protocolExportSuccess": "协议导出成功",
+  "protocolExportFailed": "导出协议失败：{error}",
+  "@protocolExportFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "protocolEmptyTitle": "暂无协议",
+  "protocolEmptyDesc": "点击左侧新建或导入解析协议",
+  "protocolListTitle": "协议列表",
+  "protocolNewButton": "新建协议",
+  "protocolImportButton": "导入协议",
+  "protocolExportButton": "导出协议",
+  "protocolTreeEmptyDesc": "点击上方「新建协议」或「导入协议」开始编辑",
+  "protocolNameRequired": "请输入协议名称",
+  "protocolRenameTitle": "重命名协议",
+  "protocolCollapseMessages": "折叠消息列表",
+  "protocolExpandMessages": "展开消息列表",
+  "protocolTagReferenced": "已引用",
+  "protocolNoMessageTitle": "暂无消息类型",
+  "protocolNoMessageDesc": "请点击上方「新增消息」后编辑协议字段结构",
+  "protocolTabFrameStructure": "帧结构",
+  "protocolTabBinaryPreview": "二进制预览",
+  "protocolMessageTypeLabel": "消息类型：{name}",
+  "@protocolMessageTypeLabel": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "protocolAddMessage": "新增消息",
+  "protocolCopyMessage": "复制消息",
+  "protocolRenameMessageTitle": "重命名消息类型",
+  "protocolMessageNameRequired": "请输入消息类型名称",
+  "protocolDeleteMessageTitle": "删除消息类型",
+  "protocolDeleteMessageConfirm": "确认删除「{name}」？此修改将在保存整份协议后生效。",
+  "@protocolDeleteMessageConfirm": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "protocolStatusUnsaved": "未保存",
+  "protocolStatusSaved": "已保存",
+  "protocolDuplicateButton": "复制为副本",
+  "protocolDuplicateSuffix": "{name} 副本",
+  "@protocolDuplicateSuffix": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "protocolDiscardChanges": "丢弃修改",
+  "protocolSaving": "保存中…",
+  "protocolSaveButton": "保存协议",
+  "protocolTestParse": "测试解析",
+  "protocolParseSucceeded": "解析成功",
+  "protocolParseFailed": "解析失败",
+  "protocolTestAllMessages": "整份协议混合测试",
+  "protocolTestSelectedMessage": "所选消息类型测试",
+  "protocolHexTestTitle": "HEX 测试",
+  "protocolGenerateSample": "生成样例",
+  "protocolSampleFrameLabel": "样例帧：",
+  "protocolParseResultSuccess": "解析结果：成功（{count} 帧）",
+  "@protocolParseResultSuccess": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "protocolParseResultFailed": "解析结果：失败（{count} 错误）",
+  "@protocolParseResultFailed": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "protocolFrameSummary": "第 {index} 帧 · {type} · {bytes} 字节",
+  "@protocolFrameSummary": {
+    "placeholders": {
+      "index": { "type": "int" },
+      "type": { "type": "String" },
+      "bytes": { "type": "int" }
+    }
+  },
+  "protocolAllFixedLength": "全部定长",
+  "protocolFieldOffsetDetail": "{name}：偏移 {offset}，长度 {size} B，值 {value}",
+  "@protocolFieldOffsetDetail": {
+    "placeholders": {
+      "name": { "type": "String" },
+      "offset": { "type": "int" },
+      "size": { "type": "int" },
+      "value": { "type": "String" }
+    }
+  },
+  "protocolFieldLibraryTitle": "字段库",
+  "protocolFieldLibraryHint": "点击字段添加到当前消息",
+  "protocolFieldLibraryExpand": "展开字段库",
+  "protocolFieldLibraryCollapse": "折叠字段库",
+  "protocolFieldGroupBasic": "基础类型",
+  "protocolFieldGroupProtocol": "协议字段",
+  "protocolFieldAddFailed": "字段添加失败：{error}",
+  "@protocolFieldAddFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "protocolRoleHeader": "帧头",
+  "protocolRoleFrameId": "帧标识",
+  "protocolRoleLength": "长度",
+  "protocolRoleData": "数据",
+  "protocolRoleChecksum": "校验",
+  "protocolRoleTail": "帧尾",
+  "protocolRoleSkip": "跳过",
+  "protocolTypeUint": "无符号整数",
+  "protocolTypeSint": "有符号整数",
+  "protocolTypeFloat": "浮点数",
+  "protocolTypeBytes": "字节数据",
+  "protocolFieldAttrHeader": "{label} 字段属性",
+  "@protocolFieldAttrHeader": {
+    "placeholders": {
+      "label": { "type": "String" }
+    }
+  },
+  "protocolFieldDefaultName": "默认名称：{name}",
+  "@protocolFieldDefaultName": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "protocolFieldRoleValue": "角色：{role}",
+  "@protocolFieldRoleValue": {
+    "placeholders": {
+      "role": { "type": "String" }
+    }
+  },
+  "protocolFieldDataTypeValue": "数据类型：{type}",
+  "@protocolFieldDataTypeValue": {
+    "placeholders": {
+      "type": { "type": "String" }
+    }
+  },
+  "protocolFieldSizeValue": "长度：{size} 字节",
+  "@protocolFieldSizeValue": {
+    "placeholders": {
+      "size": { "type": "int" }
+    }
+  },
+  "protocolFieldEndianValue": "字节序：{endian}",
+  "@protocolFieldEndianValue": {
+    "placeholders": {
+      "endian": { "type": "String" }
+    }
+  },
+  "protocolEndianLittle": "小端",
+  "protocolEndianBig": "大端",
+  "protocolFieldScaleBiasValue": "缩放：{scale}，偏移：{bias}",
+  "@protocolFieldScaleBiasValue": {
+    "placeholders": {
+      "scale": { "type": "String" },
+      "bias": { "type": "String" }
+    }
+  },
+  "protocolFieldFixedBytesValue": "固定字节：{hex}",
+  "@protocolFieldFixedBytesValue": {
+    "placeholders": {
+      "hex": { "type": "String" }
+    }
+  },
+  "protocolFieldPositionValue": "定位方式：{mode}",
+  "@protocolFieldPositionValue": {
+    "placeholders": {
+      "mode": { "type": "String" }
+    }
+  },
+  "protocolPositionFromEnd": "从帧末尾定位",
+  "protocolPositionSequential": "按字段顺序定位",
+  "protocolFieldSemanticValue": "领域映射：{semantic}",
+  "@protocolFieldSemanticValue": {
+    "placeholders": {
+      "semantic": { "type": "String" }
+    }
+  },
+  "protocolSelectFieldHint": "选择字段查看属性",
+  "protocolFieldPropertiesTitle": "字段属性",
+  "protocolByteOffsetPending": "待完善",
+  "protocolByteOffsetValue": "字节偏移：{offset}",
+  "@protocolByteOffsetValue": {
+    "placeholders": {
+      "offset": { "type": "String" }
+    }
+  },
+  "protocolFieldNameLabel": "字段名称",
+  "protocolDataTypeLabel": "数据类型",
+  "protocolFieldRoleLabel": "字段角色",
+  "protocolLengthBytesLabel": "长度（字节）",
+  "protocolAutoLengthValue": "自动长度：{formula}",
+  "@protocolAutoLengthValue": {
+    "placeholders": {
+      "formula": { "type": "String" }
+    }
+  },
+  "protocolSampleValueLabel": "样例值",
+  "protocolFixedBytesHexLabel": "固定字节 (HEX)",
+  "protocolEndianLabel": "字节序",
+  "protocolScaleLabel": "缩放",
+  "protocolBiasLabel": "偏移量",
+  "protocolDescriptionLabel": "描述",
+  "protocolCoverageNoAuto": "无需自动计算（全部定长）",
+  "protocolCoverageTitle": "长度覆盖范围",
+  "protocolCoverageStart": "覆盖起始字段",
+  "protocolCoverageEnd": "覆盖结束字段",
+  "protocolCoverageAutoField": "自动长度字段（bytes，可选）",
+  "protocolCoverageHint": "全部定长时无需自动计算；选择一个变长数据段后，其类型设为 bytes，长度由 Length 减去范围内其余字段长度得到。样例值填写 HEX 字节。",
+  "protocolCoverageRemove": "移除覆盖规则",
+  "protocolSettingsTitle": "协议设置",
+  "protocolFrameTypeLabel": "帧类型",
+  "protocolFrameTypeFixed": "固定长度",
+  "protocolFrameTypeLength": "长度字段",
+  "protocolFrameTypeTail": "帧尾定界",
+  "protocolFrameTypeCoverage": "按长度覆盖范围确定帧长",
+  "protocolLengthFieldLabel": "长度字段",
+  "protocolLengthMultiplierLabel": "长度乘数",
+  "protocolLengthAdjustmentLabel": "长度调整",
+  "protocolCoverageConfigHint": "选中 length 字段配置各自的覆盖范围；其他字段保持固定长度。",
+  "protocolRemoveCoverageTooltip": "移除 {field} 覆盖规则",
+  "@protocolRemoveCoverageTooltip": {
+    "placeholders": {
+      "field": { "type": "String" }
+    }
+  },
+  "protocolMaxFrameLengthLabel": "最大帧长（字节）",
+  "protocolChecksumRuleLabel": "校验规则",
+  "protocolChecksumNone": "无",
+  "protocolStructureEmptyTitle": "从左侧字段库点击添加字段",
+  "protocolStructureHeader": "字段结构（{count}）",
+  "@protocolStructureHeader": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "protocolAddFieldButton": "添加字段",
+  "protocolDragReorderTooltip": "拖拽调整字段顺序",
+  "protocolMoveUpTooltip": "上移",
+  "protocolMoveDownTooltip": "下移",
+  "toolboxToolBinLink": "BIN 拼接",
+  "toolboxToolCrc": "CRC 计算",
+  "toolboxFilePoolTitle": "文件列表",
+  "toolboxFilePoolCount": "文件列表 ({count})",
+  "@toolboxFilePoolCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "toolboxFilePoolOpenTooltip": "打开悬浮文件列表",
+  "toolboxFilePoolCloseTooltip": "收起悬浮文件列表",
+  "toolboxFilePoolCollapseTooltip": "收起文件列表",
+  "toolboxFilePoolAddTooltip": "添加文件到列表",
+  "toolboxFilePoolClearTooltip": "清空文件列表",
+  "toolboxFilePoolHint": "双击载入当前页：{tool}",
+  "@toolboxFilePoolHint": {
+    "placeholders": {
+      "tool": { "type": "String" }
+    }
+  },
+  "toolboxFilePoolFilterPlaceholder": "筛选文件名或路径…",
+  "toolboxFilePoolEmpty": "拖入任意文件到此页，或点击右上角 + 添加",
+  "toolboxFilePoolNoMatch": "无匹配文件",
+  "toolboxFilePoolDropBanner": "松开以收入文件列表并载入「{tool}」",
+  "@toolboxFilePoolDropBanner": {
+    "placeholders": {
+      "tool": { "type": "String" }
+    }
+  },
+  "toolboxFilePoolIsolationHint": "各工具工作区彼此隔离，可在右侧文件列表中双击复用",
+  "toolboxFilePoolPartialUnsupported": "已收入右侧文件列表；另有 {count} 个文件不适用于「{tool}」",
+  "@toolboxFilePoolPartialUnsupported": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "tool": { "type": "String" }
+    }
+  },
+  "toolboxFilePoolAllUnsupported": "已收入右侧文件列表；「{tool}」不支持所拖入的文件格式",
+  "@toolboxFilePoolAllUnsupported": {
+    "placeholders": {
+      "tool": { "type": "String" }
+    }
+  },
+  "toolboxFileEntryUnsupported": "「{name}」不适用于「{tool}」",
+  "@toolboxFileEntryUnsupported": {
+    "placeholders": {
+      "name": { "type": "String" },
+      "tool": { "type": "String" }
+    }
+  },
+  "toolboxFileEntryLoadTooltip": "{path}\n双击载入「{tool}」",
+  "@toolboxFileEntryLoadTooltip": {
+    "placeholders": {
+      "path": { "type": "String" },
+      "tool": { "type": "String" }
+    }
+  },
+  "toolboxFileEntryUnsupportedTooltip": "{path}\n当前页「{tool}」不支持此扩展名",
+  "@toolboxFileEntryUnsupportedTooltip": {
+    "placeholders": {
+      "path": { "type": "String" },
+      "tool": { "type": "String" }
+    }
+  },
+  "toolboxFileEntryNotApplicable": "{size} · 不适用",
+  "@toolboxFileEntryNotApplicable": {
+    "placeholders": {
+      "size": { "type": "String" }
+    }
+  },
+  "toolboxFileEntryLoadAction": "载入到「{tool}」",
+  "@toolboxFileEntryLoadAction": {
+    "placeholders": {
+      "tool": { "type": "String" }
+    }
+  },
+  "toolboxFileEntryRemoveTooltip": "从列表移除",
+  "toolboxTabCloseTooltip": "关闭标签",
+  "toolboxErrorCloseTooltip": "关闭错误提示",
+  "toolboxDropChooseFile": "选择文件",
+  "toolboxDropSupportedFiles": "支持的文件",
+  "toolboxDropIgnoredUnsupported": "包含不支持的文件类型，已忽略",
+  "toolboxHexViewerEmpty": "拖入或导入文件后显示 HEX/ASCII 数据",
+  "binLinkStatusOverlap": "{count} 个段 | {used} | 检测到重叠",
+  "@binLinkStatusOverlap": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "used": { "type": "String" }
+    }
+  },
+  "binLinkStatusNormal": "{count} 个段 | {used}",
+  "@binLinkStatusNormal": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "used": { "type": "String" }
+    }
+  },
+  "binLinkStatusPaddingSuffix": " | 填充 {padding}",
+  "@binLinkStatusPaddingSuffix": {
+    "placeholders": {
+      "padding": { "type": "String" }
+    }
+  },
+  "binLinkStatusReady": "就绪 — 拖入或打开 BIN 文件",
+  "binLinkCustomFillTitle": "自定义填充值",
+  "binLinkCustomFillPlaceholder": "输入单字节 HEX 值，如 FF",
+  "binLinkFileFilter": "BIN 文件",
+  "binLinkOverwriteTag": "{name} [覆盖]",
+  "@binLinkOverwriteTag": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "binLinkPaddingLabel": "填充 {amount}",
+  "@binLinkPaddingLabel": {
+    "placeholders": {
+      "amount": { "type": "String" }
+    }
+  },
+  "binLinkPaddingHexLabel": "填充 {count} B ({hex})",
+  "@binLinkPaddingHexLabel": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "hex": { "type": "String" }
+    }
+  },
+  "binLinkMinimapJump": "跳转至 {label}",
+  "@binLinkMinimapJump": {
+    "placeholders": {
+      "label": { "type": "String" }
+    }
+  },
+  "binLinkDropHint": "拖放 BIN 文件到此处导入",
+  "binLinkImportBin": "导入 BIN",
+  "binLinkAddSegment": "新增数据段",
+  "binLinkAutoArrange": "自动排列",
+  "binLinkCheckConflict": "检查冲突",
+  "binLinkExportBin": "导出 BIN",
+  "binLinkFillPrefix": "填充：",
+  "binLinkActionsTooltip": "操作",
+  "binLinkCustomFillOption": "自定义…",
+  "binLinkStateError": "错误",
+  "binLinkStateReady": "就绪",
+  "binLinkStatusSegments": "分段：{enabled}/{total}",
+  "@binLinkStatusSegments": {
+    "placeholders": {
+      "enabled": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "binLinkStatusUsed": "已用：{used}",
+  "@binLinkStatusUsed": {
+    "placeholders": {
+      "used": { "type": "String" }
+    }
+  },
+  "binLinkStatusPadding": "填充：{padding}",
+  "@binLinkStatusPadding": {
+    "placeholders": {
+      "padding": { "type": "String" }
+    }
+  },
+  "binLinkConflictDetected": "检测到重叠",
+  "binLinkNoConflict": "无冲突",
+  "binLinkNoEnabledSegments": "暂无启用的分段",
+  "binLinkEmptyListTitle": "尚未添加片段",
+  "binLinkEmptyListDesc": "点击顶部「导入 BIN」或拖入文件",
+  "binLinkAlignNone": "无",
+  "binLinkTagSize": "大小",
+  "binLinkTagFill": "填充",
+  "binLinkOverlapWith": "与 {name} 重叠",
+  "@binLinkOverlapWith": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "binLinkHexInputPlaceholder": "输入 HEX 数据，如：48 65 6C 6C 6F",
+  "binLinkToggleDisable": "点击禁用",
+  "binLinkToggleEnable": "点击启用",
+  "binLinkAddressLabel": "地址",
+  "binLinkAddressLockedTooltip": "已锁定地址（点击解锁）",
+  "binLinkAddressUnlockTooltip": "锁定地址（自动排列/拖拽排序时保持不变）",
+  "binLinkAlignLabel": "对齐",
+  "binLinkAlignDisabledPlaceholder": "不对齐",
+  "binLinkAlignPlaceholder": "无 / 4K",
+  "binLinkAlignOverwriteTooltip": "覆盖模式不参与对齐填充",
+  "binLinkAlignSelectTooltip": "选择对齐挡位（亦支持直接输入，如 4K / 0x1000）",
+  "binLinkDeleteSegmentTooltip": "删除片段",
+  "binLinkModeOverwriteTooltip": "当前：覆盖模式（允许与已有片段重合，点击切换为插入）",
+  "binLinkModeInsertTooltip": "当前：插入模式（独立占用地址，点击切换为覆盖）",
+  "binLinkModeOverwrite": "覆盖",
+  "binLinkModeInsert": "插入",
+  "crcStatusReady": "就绪 — 拖入或打开文件",
+  "crcStatusNoSelection": "未选中文件",
+  "crcFilePreview": "文件预览：{selected} / {total} 个文件 · {size}",
+  "@crcFilePreview": {
+    "placeholders": {
+      "selected": { "type": "int" },
+      "total": { "type": "int" },
+      "size": { "type": "String" }
+    }
+  },
+  "crcDataInputTitle": "数据输入",
+  "crcInputModeFile": "文件",
+  "crcHexPlaceholder": "例如：31 32 33 34",
+  "crcAsciiPlaceholder": "例如：hello world",
+  "crcImportFilesTitle": "导入文件",
+  "crcImportFilesSubtitle": "拖入或点击选择文件，计算 CRC（支持多选）",
+  "crcParamsTitle": "CRC 参数",
+  "crcPresetModel": "预设模型",
+  "crcCustomModel": "自定义",
+  "crcParamWidth": "宽度 WIDTH",
+  "crcParamPoly": "多项式 POLY (HEX)",
+  "crcParamInit": "初始值 INIT (HEX)",
+  "crcParamXorOut": "结果异或值 XOROUT (HEX)",
+  "crcParamRefIn": "输入数据反转 REFIN",
+  "crcParamRefOut": "输出数据反转 REFOUT",
+  "crcPresetListTooltip": "查看 CRC 参数模型列表",
+  "crcPresetListTitle": "CRC 参数模型列表",
+  "crcDocTitle": "CRC 参数说明",
+  "crcDocIntro": "CRC（循环冗余校验，Cyclic Redundancy Check）是数据通信中最常用的检错校验算法，支持任意长度的数据域与校验位宽。发送端对数据执行多项式除法并将余数附加到帧尾，接收端按相同参数复算比对，以验证传输完整性。",
+  "crcDocModelHeading": "参数模型定义：",
+  "crcDocName": "NAME：参数模型名称。",
+  "crcDocWidth": "WIDTH：校验位宽（CRC 比特数）。",
+  "crcDocPoly": "POLY：生成多项式简写（HEX 表示）。例如 CRC-32 为 0x04C11DB7，省略最高位“1”，完整生成多项式为 0x104C11DB7。",
+  "crcDocInit": "INIT：算法开始时 CRC 寄存器的初始值（HEX 表示）。",
+  "crcDocRefIn": "REFIN：输入数据的每个字节是否按位反转（True / False）。",
+  "crcDocRefOut": "REFOUT：计算完成后、异或输出前，结果是否按位反转（True / False）。",
+  "crcDocXorOut": "XOROUT：计算结果与此值异或后得到最终 CRC 值。",
+  "crcTableColName": "名称",
+  "crcTableColWidth": "宽度",
+  "crcTableColPoly": "多项式 (POLY)",
+  "crcTableColInit": "初始值 (INIT)",
+  "crcTableColXorOut": "异或值 (XOROUT)",
+  "crcTableColRefIn": "输入反转",
+  "crcTableColRefOut": "输出反转",
+  "crcPolyPlaceholder": "例如：8005",
+  "crcInitPlaceholder": "例如：FFFF",
+  "crcXorOutPlaceholder": "例如：0000",
+  "crcResultTitle": "计算结果",
+  "crcCalculating": "正在计算 CRC…",
+  "crcInputPrompt": "请输入数据",
+  "crcCannotCalculate": "无法计算（请检查输入）",
+  "crcByteLength": "字节长度：{count} 字节",
+  "@crcByteLength": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "crcRemoveFileTooltip": "移除",
+  "hxeStatusFiles": "{count} 个文件 · {name} · {size}{unsaved}",
+  "@hxeStatusFiles": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "name": { "type": "String" },
+      "size": { "type": "String" },
+      "unsaved": { "type": "String" }
+    }
+  },
+  "hxeStatusUnsavedSuffix": " · 未保存",
+  "hxeStatusReady": "就绪 — 拖入 HEX/BIN 文件或在右侧文件列表中双击载入",
+  "hxeCopiedOffset": "已复制当前位置：0x{offset}",
+  "@hxeCopiedOffset": {
+    "placeholders": {
+      "offset": { "type": "String" }
+    }
+  },
+  "hxeClipboardEmpty": "剪贴板为空，无法粘贴",
+  "hxeNoFiles": "请先导入 HEX/BIN 文件",
+  "hxeExportBusy": "正在导出文件，请稍后再试",
+  "hxeChooseFolder": "选择批量导出目录",
+  "hxeExistingFiles": "以下文件已存在",
+  "hxeOverwriteAll": "全部覆盖",
+  "hxeSkipExisting": "跳过已有文件",
+  "hxeExportReport": "导出结果",
+  "hxeExportCounts": "成功 {saved} 份，失败 {failed} 份，跳过 {skipped} 份",
+  "@hxeExportCounts": {"placeholders":{"saved":{"type":"int"},"failed":{"type":"int"},"skipped":{"type":"int"}}},
+  "hxePreflightFailed": "导出预检未通过，未写入任何文件",
+  "hxeTargetCollision": "多份文档指向同一个目标文件",
+  "hxeDestinationChanged": "确认后目标文件已变化，未覆盖",
+  "hxeUnifiedAddress": "统一指定起始地址",
+  "hxeOriginalBases": "默认沿用各文件原始基址，BIN 文件从 0 开始。",
+  "hxeInvalidAddress": "请输入有效的起始地址，导出范围不得超过 0xFFFFFFFF。",
+  "hxeExportHexTitle": "导出 HEX - 起始地址",
+  "hxeBatchExportHexTitle": "批量导出 HEX - 起始地址",
+  "hxeExportHexDesc": "设置 HEX 文件的起始地址（偏移量）",
+  "hxeSkipAddressHoles": "跳过地址空洞",
+  "hxeAddressHoleLegend": "地址空洞",
+  "hxeAddressHoleTooltip": "空洞中的 FF 仅用于占位。文件原有的 FF 属于有效数据，和其他字节显示一致。",
+  "hxeSkipAddressHolesHint": "默认用 FF 填满地址空洞。勾选后跳过所有空洞（含首尾），保留全部有效数据，包括原有的 FF。",
+  "hxeNoAddressHolesHint": "当前文件没有地址空洞。所有字节（包括 FF）都是有效数据，导出时会保留。",
+  "hxeBinNoAddressHolesHint": "BIN 文件的地址连续，没有可跳过的空洞。导出时会保留所有字节，包括 FF。",
+  "hxeBatchNoAddressHolesHint": "本次导出的文件都没有地址空洞。导出时会保留所有字节，包括 FF。",
+  "hxeStartAddressLabel": "起始地址",
+  "hxeStartAddressPlaceholder": "支持十六进制 (0x…) 或十进制",
+  "hxeTabTooltip": "{path}\n{size}{unsaved}",
+  "@hxeTabTooltip": {
+    "placeholders": {
+      "path": { "type": "String" },
+      "size": { "type": "String" },
+      "unsaved": { "type": "String" }
+    }
+  },
+  "hxeUnsavedChangesSuffix": " · 未保存修改",
+  "binMenuUndo": "撤销",
+  "binMenuCut": "剪切",
+  "binMenuCopy": "复制",
+  "binMenuPasteInsert": "插入式粘贴",
+  "binMenuPasteOverwrite": "覆盖式粘贴",
+  "binMenuDelete": "删除",
+  "binMenuFillSelection": "填充选区…",
+  "binMenuSelectRange": "选择范围…",
+  "binMenuSelectAll": "全选",
+  "binMenuCopyOffset": "复制当前位置",
+  "binMenuExportBin": "导出 BIN",
+  "binMenuExportHex": "导出 HEX…",
+  "binMenuBatchExportBin": "批量导出 BIN",
+  "binMenuBatchExportHex": "批量导出 HEX…",
+  "binFillErrRandomRange": "第 {pass} 次随机字节范围必须为整数（0 - 255）",
+  "@binFillErrRandomRange": {
+    "placeholders": {
+      "pass": { "type": "int" }
+    }
+  },
+  "binFillDialogTitle": "填充选区（{bytes} B）",
+  "@binFillDialogTitle": {
+    "placeholders": {
+      "bytes": { "type": "int" }
+    }
+  },
+  "binFillPassesTitle": "次数",
+  "binFillPassLabel": "第 {index} 次",
+  "@binFillPassLabel": {
+    "placeholders": {
+      "index": { "type": "int" }
+    }
+  },
+  "binFillAdd": "添加",
+  "binFillOverwriteContent": "覆写内容",
+  "binFillHexLabel": "HEX 值：",
+  "binFillHexPlaceholder": "如 00 或 DE AD",
+  "binFillRandomLabel": "随机字节：",
+  "binFillRangeDecimal": "范围（十进制）：",
+  "binFillPresetsTitle": "预置覆写方法",
+  "binFillPresetZero": "写入零字节",
+  "binFillPresetDod": "国防部标准 (DoD)",
+  "binRangeErrEmpty": "当前数据为空，无法选择范围",
+  "binRangeErrStartInvalid": "起始位置格式无效",
+  "binRangeErrEndBeforeStart": "终止位置必须大于等于起始位置",
+  "binRangeErrLengthPositive": "长度必须大于 0",
+  "binRangeErrOutOfBounds": "范围超出数据边界（有效偏移 0 - {maxOffset}）",
+  "@binRangeErrOutOfBounds": {
+    "placeholders": {
+      "maxOffset": { "type": "String" }
+    }
+  },
+  "binRangeDialogTitle": "选择范围",
+  "binRangeStartLabel": "起始位置：",
+  "binRangeEndLabel": "终止位置：",
+  "binRangeLengthLabel": "长度：",
+  "binRangeRadixHex": "十六进制",
+  "binRangeRadixDec": "十进制",
+  "binRangeRadixOct": "八进制",
+  "ch34xDropHint": "松开以加载寄存器映射",
+  "ch34xDropFormatHint": "支持 .xlsx 格式",
+  "ch34xDriverNotLoaded": "CH341 驱动未加载",
+  "ch34xConnectedDevice": "已连接 {device}",
+  "@ch34xConnectedDevice": {
+    "placeholders": {
+      "device": { "type": "String" }
+    }
+  },
+  "ch34xReadyWithDevices": "就绪 — {count} 个设备可用",
+  "@ch34xReadyWithDevices": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "ch34xReadyNoDevice": "就绪 — 未检测到设备",
+  "ch34xTabRegister": "寄存器",
+  "ch34xTabNewRegister": "新建寄存器",
+  "ch34xTabTransform": "总线读写",
+  "ch34xInfoInterface": "接口",
+  "ch34xInfoDeviceAddr": "设备地址",
+  "ch34xInfoSpeed": "速率",
+  "ch34xInfoBaseAddr": "基地址",
+  "ch34xInfoByteOrder": "字节序",
+  "ch34xInfoRegCount": "寄存器数",
+  "ch34xRegCountValue": "{count} 个",
+  "@ch34xRegCountValue": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "ch34xNoDeviceDetected": "未检测到 CH341 设备",
+  "ch34xRefreshDevicesTooltip": "刷新设备列表",
+  "ch34xI2cSpeedPlaceholder": "I2C 速率",
+  "ch34xDisconnect": "断开",
+  "ch34xConnecting": "连接中…",
+  "ch34xConnect": "连接",
+  "ch34xOpLogTitle": "操作日志",
+  "ch34xClearLogTooltip": "清空日志",
+  "ch34xOpLogEmptyTitle": "暂无操作日志",
+  "ch34xOpLogEmptyDesc": "执行读取或写入寄存器后将在此记录",
+  "ch34xExcelFilter": "Excel 工作簿",
+  "ch34xNoRegSelectedTitle": "未选择寄存器",
+  "ch34xNoRegSelectedDesc": "从列表选择或新建寄存器后编辑位域定义",
+  "ch34xChipConfigTitle": "芯片配置",
+  "ch34xExportExcel": "导出 Excel",
+  "ch34xFieldModuleName": "模块名称",
+  "ch34xFieldVersion": "版本",
+  "ch34xFieldInterfaceType": "接口类型",
+  "ch34xFieldSpeedKhz": "速率 (kHz)",
+  "ch34xDeselectAll": "取消全选",
+  "ch34xAddRegister": "添加寄存器",
+  "ch34xDeleteCount": "删除 ({count})",
+  "@ch34xDeleteCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "ch34xBitWidthLabel": "位宽",
+  "ch34xRegEditTitle": "寄存器编辑",
+  "ch34xDeleteRegisterTooltip": "删除寄存器",
+  "ch34xFieldRegName": "寄存器名称",
+  "ch34xFieldOffsetHex": "偏移 (HEX)",
+  "ch34xBitFieldSectionTitle": "位域定义",
+  "ch34xAddBitField": "+ 添加位域",
+  "ch34xBitFieldFull": "位域已满",
+  "ch34xNoBitFieldHint": "暂无位域，点击添加",
+  "ch34xFieldName": "名称",
+  "ch34xFieldHighBit": "高位",
+  "ch34xFieldLowBit": "低位",
+  "ch34xFieldDescription": "描述",
+  "ch34xRemoveBitFieldTooltip": "移除位域",
+  "ch34xReadAll": "全部读取",
+  "ch34xWriteAll": "全部写入",
+  "ch34xRegModifiedUnsaved": "已修改（未写入）",
+  "ch34xDefaultValue": "默认值",
+  "ch34xRead": "读取",
+  "ch34xWrite": "写入",
+  "ch34xLoadRegMapTitle": "加载芯片寄存器映射",
+  "ch34xLoadRegMapDesc": "拖入 .xlsx 文件或点击下方按钮加载",
+  "ch34xLoadExcel": "加载 Excel",
+  "ch34xLoadExcelTable": "加载 Excel 配置表",
+  "ch34xSelectRegDetailHint": "选中寄存器后查看详情",
+  "ch34xI2cConfigTitle": "I2C 通信配置",
+  "ch34xFieldRegAddr": "寄存器地址",
+  "ch34xFieldReadLength": "读取长度",
+  "ch34xWriteDataHexLabel": "写入数据 (HEX)",
+  "ch34xWriteDataHexPlaceholder": "例如：1A FF 00",
+  "ch34xBusScanTitle": "I2C 设备探测",
+  "ch34xStartScan": "开始扫描",
+  "ch34xScanningProgress": "扫描中… {progress}/128",
+  "@ch34xScanningProgress": {
+    "placeholders": {
+      "progress": { "type": "int" }
+    }
+  },
+  "ch34xFoundDevices": "发现 {count} 个设备",
+  "@ch34xFoundDevices": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "ch34xCommLogTitle": "通信日志",
+  "ch34xWaitingOp": "等待操作…",
+  "commStatusSummary": "接口通信 · {open} 个会话 · {connected} 个连接已打开",
+  "@commStatusSummary": {
+    "placeholders": {
+      "open": { "type": "int" },
+      "connected": { "type": "int" }
+    }
+  },
+  "commNoRecordsToLocate": "当前会话暂无可定位的数据记录",
+  "commResizeSendBarSemantics": "调整发送区高度，双击复位",
+  "commResizeSidebarSemantics": "调整会话栏宽度，双击复位",
+  "commExpandSessionListTooltip": "展开会话列表",
+  "commExitFocusTooltip": "退出专注模式 (F11)",
+  "commResizeGroupSemantics": "调整会话组比例，双击复位",
+  "commNewSessionTooltip": "新建会话",
+  "commNoOpenSessionTitle": "未打开通信会话",
+  "commNoOpenSessionDesc": "双击右侧会话列表中的会话以打开",
+  "commPhaseOpen": "已连接",
+  "commPhaseOpening": "正在连接",
+  "commPhaseReconnecting": "正在重新连接",
+  "commPhaseListening": "等待 TCP 客户端连接",
+  "commPhaseDisconnecting": "正在断开",
+  "commPhaseDisconnectFailed": "断开失败",
+  "commPhaseFailed": "连接失败",
+  "commPhaseReleasing": "正在释放连接资源",
+  "commPhaseClosed": "未连接",
+  "commCloseTabTooltip": "关闭 {title}",
+  "@commCloseTabTooltip": {
+    "placeholders": {
+      "title": { "type": "String" }
+    }
+  },
+  "commSidebarTabSessions": "会话",
+  "commSidebarTabQuickCommands": "快捷指令",
+  "commSidebarPanelOptionsTooltip": "面板选项",
+  "commSidebarSplit": "拆分",
+  "commSidebarUnsplit": "取消拆分",
+  "commSidebarClosePane": "关闭当前窗口",
+  "commCollapseSessionListTooltip": "折叠会话列表",
+  "commResizeToolHeightSemantics": "调整工具区域高度，双击复位",
+  "commDropSplitLeft": "拆分到左侧",
+  "commDropSplitRight": "拆分到右侧",
+  "commDropSplitTop": "拆分到上方",
+  "commDropSplitBottom": "拆分到下方",
+  "commDropMergeTabs": "合并到标签页",
+  "commActionNewSession": "新建会话",
+  "commActionOpenSession": "打开会话",
+  "commActionDuplicateSession": "复制会话",
+  "commActionDeleteSession": "删除会话",
+  "commActionSessionConfig": "会话配置",
+  "commDuplicateNameSuffix": "{name}（副本）",
+  "@commDuplicateNameSuffix": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "commErrColorFormat": "请输入六位十六进制颜色，例如 #3A78D4",
+  "commErrSessionDeleted": "会话已删除",
+  "commErrSessionChanged": "会话配置已变更，请重新打开",
+  "commEditDisconnectHint": "请在会话中断开连接后再编辑。",
+  "commFilterPlaceholder": "筛选",
+  "commClearFilterSemantics": "清空筛选",
+  "commToolbarConnectedTooltip": "已连接 · 点击断开",
+  "commToolbarReconnectingTooltip": "已断开（{detail}）· 点击停止",
+  "@commToolbarReconnectingTooltip": {
+    "placeholders": {
+      "detail": { "type": "String" }
+    }
+  },
+  "commToolbarConnectingTooltip": "正在连接 · 点击取消",
+  "commToolbarListeningTooltip": "正在监听 · 点击停止",
+  "commToolbarDisconnectedTooltip": "未连接 · 点击连接",
+  "commToolbarTrafficTooltip": "接收 {rxBytes} B ({rxPackets} 次) · 发送 {txBytes} B ({txPackets} 次){chartHint}",
+  "@commToolbarTrafficTooltip": {
+    "placeholders": {
+      "rxBytes": { "type": "int" },
+      "rxPackets": { "type": "int" },
+      "txBytes": { "type": "int" },
+      "txPackets": { "type": "int" },
+      "chartHint": { "type": "String" }
+    }
+  },
+  "commToolbarTrafficCloseHint": " · 点击关闭流量统计图表",
+  "commToolbarTrafficOpenHint": " · 点击查看流量统计图表",
+  "commToolbarCloseChartSemantics": "关闭流量统计图表",
+  "commToolbarOpenChartSemantics": "查看流量统计图表",
+  "commModeDebug": "调试",
+  "commModeTerminal": "终端",
+  "commSearchCloseTooltip": "关闭查找",
+  "commHistoryWriteErrorToast": "{error}。请检查磁盘空间和写入权限，再右键选择「恢复记录」。",
+  "@commHistoryWriteErrorToast": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "commHistoryGapMissedToast": "历史有缺口 · 覆盖 {missed} 条接收记录",
+  "@commHistoryGapMissedToast": {
+    "placeholders": {
+      "missed": { "type": "int" }
+    }
+  },
+  "commHistoryGapOverrunToast": "历史有缺口 · 串口接收溢出 {overruns} 次",
+  "@commHistoryGapOverrunToast": {
+    "placeholders": {
+      "overruns": { "type": "int" }
+    }
+  },
+  "commSerialPortEmpty": "未发现可用串口，可手动输入串口名",
+  "commSerialPortPlaceholder": "选择或输入串口",
+  "commSerialPortSelectTooltip": "选择串口",
+  "commBaudRateInvalid": "请输入有效的正整数",
+  "commBaudRatePresetsTooltip": "常用波特率",
+  "commNoSavedParserProtocols": "协议库中暂无已保存的解析协议，请先在协议编辑页保存",
+  "commSelectParserProtocolTitle": "选择解析协议",
+  "commHistoryRotatedToast": "部分较早历史已轮换",
+  "commHistoryScrollbarSemantics": "会话历史滚动条",
+  "commReadHistoryFailed": "读取历史失败：{error}",
+  "@commReadHistoryFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "commClearHistoryFailed": "清空历史失败：{error}",
+  "@commClearHistoryFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "commFrameGapRangeError": "请输入 {min} ~ {max} 之间的整数",
+  "@commFrameGapRangeError": {
+    "placeholders": {
+      "min": { "type": "int" },
+      "max": { "type": "int" }
+    }
+  },
+  "commPausedBadge": "已暂停",
+  "commPausedBadgeWithCount": "已暂停 +{count}",
+  "@commPausedBadgeWithCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "commJumpToLatest": "回到最新",
+  "commSearchHexPlaceholder": "HEX 如 AA 55",
+  "commSearchHistoryPlaceholder": "跨历史查找…",
+  "commSearchMatchModeTooltip": "匹配模式",
+  "commSearchDirectionTooltip": "方向筛选",
+  "commCopyNoBytes": "选中报文没有可复制的字节",
+  "commCopiedBytesToast": "已复制 {count} 字节 ({format})",
+  "@commCopiedBytesToast": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "format": { "type": "String" }
+    }
+  },
+  "commFormatText": "文本",
+  "commFormatHexAscii": "HEX+ASCII（并排对照）",
+  "commMenuFindShortcut": "查找 (Ctrl+Shift+F)",
+  "commMenuPauseDisplay": "暂停显示",
+  "commMenuPauseDisplayBacklog": "暂停显示 (+{count})",
+  "@commMenuPauseDisplayBacklog": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "commMenuDisplayFormat": "显示格式",
+  "commMenuTextEncoding": "文本编码",
+  "commMenuFramingMode": "分包方式",
+  "commMenuSelectParserProtocol": "选择解析协议…",
+  "commMenuTimeoutLabel": "超时时间",
+  "commMenuViewOptions": "视图选项",
+  "commMenuWordWrap": "自动换行",
+  "commMenuHideReceive": "隐藏接收",
+  "commMenuFollowLatest": "跟随最新数据",
+  "commMenuClearSession": "清空会话",
+  "commExportDoneToast": "导出完成（{bytes} B）",
+  "@commExportDoneToast": {
+    "placeholders": {
+      "bytes": { "type": "int" }
+    }
+  },
+  "commExportFailedToast": "导出失败：{error}",
+  "@commExportFailedToast": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "commMenuSessionMode": "会话模式",
+  "commMenuGutter": "左边距栏",
+  "commMenuGutterBlank": "空白",
+  "commMenuGutterLineNo": "行号",
+  "commMenuGutterSymbol": "符号",
+  "commMenuGutterArrows": "使用收发箭头",
+  "commMenuGutterTimestamp": "时间戳",
+  "commMenuGutterTimestampMs": "时间戳显示毫秒",
+  "commMenuGutterWidePadding": "加宽左侧空白",
+  "commMenuFontZoom": "字号缩放",
+  "commMenuZoomIn": "放大字号",
+  "commMenuZoomOut": "缩小字号",
+  "commMenuZoomReset": "重置字号",
+  "commMenuRecoverHistory": "恢复记录",
+  "commMenuSessionLayout": "会话组布局",
+  "commMenuFocusMode": "专注模式 (F11)",
+  "commMenuSplitRight": "向右拆分",
+  "commMenuSplitDown": "向下拆分",
+  "commMenuMergeGroups": "合并会话组",
+  "commProtocolLogSavedPath": "保存路径：{path}",
+  "@commProtocolLogSavedPath": {
+    "placeholders": {
+      "path": { "type": "String" }
+    }
+  },
+  "commProtocolLogReason": "状态说明：{reason}",
+  "@commProtocolLogReason": {
+    "placeholders": {
+      "reason": { "type": "String" }
+    }
+  },
+  "commProtocolLogCopied": "已复制协议日志",
+  "commProtocolLogTitle": "协议日志",
+  "commProtocolLogCopyTooltip": "复制日志",
+  "commProtocolLogCloseTooltip": "关闭协议日志",
+  "commProtocolLogEmptyIdle": "暂无协议日志，启动传输后在此实时查看打印",
+  "commProtocolLogEmptyRunning": "当前任务暂无日志打印",
+  "commProtocolLogJumpTooltip": "双击定位数据区到该时间戳",
+  "rttControlFailed": "RTT 控制失败：{error}",
+  "@rttControlFailed": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "rttAllLabel": "全部",
+  "rttTerminalCount": "{count} 终端",
+  "@rttTerminalCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "rttSourceUnconfirmed": "[RTT 来源未确认]",
+  "rttSelectUp": "上行通道",
+  "rttSelectDown": "下行通道",
+  "rttReadOnly": "只读，未选择可用的下行通道",
+  "rttUpUnavailable": "上行通道不可用，请重新选择",
+  "rttSwitchPending": "正在切换通道，请稍候",
+  "rttUnconfirmed": "RTT 通道未确认，已暂停发送，请重新连接",
+  "rttChannelUnavailable": "无可用通道",
+  "rttSelectChannel": "请选择通道",
+  "rttChannelsBusy": "当前连接正在执行任务或已被桥接客户端占用，请稍后再切换通道",
+  "rttChannelRejected": "驱动拒绝切换，保留原通道",
+  "rttPreferenceFailed": "无法保存失焦释放设置",
+  "rttResumeFailed": "探针恢复失败：{error}",
+  "@rttResumeFailed": {"placeholders":{"error":{"type":"String"}}},
+  "rttReleaseFailed": "探针释放失败：{error}",
+  "@rttReleaseFailed": {"placeholders":{"error":{"type":"String"}}},
+  "rttChannelsTitle": "RTT 通道",
+  "rttChannel0Label": "Ch0 · Terminal (含虚拟终端)",
+  "rttChannelRawLabel": "Ch{index} · 原始通道",
+  "@rttChannelRawLabel": {
+    "placeholders": {
+      "index": { "type": "int" }
+    }
+  },
+  "rttVtFilterTitle": "虚拟终端过滤 (Ch0)",
+  "rttVtFilterSelected": "虚拟终端过滤 (已选 {count} 项)",
+  "@rttVtFilterSelected": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "rttTargetControlTitle": "目标控制",
+  "rttRescanCb": "重扫 CB",
+  "rttStopLocalServer": "停止本地 RTT Server :{port} ({clients})",
+  "@rttStopLocalServer": {
+    "placeholders": {
+      "port": { "type": "int" },
+      "clients": { "type": "int" }
+    }
+  },
+  "rttStartLocalServer": "开启本地 RTT Server 共享 (:19021)",
+  "rttVtSemantics": "虚拟终端 {label}",
+  "@rttVtSemantics": {
+    "placeholders": {
+      "label": { "type": "String" }
+    }
+  },
+  "rttToolbarTooltip": "RTT 运行时控制（通道 / 虚拟终端 / Reset / Halt）",
+  "rttToolbarSemantics": "RTT 控制菜单 {label}",
+  "@rttToolbarSemantics": {
+    "placeholders": {
+      "label": { "type": "String" }
+    }
+  },
+  "rttPickerTitle": "选择目标芯片",
+  "rttPickerSummary": "{source} · {count} 颗",
+  "@rttPickerSummary": {
+    "placeholders": {
+      "source": { "type": "String" },
+      "count": { "type": "int" }
+    }
+  },
+  "rttPickerReloadTooltip": "重新读取芯片库",
+  "rttPickerAllVendors": "全部厂商",
+  "rttPickerSearchPlaceholder": "输入芯片型号筛选（如 APM32F107 / STM32F4）",
+  "rttPickerAllCores": "全部内核",
+  "rttPickerColVendor": "厂商",
+  "rttPickerColDevice": "芯片型号",
+  "rttPickerColCore": "内核",
+  "rttPickerLoading": "正在读取芯片库…",
+  "rttPickerLoadFailed": "读取失败",
+  "rttPickerMatchedCount": "已匹配 {matched} / {total} 颗芯片{selected}",
+  "@rttPickerMatchedCount": {
+    "placeholders": {
+      "matched": { "type": "int" },
+      "total": { "type": "int" },
+      "selected": { "type": "String" }
+    }
+  },
+  "rttPickerSelectedSuffix": " · 当前已选：{name}",
+  "@rttPickerSelectedSuffix": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "rttPickerLoadErrorTitle": "无法加载芯片列表",
+  "rttPickerEmptyTitle": "未找到匹配的芯片",
+  "rttPickerEmptyDesc": "请调整厂商、内核或型号关键词，或在表单中直接手动输入型号",
+  "connProtoTcpClient": "TCP 客户端",
+  "connProtoTcpServer": "TCP 服务端",
+  "connSerialPrefix": "串口 · {text}",
+  "@connSerialPrefix": {
+    "placeholders": {
+      "text": { "type": "String" }
+    }
+  },
+  "connSerialManual": "串口 · 手动输入",
+  "connNicPrefix": "网卡 · {text}",
+  "@connNicPrefix": {
+    "placeholders": {
+      "text": { "type": "String" }
+    }
+  },
+  "connSerialInterface": "串口接口",
+  "connNicInterface": "网卡接口",
+  "connRefreshInterfacesTooltip": "刷新接口列表",
+  "connLocalPortRangeError": "{protocol}本地端口须为 0 至 65535",
+  "@connLocalPortRangeError": {
+    "placeholders": {
+      "protocol": { "type": "String" }
+    }
+  },
+  "connFieldRequired": "请填写{label}",
+  "@connFieldRequired": {
+    "placeholders": {
+      "label": { "type": "String" }
+    }
+  },
+  "connFieldIntegerRequired": "请输入整数",
+  "connInterfaceProtocol": "接口协议",
+  "connSectionBusAttributes": "总线属性",
+  "connFieldSerialPort": "串口名称",
+  "connFieldSerialPortHint": "例如 COM3",
+  "connFieldBaudRate": "波特率",
+  "connFieldDataBits": "数据位",
+  "connFieldStopBits": "停止位",
+  "connFieldParity": "校验位",
+  "connFieldFlowControl": "流控",
+  "connSectionLinkParams": "连接参数",
+  "connFieldLocalIp": "本地 IP",
+  "connFieldAutoSelect": "自动选择",
+  "connFieldLocalPortAuto": "本地端口（0 或留空自动）",
+  "connFieldRemoteHost": "远端地址",
+  "connFieldRemotePort": "远端端口",
+  "connFieldAutoReconnect": "自动重连",
+  "connFieldUdpBroadcast": "UDP 广播",
+  "connFieldDestHost": "目的地址",
+  "connFieldDestPort": "目的端口",
+  "connFieldSessionNameOptional": "会话名称（可选）",
+  "connFieldSessionNameHint": "留空将使用接口名称",
+  "connTabSerial": "串口",
+  "connTabNetwork": "网络",
+  "rttSectionBackend": "驱动后端",
+  "rttHintDetectingDll": "（正在检测本机 DLL…）",
+  "rttHintDllDetected": "（推荐 · 已探测本机 DLL{version}）",
+  "@rttHintDllDetected": {
+    "placeholders": {
+      "version": { "type": "String" }
+    }
+  },
+  "rttHintDllNotFound": "（未检测到本机 DLL）",
+  "rttHintDetecting": "（正在检测…）",
+  "rttHintProbesReady": "（已就绪 · {count} 个探针）",
+  "@rttHintProbesReady": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "rttHintSidecarMissing": "（未检测到 Sidecar）",
+  "rttFieldBackendMode": "连接方式",
+  "rttBackendTcpServerDetail": "本地 RTT Server (TCP · 支持 IDE 调试共存)",
+  "rttRefreshProbeStatusTooltip": "刷新探针与 DLL 探测状态",
+  "rttSectionLocalServerParams": "本地 RTT Server 参数",
+  "rttSectionJlinkProbeTarget": "J-Link 探针与目标",
+  "rttSectionProbeRsProbeTarget": "probe-rs 探针与目标",
+  "rttFieldTargetDevice": "目标芯片型号",
+  "rttFieldTargetDeviceHint": "例如 STM32F407VG",
+  "rttPickDeviceTooltip": "从芯片库选择目标芯片",
+  "rttFieldProbeSerialOptional": "探针序列号（可选）",
+  "rttFieldProbeSerialHint": "留空自动连接首个探针",
+  "rttFieldDebugInterface": "调试接口",
+  "rttFieldDebugSpeed": "调试速率",
+  "rttFieldJlinkDllPathOptional": "JLink_x64.dll 路径（可选）",
+  "rttFieldJlinkDllAutoDetected": "已自动探测：{path}",
+  "@rttFieldJlinkDllAutoDetected": {
+    "placeholders": {
+      "path": { "type": "String" }
+    }
+  },
+  "rttFieldJlinkDllAutoHint": "留空自动从本机 SEGGER 安装目录探测",
+  "rttFieldHotAttach": "无侵入热挂接（连接时不复位目标芯片）",
+  "rttAutoFirstProbe": "自动连接首个可用探针",
+  "rttAutoFirstProbeCount": "自动连接首个可用探针（共 {count} 个）",
+  "@rttAutoFirstProbeCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "rttProbeSelectedPrefix": "已指定 · {probe}",
+  "@rttProbeSelectedPrefix": {
+    "placeholders": {
+      "probe": { "type": "String" }
+    }
+  },
+  "rttFieldDiscoveredProbes": "已发现的调试探针（CMSIS-DAP / ST-Link / ESP-JTAG / WCH-Link）",
+  "rttProbeRsJlinkWarning": "提示：probe-rs 连接 J-Link 需使用 Zadig 切换 WinUSB 驱动（会影响 Keil/Ozone）；如用官方驱动推荐切回「J-Link DLL 直连」。",
+  "rttAutoReconnectTcp": "断开后自动重连（IDE 重启 RTT Server 后自动续接）",
+  "rttAutoReconnectUsb": "USB 断开后自动重连（重新接入 USB 后自动续接；烧录/复位默认自动续接）",
+  "rttSectionControlBlockChannels": "RTT 控制块与通道",
+  "rttFieldCbLocation": "控制块定位 (_SEGGER_RTT)",
+  "rttFieldUpChannel": "Up 通道",
+  "rttFieldDownChannel": "Down 通道",
+  "rttFieldCbAddressHex": "控制块地址 (HEX)",
+  "rttFieldCbAddressHint": "例如 0x20001240",
+  "rttFieldScanStartAddr": "扫描起始地址",
+  "rttFieldScanSize": "扫描大小",
+  "rttFieldElfPath": "固件 .elf 路径",
+  "rttFieldElfPathHint": "例如 build/firmware.elf",
+  "rttElfServerNote": "本地解析 _SEGGER_RTT，服务器须支持 SetRTTAddr 指令。",
+  "trafficChartNotReady": "图表画布尚未就绪，请稍后重试",
+  "trafficPngEncodeFailed": "PNG 图像编码失败",
+  "trafficExportedToast": "已导出 {format}（{size}）",
+  "@trafficExportedToast": {
+    "placeholders": {
+      "format": { "type": "String" },
+      "size": { "type": "String" }
+    }
+  },
+  "trafficBackTooltip": "返回数据区 (Esc)",
+  "trafficBackSemantics": "返回数据区",
+  "trafficBackButton": "返回",
+  "trafficTitle": "流量统计",
+  "trafficRangeSemantics": "时间跨度 {preset}",
+  "@trafficRangeSemantics": {
+    "placeholders": {
+      "preset": { "type": "String" }
+    }
+  },
+  "trafficAutoScaleTooltip": "开启时纵轴随视口峰值自动缩放；关闭或按住 Ctrl+滚轮 可手动缩放纵轴量程",
+  "trafficAutoScaleLabel": "自动缩放",
+  "trafficExportTooltip": "导出流量统计图表",
+  "trafficExportEmptyTooltip": "暂无流量数据可导出",
+  "trafficExportHtml": "交互式图表报告 (.html)",
+  "trafficExportPng": "图表高清图片 (.png)",
+  "trafficExportCsv": "原始采样数据 (.csv)",
+  "trafficExporting": "导出中…",
+  "trafficTotalRx": "累计接收 (RX)",
+  "trafficTotalTx": "累计发送 (TX)",
+  "trafficFramesCount": "{count} 帧",
+  "@trafficFramesCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "trafficPeakRate": "峰值速率",
+  "trafficAvgRate": "平均速率",
+  "trafficAvgRateDuration": "平均速率 ({sec}s)",
+  "@trafficAvgRateDuration": {
+    "placeholders": {
+      "sec": { "type": "int" }
+    }
+  },
+  "trafficEmptyTitle": "暂无流量数据",
+  "trafficEmptyDesc": "产生首笔收发数据后将自动绘制实时吞吐曲线",
+  "trafficToggleCurveSemantics": "切换 {label} 曲线",
+  "@trafficToggleCurveSemantics": {
+    "placeholders": {
+      "label": { "type": "String" }
+    }
+  },
+  "termReadOnlyTransferToast": "当前有协议传输任务独占发送通道，终端暂为只读",
+  "termDisconnectedToast": "通信连接未打开，请先点击连接",
+  "termSendFailed": "发送失败",
+  "termCopiedCharsToast": "已复制 {count} 字符",
+  "@termCopiedCharsToast": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "termMultilinePasteTitle": "确认多行粘贴",
+  "termMultilinePasteContent": "剪贴板包含换行符（共 {count} 字符），在非括号粘贴模式下可能立即执行多条命令，是否继续粘贴？",
+  "@termMultilinePasteContent": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "termContinuePaste": "继续粘贴",
+  "termExportPlainLabel": "纯文本",
+  "termExportVtLabel": "ANSI/VT 日志",
+  "termExportHtmlLabel": "HTML 文档",
+  "termExportEmptyToast": "当前终端无可导出内容",
+  "termExportedToToast": "已导出至 {path}",
+  "@termExportedToToast": {
+    "placeholders": {
+      "path": { "type": "String" }
+    }
+  },
+  "termInitFailedTitle": "终端引擎初始化失败",
+  "termUnknownError": "未知错误",
+  "termSwitchToDebug": "切换回调试模式",
+  "termSearchPlaceholder": "查找终端历史…",
+  "termSearchPrevTooltip": "上一处（向历史方向）",
+  "termSearchNextTooltip": "下一处（向最新方向）",
+  "termJumpToLatestBelow": "回到最新 (下方 {lines} 行)",
+  "@termJumpToLatestBelow": {
+    "placeholders": {
+      "lines": { "type": "int" }
+    }
+  },
+  "termMenuCopySelection": "复制选区 (Ctrl+Shift+C)",
+  "termMenuPaste": "粘贴 (Ctrl+Shift+V)",
+  "termMenuOptions": "终端开关",
+  "termMenuLocalEcho": "本地回显",
+  "termMenuImplicitCrOnLf": "接收 LF 自动补 CR",
+  "termMenuForceBracketedPaste": "强制开启括号粘贴 (DEC 2004)",
+  "termMenuSemanticHighlight": "语义关键词高亮",
+  "termMenuEnterEol": "Enter 行尾",
+  "termMenuColumns": "终端列宽",
+  "termMenuColsAuto": "自适应窗口",
+  "termMenuCols80": "固定 80 列",
+  "termMenuCols120": "固定 120 列",
+  "termMenuExportPlain": "导出终端纯文本 (.txt)",
+  "termMenuExportVt": "导出终端 ANSI/VT 日志 (.log)",
+  "termMenuExportHtml": "导出终端 HTML (.html)",
+  "termMenuClearScreen": "清屏（保留回滚历史）",
+  "termMenuResetTerminal": "重置终端（清空屏幕与回滚）",
+  "commonSelectAll": "全选",
+  "qcCopySuffix": "{name} 副本",
+  "@qcCopySuffix": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "qcClearTitle": "清空快捷指令",
+  "qcClearContent": "确定清空全部 {count} 条快捷指令吗？",
+  "@qcClearContent": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "qcSavedToast": "快捷指令配置已保存",
+  "qcSaveFailedToast": "保存快捷指令失败：{error}",
+  "@qcSaveFailedToast": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "qcActionSend": "发送",
+  "qcActionCopyCount": "复制 ({count} 项)",
+  "@qcActionCopyCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "qcActionDeleteCount": "删除 ({count} 项)",
+  "@qcActionDeleteCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "qcNewTextCommand": "文本命令…",
+  "qcNewHexCommand": "HEX 命令…",
+  "qcNewFileCommand": "文件命令…",
+  "qcFindEllipsis": "查找…",
+  "qcSort": "排序",
+  "qcSortNameAsc": "按名称升序",
+  "qcSortNameDesc": "按名称降序",
+  "qcSortByKind": "按类型排序",
+  "qcImportEllipsis": "导入…",
+  "qcExportEllipsis": "导出…",
+  "qcNoAvailableInterfaces": "暂无可用接口（请先连接会话）",
+  "qcAllAvailableInterfaces": "全部可用接口 ({count})",
+  "@qcAllAvailableInterfaces": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "qcNoFileSelected": "(未选择文件)",
+  "qcBatchInfo": "延迟 {delayMs}ms · 重复 {repeatCount} 次",
+  "@qcBatchInfo": {
+    "placeholders": {
+      "delayMs": { "type": "int" },
+      "repeatCount": { "type": "int" }
+    }
+  },
+  "qcProtocolDeleted": "未选择协议（原协议已删除）",
+  "qcColKind": "类型",
+  "qcColDelay": "延迟",
+  "qcColRepeat": "重复",
+  "qcColData": "数据",
+  "qcFilterPlaceholder": "筛选",
+  "qcClearFilterSemantics": "清空筛选",
+  "qcDisableAllTooltip": "全部取消启用",
+  "qcEnableAllTooltip": "全部启用",
+  "qcEmptyList": "暂无快捷指令",
+  "qcNoMatching": "无匹配指令",
+  "qcCreateCommand": "新建快捷指令",
+  "qcDelayCellTooltip": "发送后延迟 {delayMs} ms（双击编辑）",
+  "@qcDelayCellTooltip": {
+    "placeholders": {
+      "delayMs": { "type": "int" }
+    }
+  },
+  "qcRepeatCellTooltip": "重复 {repeatCount} 次（双击编辑）",
+  "@qcRepeatCellTooltip": {
+    "placeholders": {
+      "repeatCount": { "type": "int" }
+    }
+  },
+  "qcSelectInterfaceFirstTooltip": "请先在底部选择至少一个可用接口",
+  "qcSendNamedTooltip": "发送「{name}」",
+  "@qcSendNamedTooltip": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "qcSendFileWithProtocolTooltip": "使用协议发送文件",
+  "qcSendToSelectedTooltip": "发送到已选接口",
+  "qcModeSingle": "单次",
+  "qcModeLoop": "循环",
+  "qcSelectedInterfacesTooltip": "已选接口：{names}",
+  "@qcSelectedInterfacesTooltip": {
+    "placeholders": {
+      "names": { "type": "String" }
+    }
+  },
+  "qcSelectTargetInterfacesTooltip": "点击选择发送接口（未选择时不可发送）",
+  "qcInterfaceCount": "接口 {count}",
+  "@qcInterfaceCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "qcSelectOneInterfaceTooltip": "请先选择至少一个可用接口",
+  "qcStopBatchTooltip": "停止批量发送",
+  "qcStartBatchTooltip": "启动批量发送",
+  "qcStop": "停止",
+  "qcDelayRangeError": "延迟须为 0 ~ 3600000 之间的整数",
+  "qcRepeatRangeError": "重复次数须为不小于 1 的整数",
+  "qcFilePathRequired": "请选择或输入本地文件路径",
+  "qcFileProtocolRequired": "请从协议库中选择文件发送协议",
+  "qcHexFormatInvalid": "HEX 格式不合法，请输入有效的十六进制字符（0-9、A-F）",
+  "qcPayloadOrEolRequired": "请输入发送数据或勾选行尾",
+  "qcKindText": "文本",
+  "qcKindFile": "文件",
+  "qcEditorEditTitle": "编辑 · {hint}",
+  "@qcEditorEditTitle": {
+    "placeholders": {
+      "hint": { "type": "String" }
+    }
+  },
+  "qcEditorAddTitle": "添加数据项",
+  "qcEditorNamePlaceholder": "名称（选填，留空显示发送图标）",
+  "qcEditorFilePathPlaceholder": "本地文件路径",
+  "qcEditorNoFileProtocols": "协议库中暂无可用文件发送协议",
+  "qcEditorProtocolDeleted": "原协议已删除，请重新选择",
+  "qcEditorHexPlaceholder": "HEX 字节（如 42 4C 20 24）",
+  "qcEditorTextPlaceholder": "发送文本数据",
+  "qcEditorDelayUnitTooltip": "单位：ms",
+  "qcJsonFileFilter": "JSON 文件",
+  "qcImportEmptyToast": "配置文件中不包含有效的快捷指令",
+  "qcImportTitle": "导入快捷指令",
+  "qcImportContent": "检测到 {count} 条快捷指令，请选择导入方式：",
+  "@qcImportContent": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "qcImportAppend": "追加到列表",
+  "qcImportReplace": "覆盖当前列表",
+  "qcImportedToast": "已导入 {count} 条快捷指令",
+  "@qcImportedToast": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "qcImportFailedToast": "导入失败：{error}",
+  "@qcImportFailedToast": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "qcExportConfirmButton": "导出快捷指令配置",
+  "qcExportedToast": "已导出 {count} 条快捷指令",
+  "@qcExportedToast": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "tagIconSquare": "方块",
+  "tagIconCircle": "圆点",
+  "tagIconTerminal": "终端",
+  "tagIconSerial": "串口",
+  "tagIconChip": "芯片",
+  "tagIconBoard": "开发板",
+  "tagIconNetwork": "网络",
+  "tagIconLan": "局域网",
+  "tagIconSensor": "传感器",
+  "tagIconPower": "电源",
+  "tagIconDebug": "调试",
+  "tagIconBookmark": "书签",
+  "tagFieldLabel": "会话标签",
+  "tagPickIconTooltip": "选择标签图标",
+  "tagPickColorTooltip": "打开取色板",
+  "tagPickColorTitle": "选择标签颜色",
+  "sendBarKindFileSend": "文件发送",
+  "sendBarKindFileReceive": "文件接收",
+  "sendBarKindInteraction": "协议交互",
+  "sendBarSelectReceiveDir": "选择接收文件目录",
+  "sendBarPhaseRunning": "执行中",
+  "sendBarPhaseSucceeded": "已完成",
+  "sendBarPhaseFailed": "失败",
+  "sendBarPhaseCancelled": "已停止",
+  "sendBarPhaseNotExecuted": "未执行",
+  "sendBarKindShortSend": "发送",
+  "sendBarKindShortReceive": "接收",
+  "sendBarKindShortInteraction": "交互",
+  "sendBarTransferDetailTitle": "文件传输 · {protocolName}",
+  "@sendBarTransferDetailTitle": {
+    "placeholders": {
+      "protocolName": { "type": "String" }
+    }
+  },
+  "sendBarDetailFile": "文件：{fileName}",
+  "@sendBarDetailFile": {
+    "placeholders": {
+      "fileName": { "type": "String" }
+    }
+  },
+  "sendBarLoopIntervalInvalid": "请输入有效的整数毫秒",
+  "sendBarSendToTitle": "向 {name} 发送",
+  "@sendBarSendToTitle": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "sendBarHexPlaceholder": "输入 HEX 字节（如 01 03 00 00 00 02，支持粘贴 0x01,0x03 后点格式化）",
+  "sendBarTextPlaceholder": "输入发送内容（Enter 发送，Alt+Enter 换行）",
+  "sendBarNoLineEnding": "无行尾",
+  "sendBarToolsTransferTooltip": "发送工具菜单（文件传输 · {kind}）",
+  "@sendBarToolsTransferTooltip": {
+    "placeholders": {
+      "kind": { "type": "String" }
+    }
+  },
+  "sendBarLoopingStatus": "循环中 {ms}ms",
+  "@sendBarLoopingStatus": {
+    "placeholders": {
+      "ms": { "type": "int" }
+    }
+  },
+  "sendBarToolsTooltip": "发送工具菜单（{summary}）",
+  "@sendBarToolsTooltip": {
+    "placeholders": {
+      "summary": { "type": "String" }
+    }
+  },
+  "sendBarMenuSendMode": "发送模式 ({mode})",
+  "@sendBarMenuSendMode": {
+    "placeholders": {
+      "mode": { "type": "String" }
+    }
+  },
+  "sendBarStopTransfer": "停止传输",
+  "sendBarViewTransferDetails": "查看传输详情",
+  "sendBarClearTaskStatus": "清空任务状态",
+  "sendBarMenuSendFormat": "发送格式 ({format})",
+  "@sendBarMenuSendFormat": {
+    "placeholders": {
+      "format": { "type": "String" }
+    }
+  },
+  "sendBarFormatHex": "格式化 HEX",
+  "sendBarMenuLineEnding": "行尾设置 ({label})",
+  "@sendBarMenuLineEnding": {
+    "placeholders": {
+      "label": { "type": "String" }
+    }
+  },
+  "sendBarMenuChecksum": "自动校验 ({label})",
+  "@sendBarMenuChecksum": {
+    "placeholders": {
+      "label": { "type": "String" }
+    }
+  },
+  "sendBarBuildFrameEllipsis": "协议构帧…",
+  "sendBarMenuLoopRunning": "循环发送 (运行中)",
+  "sendBarMenuLoop": "循环发送",
+  "sendBarStopLoop": "停止循环发送",
+  "sendBarStartLoop": "开始循环发送",
+  "sendBarLoopIntervalLabel": "循环间隔",
+  "sendBarMenuHistory": "发送历史",
+  "sendBarMenuHistoryCount": "发送历史 ({count})",
+  "@sendBarMenuHistoryCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "sendBarNoHistory": "暂无发送历史",
+  "sendBarClearInput": "清空输入",
+  "sendBarPickDir": "选择目录",
+  "sendBarPickFile": "选择文件",
+  "sendBarClearPathTooltip": "清空路径",
+  "sendBarReadyZero": "就绪 · 0%",
+  "sendBarRowTransferType": "传输类型",
+  "sendBarLogButton": "日志",
+  "sendBarCollapseLogTooltip": "收起协议日志",
+  "sendBarExpandLogTooltip": "展开协议日志",
+  "sendBarRowInteractionProtocol": "交互协议",
+  "sendBarNoProtocolsForKind": "协议库中暂无可用的「{kind}」交互协议",
+  "@sendBarNoProtocolsForKind": {
+    "placeholders": {
+      "kind": { "type": "String" }
+    }
+  },
+  "sendBarRowSendFile": "发送文件",
+  "sendBarSendFileOptionalHint": "选择或输入待发送文件路径（可选）",
+  "sendBarSendFileHint": "选择或输入待发送文件路径",
+  "sendBarRowReceivePath": "接收路径",
+  "sendBarReceivePathOptionalHint": "选择或输入接收文件保存目录（可选）",
+  "sendBarReceivePathHint": "选择或输入接收文件保存目录",
+  "sendBarRowProgress": "传输进度",
+  "sendBarClickStopLoopTooltip": "点击停止循环发送",
+  "sendBarTransferCollapsed": "文件传输区已折叠",
+  "sendBarSendCollapsed": "发送区已折叠",
+  "sendBarLoopingStopBadge": "循环中 {ms}ms · 停止",
+  "@sendBarLoopingStopBadge": {
+    "placeholders": {
+      "ms": { "type": "int" }
+    }
+  },
+  "sendBarTransferringBytes": "传输中 {bytes}",
+  "@sendBarTransferringBytes": {
+    "placeholders": {
+      "bytes": { "type": "String" }
+    }
+  },
+  "sendBarTransferringPercent": "传输中 {percent}%",
+  "@sendBarTransferringPercent": {
+    "placeholders": {
+      "percent": { "type": "int" }
+    }
+  },
+  "sendBarExpandTooltip": "展开发送区",
+  "sendBarActionReceiveFile": "接收文件",
+  "sendBarActionRunProtocol": "执行协议",
+  "sendBarStopCurrentTransferTooltip": "停止当前文件传输",
+  "sendBarConnectFirstTooltip": "请先连接接口",
+  "sendBarNoProtocolTooltip": "协议库中暂无可用协议",
+  "sendBarSelectReceivePathFirst": "请先选择接收路径",
+  "sendBarSelectSendFileFirst": "请先选择待发送文件",
+  "sendBarStartTransferTooltip": "开始{action}",
+  "@sendBarStartTransferTooltip": {
+    "placeholders": {
+      "action": { "type": "String" }
+    }
+  },
+  "sendBarOpenInputDialogTooltip": "打开发送输入框",
+  "sendBarCollapseTooltip": "折叠发送区",
+  "sendBarBuildFrameTitle": "按解析协议构帧",
+  "sendBarParserProtocolLabel": "解析协议",
+  "sendBarMessageTypeLabel": "消息类型",
+  "sendBarBuildFrameError": "构帧错误：{error}",
+  "@sendBarBuildFrameError": {
+    "placeholders": {
+      "error": { "type": "String" }
+    }
+  },
+  "sendBarBuildFramePreview": "预览 ({bytes}B)：{hex}",
+  "@sendBarBuildFramePreview": {
+    "placeholders": {
+      "bytes": { "type": "int" },
+      "hex": { "type": "String" }
+    }
+  },
+  "sendBarFillInputButton": "填入发送框",
+  "sendBarDirectSendButton": "直接发送",
+  "commFramingRaw": "原始块",
+  "commFramingTimeout": "超时断帧",
+  "commFramingNewline": "按换行断行",
+  "commFramingProtocol": "协议解析",
+  "commExportJsonl": "JSONL 原始记录 (.jsonl)",
+  "commExportText": "可读文本日志 (.txt)",
+  "commExportBinaryAll": "原始二进制 (.bin 全部)",
+  "commExportBinaryRx": "原始二进制 (.bin 仅 RX)",
+  "commSendModeData": "数据发送",
+  "commSendModeFileTransfer": "文件传输",
+  "commChecksumNone": "无校验",
+  "qcBatchLoopOnce": "单次执行",
+  "qcBatchLoopInfinite": "无限循环",
+  "commSearchKindRegex": "正则",
+  "commSearchDirRxOnly": "仅 RX",
+  "commSearchDirTxOnly": "仅 TX",
+  "trafficExportFilterHtml": "HTML 网页",
+  "trafficExportFilterPng": "PNG 图片",
+  "trafficExportFilterCsv": "CSV 表格"
+}

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../../shared/fluent/fluent.dart';
+import '../../../../shared/l10n/l10n.dart';
 import '../../domain/i2c_register_map.dart';
 
 class I2cRegisterCard extends StatefulWidget {
@@ -134,7 +135,7 @@ class _I2cRegisterCardState extends State<I2cRegisterCard> {
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
-                  '已修改 (未写入)',
+                  context.l10n.ch34xRegModifiedUnsaved,
                   style: fluentText(
                     size: FluentFontSizes.bodyXs,
                     color: tokens.statusWarning,
@@ -169,14 +170,14 @@ class _I2cRegisterCardState extends State<I2cRegisterCard> {
                   ),
                 const Spacer(),
                 FluentButton(
-                  label: '默认值',
+                  label: context.l10n.ch34xDefaultValue,
                   icon: FluentAppIcons.restore,
                   variant: FluentButtonVariant.subtle,
                   onPressed: widget.onResetDefault,
                 ),
                 const SizedBox(width: 4),
                 FluentButton(
-                  label: '读取',
+                  label: context.l10n.ch34xRead,
                   icon: FluentAppIcons.download,
                   onPressed: widget.onRead,
                 ),
@@ -202,7 +203,7 @@ class _I2cRegisterCardState extends State<I2cRegisterCard> {
                 ),
                 const SizedBox(width: 6),
                 FluentButton(
-                  label: '写入',
+                  label: context.l10n.ch34xWrite,
                   icon: FluentAppIcons.upload,
                   variant: FluentButtonVariant.accent,
                   onPressed: widget.onWrite,

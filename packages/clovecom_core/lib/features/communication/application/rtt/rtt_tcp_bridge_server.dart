@@ -11,11 +11,15 @@ import 'dart:typed_data';
 class RttTcpBridgeServer {
   RttTcpBridgeServer({
     required this.onClientWrite,
+    this.allowClient,
+    this.onClientsChanged,
     this.host = '127.0.0.1',
     this.port = 19021,
   });
 
   final Future<void> Function(Uint8List bytes) onClientWrite;
+  final bool Function()? allowClient;
+  final void Function()? onClientsChanged;
   final String host;
   final int port;
 
@@ -59,14 +63,21 @@ class RttTcpBridgeServer {
   }
 
   void _handleClient(Socket socket) {
+    if (_server == null || allowClient?.call() == false) {
+      socket.destroy();
+      return;
+    }
     socket.setOption(SocketOption.tcpNoDelay, true);
     _clients.add(socket);
+    onClientsChanged?.call();
     socket.listen(
       (chunk) {
         if (chunk.isEmpty) return;
         // 拦截 SEGGER RTT Telnet 控制命令行（不透传到芯片 Down 通道）
         if (_isTelnetControlLine(chunk)) return;
-        unawaited(onClientWrite(Uint8List.fromList(chunk)));
+        unawaited(onClientWrite(Uint8List.fromList(chunk)).catchError((Object _) {
+          _removeClient(socket);
+        }));
       },
       onError: (_) => _removeClient(socket),
       onDone: () => _removeClient(socket),
@@ -86,7 +97,7 @@ class RttTcpBridgeServer {
   }
 
   void _removeClient(Socket socket) {
-    _clients.remove(socket);
+    if (_clients.remove(socket)) onClientsChanged?.call();
     try {
       socket.destroy();
     } catch (_) {}
@@ -114,6 +125,7 @@ class RttTcpBridgeServer {
     _boundPort = 0;
     final copy = List<Socket>.from(_clients);
     _clients.clear();
+    if (copy.isNotEmpty) onClientsChanged?.call();
     for (final s in copy) {
       try {
         s.destroy();
